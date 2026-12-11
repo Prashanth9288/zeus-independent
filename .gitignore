@@ -1,0 +1,58 @@
+# dependencies
+node_modules/
+
+# secrets: only the template with empty names is committed
+.env
+.env.*
+!.env.example
+*.pem
+
+# Shopify exports and migration output
+data/
+
+# build output
+.next/
+out/
+build/
+next-env.d.ts
+*.tsbuildinfo
+.vercel
+
+# tests: kept on this computer only
+/tests/
+/vitest.config.mts
+/playwright.config.ts
+/scripts/local-test-server.ts
+/scripts/provision-test-database.ts
+/scripts/test-database-setup.ts
+coverage/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# documentation, notes and evidence: kept on this computer only
+/*.md
+/docs/
+/evidence/
+
+# keys and credential files
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.npmrc
+.pgpass
+pgpass.conf
+*.dump
+
+# local scratch and caches
+.superpowers/
+.ruff_cache/
+__pycache__/
+.venv/
+
+# logs and OS files
+npm-debug.log*
+.DS_Store

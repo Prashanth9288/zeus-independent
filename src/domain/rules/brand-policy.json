@@ -1,0 +1,6 @@
+{
+  "excluded": ["graham", "raymond-weil", "nomos-glashutte", "oris"],
+  "notZiBrand": ["rolex"],
+  "neverUnderRetail": ["patek-philippe", "audemars-piguet", "richard-mille", "rolex"],
+  "neverAdvertised": ["patek-philippe", "audemars-piguet", "rolex"]
+}

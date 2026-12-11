@@ -1,0 +1,16 @@
+# pnpm 11 reads these settings from this file, not from package.json.
+
+# The only packages allowed to run an install script.
+allowBuilds:
+  esbuild: true
+  sharp: true
+  unrs-resolver: true
+
+# Security fixes for packages that Payload 3.95.0 still pins to older versions.
+# Checked 10 Dec 2026. Review these at every Payload upgrade and remove the ones
+# it no longer needs.
+overrides:
+  'undici@^7': 7.30.5
+  'happy-dom@<21.0.4': 21.0.4
+  'dompurify@<3.5.0': 3.5.1
+  '@esbuild-kit/core-utils>esbuild': 0.25.12
