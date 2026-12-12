@@ -18,21 +18,16 @@ next-env.d.ts
 *.tsbuildinfo
 .vercel
 
-# tests: kept on this computer only
-/tests/
-/vitest.config.mts
-/playwright.config.ts
-/scripts/local-test-server.ts
-/scripts/provision-test-database.ts
-/scripts/test-database-setup.ts
+# test output (the tests, their settings and the test-database scripts are committed)
 coverage/
 test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
 
-# documentation, notes and evidence: kept on this computer only
+# documentation, notes and evidence: kept on this computer only (the README is committed)
 /*.md
+!/README.md
 /docs/
 /evidence/
 
@@ -46,6 +41,9 @@ id_ed25519*
 .pgpass
 pgpass.conf
 *.dump
+
+# local assistant settings (the shared .claude/settings.json is committed)
+.claude/settings.local.json
 
 # local scratch and caches
 .superpowers/

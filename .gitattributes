@@ -1,0 +1,5 @@
+# The same line endings on every computer.
+* text=auto eol=lf
+
+# Each person adds lines to their own progress file on several branches; keep both sides when they merge.
+team/PROGRESS_*.md merge=union
