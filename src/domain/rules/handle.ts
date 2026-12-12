@@ -2,8 +2,9 @@
 // and they are in WhatsApp codes and addresses, so they must stay as they are.
 const HANDLE = /^[a-z0-9][a-z0-9_-]*$/
 
-export function isValidHandle(handle: string): boolean {
-  return HANDLE.test(handle)
+// Anything that is not text is refused: RegExp.test would turn a missing value into the valid handle "undefined".
+export function isValidHandle(handle: unknown): handle is string {
+  return typeof handle === 'string' && HANDLE.test(handle)
 }
 
 /** A handle that has been live never changes, unless the owner renames it, which keeps a redirect. */

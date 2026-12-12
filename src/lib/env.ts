@@ -19,6 +19,41 @@ export function readEnv(source: Record<string, string | undefined> = process.env
   return { databaseUrl, payloadSecret }
 }
 
+/** Where the admin is opened from on this computer. Only these may send the login cookie when no address is set. */
+const LOCAL_ADMIN_ORIGINS = ['http://127.0.0.1:3000', 'http://localhost:3000']
+
+/**
+ * The address the admin lives at (ZI_SERVER_URL), and so which sites may send the login cookie.
+ * Unset means this computer only, on port 3000. A copy running anywhere else must set it: the login cookie is
+ * ignored when it arrives from any other address, so pages would load but nothing could be saved.
+ * The error never repeats what was typed, since it could hold a password.
+ */
+export function readServerUrl(source: Record<string, string | undefined> = process.env): {
+  serverURL: string
+  csrf: string[]
+} {
+  const value = source.ZI_SERVER_URL
+  if (value === undefined || value === '') return { serverURL: '', csrf: [...LOCAL_ADMIN_ORIGINS] }
+
+  let origin: string | undefined
+  try {
+    const url = new URL(value)
+    const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    const isSecure = url.protocol === 'https:' || (url.protocol === 'http:' && isLocal)
+    // Exactly an address: no spaces or quotes around it, no path, query, login or trailing slash.
+    if (isSecure && url.origin === value) origin = url.origin
+  } catch {
+    // Not an address at all.
+  }
+  if (!origin) {
+    throw new Error(
+      'Cannot start: ZI_SERVER_URL must be only the address of the admin, such as https://admin.example.com ' +
+        '(https, no path, no trailing slash). Leave it empty to use this computer only.',
+    )
+  }
+  return { serverURL: origin, csrf: [origin] }
+}
+
 /** Refuses an address the driver would not read as it looks. */
 function databaseAddressProblem(value: string): string | undefined {
   if (!value) return 'DATABASE_URL is missing'

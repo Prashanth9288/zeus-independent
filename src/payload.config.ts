@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url'
 import sharp from 'sharp'
 
 import { Users } from './collections/Users'
-import { readEnv } from './lib/env'
+import { readEnv, readServerUrl } from './lib/env'
 import { assertResetAllowed } from './lib/test-database'
 
 const filename = fileURLToPath(import.meta.url)
@@ -14,6 +14,8 @@ const dirname = path.dirname(filename)
 // Before anything connects: erasing or rebuilding is refused unless the tests have checked the database.
 assertResetAllowed(process.env, process.argv)
 const env = readEnv()
+// Where the admin lives, and so which sites may send the login cookie. Empty means this computer only.
+const { serverURL, csrf } = readServerUrl()
 
 export default buildConfig({
   admin: {
@@ -23,8 +25,11 @@ export default buildConfig({
     },
   },
   collections: [Users],
+  // A login cookie sent from any other site is ignored (cross-site request forgery).
+  csrf,
   editor: lexicalEditor(),
   secret: env.payloadSecret,
+  serverURL,
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),
   },

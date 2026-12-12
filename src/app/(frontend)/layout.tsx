@@ -1,9 +1,10 @@
+import type { Metadata } from 'next'
 import React from 'react'
 import './styles.css'
 
-export const metadata = {
-  description: 'A blank template using Payload in a Next.js app.',
-  title: 'Payload Blank Template',
+export const metadata: Metadata = {
+  description: 'Zeus Independent, in preparation.',
+  title: 'Zeus Independent',
 }
 
 export default async function RootLayout(props: { children: React.ReactNode }) {

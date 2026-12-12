@@ -64,7 +64,9 @@ function readAddress(field: Field, value: string | undefined): { address?: Addre
   if (settings.length > 1 || settings.some(([name]) => name !== 'sslmode')) {
     return refuse('may set nothing but one sslmode after ?')
   }
-  if (field === 'DATABASE_URL_TEST' && settings.some(([, mode]) => !ENCRYPTED.includes(mode))) {
+  // The test address is always encrypted when it names a mode; the main address whenever its server is elsewhere.
+  const mustEncrypt = field === 'DATABASE_URL_TEST' || !LOCAL_HOSTS.includes(url.hostname)
+  if (mustEncrypt && settings.some(([, mode]) => !ENCRYPTED.includes(mode))) {
     return refuse('must use sslmode=require or sslmode=verify-full')
   }
   if (settings.length === 0 && !LOCAL_HOSTS.includes(url.hostname)) {

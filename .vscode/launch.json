@@ -10,6 +10,9 @@
       "request": "launch",
       "program": "${workspaceFolder}/node_modules/next/dist/bin/next",
       "runtimeArgs": ["--inspect"],
+      // The same settings as "pnpm dev": this computer only, port 3000, no usage statistics.
+      "args": ["dev", "-H", "127.0.0.1", "-p", "3000"],
+      "env": { "NEXT_TELEMETRY_DISABLED": "1" },
       "skipFiles": ["<node_internals>/**"],
       "serverReadyAction": {
         "action": "debugWithChrome",

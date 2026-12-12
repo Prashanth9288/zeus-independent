@@ -9,5 +9,8 @@ export function isPhotoVisible(p: {
   sourceUrl: string | null
 }): boolean {
   const permitted = p.permission === 'public_credited' || p.permission === 'cleared'
-  return permitted && Boolean(p.credit?.trim()) && isWebLink(p.sourceUrl)
+  return permitted && VISIBLE.test(p.credit ?? '') && isWebLink(p.sourceUrl)
 }
+
+// A credit needs at least one letter, digit, punctuation mark or symbol. Spaces and zero-width characters show nothing.
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u
