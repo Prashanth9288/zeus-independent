@@ -1,12 +1,27 @@
+// The brand's country is a required argument of both rules (independent-check findings, 13 Dec 2026): an Indian
+// brand must wait for the owner's wording, and a caller that forgot the country would have let it through. Pass
+// the brand's country, or null when it has none; the type check refuses a call that leaves it out.
 import { expect, it } from 'vitest'
 
 import { badgeProblems, percentClaimProblems } from '@/domain/rules/under-retail'
 
 const now = new Date('2026-12-10T12:00:00Z')
 const retailer = { retailerName: 'Example retailer', url: 'https://example.com/retailers', checkedOn: '2026-12-09', verified: true }
+const noCountry = { country: null }
+
+it('the brand country cannot be left out of either rule (checked by pnpm typecheck)', () => {
+  // Never called: the two calls below exist only for the type check, which must refuse both.
+  const forgetsTheCountry = () => [
+    // @ts-expect-error the brand, with its country or null, is required
+    badgeProblems('armin-strom', retailer, now),
+    // @ts-expect-error brandCountry is required
+    percentClaimProblems({ brandHandle: 'jacob-co', brandUnderRetail: true, watchReference: 'AB123', claim: {} }, now),
+  ]
+  expect(typeof forgetsTheCountry).toBe('function')
+})
 
 it('D7: complete, verified retailer evidence allows a badge', () => {
-  expect(badgeProblems('armin-strom', retailer, now)).toEqual([])
+  expect(badgeProblems('armin-strom', retailer, now, noCountry)).toEqual([])
 })
 it.each([
   ['no evidence at all', null],
@@ -18,15 +33,15 @@ it.each([
   ['a future date', { ...retailer, checkedOn: '2027-01-01' }],
   ['no owner verification', { ...retailer, verified: false }],
 ])('D7: refuses a badge with %s', (_why, evidence) => {
-  expect(badgeProblems('armin-strom', evidence, now)).not.toEqual([])
+  expect(badgeProblems('armin-strom', evidence, now, noCountry)).not.toEqual([])
 })
 it('model guard: no badge on Patek, whatever the evidence', () => {
-  expect(badgeProblems('patek-philippe', retailer, now)).toContain('under retail is never allowed on this brand')
+  expect(badgeProblems('patek-philippe', retailer, now, noCountry)).toContain('under retail is never allowed on this brand')
 })
 
 // AP-7: the four items of proof each have their own plain message, so the admin says what is missing.
 it('AP-7: names every missing item of the badge proof at once', () => {
-  expect(badgeProblems('armin-strom', null, now)).toEqual([
+  expect(badgeProblems('armin-strom', null, now, noCountry)).toEqual([
     'retailer evidence needs the retailer name',
     'retailer evidence needs an https link to the retailer page',
     'retailer evidence needs the date it was checked',
@@ -34,27 +49,27 @@ it('AP-7: names every missing item of the badge proof at once', () => {
   ])
 })
 it('AP-7: a future check date is named as such', () => {
-  expect(badgeProblems('armin-strom', { ...retailer, checkedOn: '2027-01-01' }, now)).toEqual([
+  expect(badgeProblems('armin-strom', { ...retailer, checkedOn: '2027-01-01' }, now, noCountry)).toEqual([
     'retailer evidence date is in the future',
   ])
 })
 it.each(['2026-02-30', 'last week', '09-12-2026'])('AP-7: %j is not a check date', (checkedOn) => {
-  expect(badgeProblems('armin-strom', { ...retailer, checkedOn }, now)).toEqual([
+  expect(badgeProblems('armin-strom', { ...retailer, checkedOn }, now, noCountry)).toEqual([
     'retailer evidence needs the date it was checked',
   ])
 })
 it.each(['https://127.0.0.1/retailers', 'https://wa.me/919000301208', 'https://www.zeuskicks.com/pages/x'])(
   'AP-7: %s is not a link to a retailer page',
   (url) => {
-    expect(badgeProblems('armin-strom', { ...retailer, url }, now)).toEqual([
+    expect(badgeProblems('armin-strom', { ...retailer, url }, now, noCountry)).toEqual([
       'retailer evidence needs an https link to the retailer page',
     ])
   },
 )
 it('AP-7: only a tick that is exactly yes counts as the owner verifying', () => {
-  expect(badgeProblems('armin-strom', { ...retailer, verified: null }, now)).toEqual(['retailer evidence is not verified'])
+  expect(badgeProblems('armin-strom', { ...retailer, verified: null }, now, noCountry)).toEqual(['retailer evidence is not verified'])
   expect(
-    badgeProblems('armin-strom', { ...retailer, verified: 'true' as unknown as boolean }, now),
+    badgeProblems('armin-strom', { ...retailer, verified: 'true' as unknown as boolean }, now, noCountry),
   ).toEqual(['retailer evidence is not verified'])
 })
 it.each([
@@ -67,10 +82,10 @@ it.each([
   'mb-f',
   ' F-P-Journe ',
 ])('AP-7: never an "Under retail" badge for %j, whatever the evidence', (handle) => {
-  expect(badgeProblems(handle, retailer, now)).toEqual(['under retail is never allowed on this brand'])
+  expect(badgeProblems(handle, retailer, now, noCountry)).toEqual(['under retail is never allowed on this brand'])
 })
 it.each(['chopard', 'franck-muller', 'Chopard '])('AP-7: no badge for %j until the owner words it', (handle) => {
-  expect(badgeProblems(handle, retailer, now)).toEqual(['under retail wording for this brand is not decided yet'])
+  expect(badgeProblems(handle, retailer, now, noCountry)).toEqual(['under retail wording for this brand is not decided yet'])
 })
 it.each(['India', 'india', ' IN '])('AP-7: no badge for an Indian brand (country %j) until the owner words it', (country) => {
   expect(badgeProblems('an-indian-brand', retailer, now, { country })).toEqual([
@@ -92,7 +107,7 @@ const claim = {
   checkedOn: '2026-12-09',
   verified: true,
 }
-const input = { brandHandle: 'jacob-co', brandUnderRetail: true, watchReference: 'AB123', claim }
+const input = { brandHandle: 'jacob-co', brandUnderRetail: true, watchReference: 'AB123', claim, brandCountry: null }
 
 it('D7: a verified price comparison for this exact reference allows the percentage', () => {
   expect(percentClaimProblems(input, now)).toEqual([])
@@ -131,7 +146,10 @@ it('AP-7: the reference must match exactly, apart from spaces at the ends', () =
 })
 it('AP-7: names every missing item of the percentage proof at once', () => {
   expect(
-    percentClaimProblems({ brandHandle: 'jacob-co', brandUnderRetail: true, watchReference: 'AB123', claim: {} }, now),
+    percentClaimProblems(
+      { brandHandle: 'jacob-co', brandUnderRetail: true, watchReference: 'AB123', claim: {}, brandCountry: null },
+      now,
+    ),
   ).toEqual([
     'the price evidence needs the exact reference',
     'the claim needs a percentage between 0 and 100',

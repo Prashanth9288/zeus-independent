@@ -35,7 +35,7 @@ const isHttpsLink = (value: unknown): boolean =>
 const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0
 
 /** The brand rules come first: no proof can switch a badge or a percentage on for these brands. */
-function brandProblem(brandHandle: string, country?: string | null): string | null {
+function brandProblem(brandHandle: string, country: string | null): string | null {
   if (!canBeUnderRetail(brandHandle)) return NEVER
   if (isUnderRetailWordingPending(brandHandle, country)) return WORDING_PENDING
   return null
@@ -52,14 +52,15 @@ function dateProblem(checkedOn: unknown, now: Date, subject: string): string | n
  * AP-7: a badge needs the retailer name, an https link to the retailer page, the date it was checked
  * (not in the future) and the owner's tick. Never on the brands in neverUnderRetail, and not on Indian
  * brands or brands sold in India outside Ethos until the owner words it. Empty means the badge may go on.
+ * The brand's country is required (null when it has none), so no caller can forget the Indian-brand check.
  */
 export function badgeProblems(
   brandHandle: string,
   evidence: RetailerEvidence | null | undefined,
   now: Date = new Date(),
-  brand?: { country?: string | null },
+  brand: { country: string | null },
 ): string[] {
-  const refused = brandProblem(brandHandle, brand?.country)
+  const refused = brandProblem(brandHandle, brand.country)
   if (refused) return [refused]
   const e = evidence ?? {}
   const problems: string[] = []
@@ -75,6 +76,7 @@ export function badgeProblems(
  * AP-7: a percentage needs the brand's own verified badge, and price evidence for this watch's exact
  * reference: the MRP and the compared price in one currency, an https link for each, the date checked,
  * the owner's tick, and two prices that give the percentage. Empty means the percentage may go on.
+ * brandCountry is required (null when the brand has none), as for badgeProblems.
  */
 export function percentClaimProblems(
   i: {
@@ -82,7 +84,7 @@ export function percentClaimProblems(
     brandUnderRetail: boolean
     watchReference: string | null
     claim: PercentClaim
-    brandCountry?: string | null
+    brandCountry: string | null
   },
   now: Date = new Date(),
 ): string[] {
