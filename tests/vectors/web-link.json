@@ -24,6 +24,10 @@
     { "url": "https://wa.me/919000301208", "isWebLink": false, "why": "a WhatsApp chat link" },
     { "url": "https://api.whatsapp.com/send?phone=919000301208", "isWebLink": false, "why": "a WhatsApp chat link" },
     { "url": "https://zeuskicks.com/pages/zi-brand/ming", "isWebLink": false, "why": "our own site is not a source" },
-    { "url": "https://www.zeuskicks.com/a", "isWebLink": false, "why": "our own site is not a source" }
+    { "url": "https://www.zeuskicks.com/a", "isWebLink": false, "why": "our own site is not a source" },
+    { "url": "https://good.com@127.0.0.1/", "isWebLink": false, "why": "a login part before @ hides the real host, an IP address" },
+    { "url": "https://user:pw@www.example.com/", "isWebLink": false, "why": "a link with a user name or password in it" },
+    { "url": "https://127.0.0.1\\@www.example.com/", "isWebLink": false, "why": "a backslash: parsers disagree on which side of it is the host" },
+    { "url": "https://www.example.com\\@127.0.0.1/", "isWebLink": false, "why": "a backslash: some parsers read the host as 127.0.0.1" }
   ]
 }
