@@ -73,4 +73,17 @@ function databaseAddressProblem(value: string): string | undefined {
   if (['host', 'port', 'user', 'password'].some((name) => url.searchParams.has(name))) {
     return 'DATABASE_URL must not set host, port, user or password after ?'
   }
+  // Other settings can weaken encryption (uselibpqcompat, sslmode=no-verify), and of repeated values the driver
+  // uses the last: the same rule as the test-database check (src/lib/test-database.ts).
+  const settings = [...url.searchParams]
+  if (settings.length > 1 || settings.some(([name]) => name !== 'sslmode')) {
+    return 'DATABASE_URL may set nothing but one sslmode after ?'
+  }
+  if (!LOCAL_DATABASE_HOSTS.includes(url.hostname) && !ENCRYPTED_MODES.includes(settings[0]?.[1] ?? '')) {
+    return 'DATABASE_URL names a server on another computer, so it must end with ?sslmode=require or ?sslmode=verify-full'
+  }
 }
+
+/** A database on this computer may go unencrypted; any other must not. */
+const LOCAL_DATABASE_HOSTS = ['127.0.0.1', 'localhost', '[::1]']
+const ENCRYPTED_MODES = ['require', 'verify-full']

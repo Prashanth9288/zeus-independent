@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { readEnv, readServerUrl } from '@/lib/env'
 
-const good = { DATABASE_URL: 'postgres://u:p@host/zi', PAYLOAD_SECRET: 'x'.repeat(32) }
+// A database on this computer needs no ?sslmode (see the encryption tests below).
+const good = { DATABASE_URL: 'postgres://u:p@127.0.0.1/zi', PAYLOAD_SECRET: 'x'.repeat(32) }
 
 describe('readEnv', () => {
   it('returns both values', () => {
@@ -45,6 +46,37 @@ describe('readEnv', () => {
     }
     expect(message).toContain('DATABASE_URL')
     expect(message).not.toContain('s3cr3t-pass')
+  })
+})
+
+// B7 at start-up: the app itself (not only the test helpers) refuses an unencrypted address to another computer.
+describe('readEnv: a database on another computer must be encrypted', () => {
+  const start = (DATABASE_URL: string) => readEnv({ ...good, DATABASE_URL })
+  it.each([
+    'postgres://u:p@db.example.com/zi?sslmode=require',
+    'postgres://u:p@db.example.com:5432/zi?sslmode=verify-full',
+    'postgres://u:p@127.0.0.1:5432/zi_local',
+    'postgres://u:p@localhost/zi_local',
+    'postgres://u:p@[::1]/zi_local',
+    'postgres://u:p@127.0.0.1/zi_local?sslmode=disable',
+  ])('accepts %s', (url) => {
+    expect(start(url).databaseUrl).toBe(url)
+  })
+  it.each([
+    ['no sslmode', 'postgres://u:p@db.example.com/zi'],
+    ['sslmode=disable', 'postgres://u:p@db.example.com/zi?sslmode=disable'],
+    ['sslmode=prefer', 'postgres://u:p@db.example.com/zi?sslmode=prefer'],
+    ['sslmode=allow', 'postgres://u:p@db.example.com/zi?sslmode=allow'],
+    ['sslmode=no-verify', 'postgres://u:p@db.example.com/zi?sslmode=no-verify'],
+    ['a libpq switch that turns off the certificate check', 'postgres://u:p@db.example.com/zi?uselibpqcompat=true&sslmode=require'],
+    ['sslmode given twice (the driver uses the last)', 'postgres://u:p@db.example.com/zi?sslmode=require&sslmode=disable'],
+    ['sslmode given twice on this computer', 'postgres://u:p@127.0.0.1/zi?sslmode=require&sslmode=disable'],
+    ['any other setting after ?', 'postgres://u:p@db.example.com/zi?sslmode=require&options=-c'],
+  ])('refuses %s', (_why, url) => {
+    expect(() => start(url)).toThrow(/DATABASE_URL/)
+  })
+  it('never puts the password in the error', () => {
+    expect(() => start('postgres://u:s3cr3t-pass@db.example.com/zi')).toThrow(/^(?!.*s3cr3t-pass).*DATABASE_URL/s)
   })
 })
 
