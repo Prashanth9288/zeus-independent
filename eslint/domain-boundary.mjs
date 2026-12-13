@@ -6,22 +6,28 @@ const message =
   'src/domain must not import Payload, Next.js or React. Keep the rule here as a plain ' +
   'function and call it from src/collections, src/hooks or src/app.'
 
+// The package itself or any of its subpaths (payload/shared, next/server, react/jsx-runtime ...),
+// every @payloadcms/* package, and the @payload-config alias. A local file such as './next' does not match.
+const FORBIDDEN = '^(payload|next|react|react-dom)(/.*)?$|^@payloadcms/|^@payload-config$'
+
+// The same list for import('...') and import(`...`). Selector regexes may not contain a '/', so it is
+// written as \x2F there.
+const forbiddenInSelector = `/${FORBIDDEN.replaceAll('/', '\\x2F')}/`
+
 export const domainBoundary = {
   name: 'zi/domain-boundary',
   files: ['src/domain/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
   rules: {
-    'no-restricted-imports': [
+    'no-restricted-imports': ['error', { patterns: [{ regex: FORBIDDEN, message }] }],
+    // A dynamic import() is not seen by no-restricted-imports.
+    'no-restricted-syntax': [
       'error',
+      { selector: `ImportExpression[source.value=${forbiddenInSelector}]`, message },
       {
-        patterns: [
-          {
-            // The package itself or any of its subpaths (payload/shared, next/server,
-            // react/jsx-runtime ...), and every @payloadcms/* package. A local file such as
-            // './next' does not match.
-            regex: '^(payload|next|react|react-dom)(/.*)?$|^@payloadcms/',
-            message,
-          },
-        ],
+        selector:
+          "ImportExpression[source.type='TemplateLiteral'][source.expressions.length=0]" +
+          `[source.quasis.0.value.cooked=${forbiddenInSelector}]`,
+        message,
       },
     ],
   },

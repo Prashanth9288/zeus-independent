@@ -9,6 +9,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url))
 const eslint = new ESLint({ cwd: root })
 
 const DOMAIN_RULE = 'no-restricted-imports'
+const DYNAMIC_RULE = 'no-restricted-syntax'
 const FEATURE_RULE = 'zi-boundaries/feature-index-only'
 
 async function problems(filePath: string, code: string, ruleId: string) {
@@ -36,6 +37,48 @@ describe('src/domain stays free of Payload, Next.js and React', () => {
     expect(found).toHaveLength(1)
     expect(found[0].severity).toBe(2)
     expect(found[0].message).toContain('src/domain must not import Payload, Next.js or React')
+  })
+
+  // Found by the independent check, 13 Dec 2026: the Payload config alias and import() got through.
+  it.each(["import config from '@payload-config'", "export { default } from '@payload-config'"])(
+    'refuses the Payload config alias: %s',
+    async (line) => {
+      const found = await problems('src/domain/rules/bad.ts', `${line}\n`, DOMAIN_RULE)
+      expect(found).toHaveLength(1)
+      expect(found[0].severity).toBe(2)
+      expect(found[0].message).toContain('src/domain must not import Payload, Next.js or React')
+    },
+  )
+
+  it.each([
+    "const m = import('payload')",
+    "const m = import('payload/shared')",
+    "const m = import('@payloadcms/db-postgres')",
+    "const m = import('next')",
+    "const m = import('next/server')",
+    "const m = import('react')",
+    "const m = import('react-dom')",
+    "const m = import('react-dom/client')",
+    "const m = import('@payload-config')",
+    'const m = import(`payload`)',
+    'const m = import(`@payload-config`)',
+  ])('refuses a dynamic import: %s', async (line) => {
+    const found = await problems('src/domain/rules/bad.ts', `export {}\n${line}\n`, DYNAMIC_RULE)
+    expect(found).toHaveLength(1)
+    expect(found[0].severity).toBe(2)
+    expect(found[0].message).toContain('src/domain must not import Payload, Next.js or React')
+  })
+
+  it.each(["const m = import('./web-link')", "const m = import('./next')", "const m = import('payload-helper')"])(
+    'allows a dynamic import of a plain module: %s',
+    async (line) => {
+      expect(await problems('src/domain/rules/ok.ts', `export {}\n${line}\n`, DYNAMIC_RULE)).toEqual([])
+    },
+  )
+
+  it('leaves code outside src/domain free to import Payload later', async () => {
+    const code = "export {}\nconst m = import('payload')\nconst c = import('@payload-config')\n"
+    expect(await problems('src/collections/Example.ts', code, DYNAMIC_RULE)).toEqual([])
   })
 
   it('allows plain imports inside the domain', async () => {
