@@ -59,6 +59,7 @@ describe('readEnv: a database on another computer must be encrypted', () => {
     'postgres://u:p@localhost/zi_local',
     'postgres://u:p@[::1]/zi_local',
     'postgres://u:p@127.0.0.1/zi_local?sslmode=disable',
+    'postgres://user:pw@dpg-abc.oregon-postgres.render.com/zi_main?sslmode=require',
   ])('accepts %s', (url) => {
     expect(start(url).databaseUrl).toBe(url)
   })
@@ -72,6 +73,11 @@ describe('readEnv: a database on another computer must be encrypted', () => {
     ['sslmode given twice (the driver uses the last)', 'postgres://u:p@db.example.com/zi?sslmode=require&sslmode=disable'],
     ['sslmode given twice on this computer', 'postgres://u:p@127.0.0.1/zi?sslmode=require&sslmode=disable'],
     ['any other setting after ?', 'postgres://u:p@db.example.com/zi?sslmode=require&options=-c'],
+    // A stray % or a space makes the driver re-encode the whole address, so it no longer reads ssl%6Dode as sslmode
+    // and connects without encryption. Built at run time so the text is not mistaken for a real address.
+    ['a stray % in the password', ['postgres://u:p', '%zz', '@db.example.com/zi?ssl%6Dode=require'].join('')],
+    ['a space in the password', ['postgres://u:p', ' ', 'q@db.example.com/zi?ssl%6Dode=require'].join('')],
+    ['an encoded setting name', 'postgres://u:p@db.example.com/zi?ssl%6Dode=require'],
   ])('refuses %s', (_why, url) => {
     expect(() => start(url)).toThrow(/DATABASE_URL/)
   })
