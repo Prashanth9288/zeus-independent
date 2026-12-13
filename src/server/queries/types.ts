@@ -1,11 +1,13 @@
-// Contract C7: the shapes the page-data functions return. Field names follow team/contracts/data-model.md
-// (plan v2 lines 735 to 743). Phase 2 (B-2.3) may add fields; it never renames or removes one.
+// Contract C7: the shapes the page-data functions return. Field names follow plan v2 lines 729 to 742 until B-1.3
+// writes team/contracts/data-model.md, and then that file. Phase 2 may only add optional fields (B-2.3); it never
+// renames or removes one.
 
 export type EditionType = 'regular' | 'limited' | 'unique' | 'discontinued' | 'unknown'
 export type ProductionStatus = 'in_production' | 'discontinued' | 'unique_or_commission' | 'not_confirmed'
 export type Audience = 'men' | 'ladies' | 'unisex' | 'unspecified'
 
 // A photo the page may show. A photo taken down (permission removed_on_request) is never returned.
+// credit and sourceUrl are provisional until A-1.3 and A-1.7 publish the Images fields.
 export type Photo = {
   url: string
   alt: string
@@ -40,7 +42,8 @@ export type BrandSummary = {
 
 export type CollectionSummary = { handle: string; name: string }
 
-// A card on the brand page. It carries brandName so it can be passed straight to the enquiry buttons (LinkWatch).
+// A card on the brand page. It carries brandHandle and brandName so it can be passed straight to the enquiry
+// buttons (EnquiryWatch).
 export type WatchCard = {
   handle: string
   brandHandle: string

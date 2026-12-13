@@ -3,6 +3,11 @@ const CHAT = 'https://wa.me/919000301208'
 
 export type LinkWatch = { handle: string; brandName: string; reference: string | null; title: string }
 
+// Contract C7: the watch the enquiry blocks take. brandHandle is for what B-2.1 and B-2.2 record with a click
+// (brand, watch); a WatchCard and a WatchDetailData already carry it. Country, currency and page are not part of
+// it: the enquiry blocks read them on the client (team/contracts/widgets.md).
+export type EnquiryWatch = LinkWatch & { brandHandle: string }
+
 // Half an emoji (a lone surrogate, for example from a title cut to a length) becomes U+FFFD, because
 // encodeURIComponent throws on it. String.prototype.toWellFormed does the same but is not in the ES2022 types.
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g

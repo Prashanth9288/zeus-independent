@@ -15,6 +15,7 @@ import type {
 
 export type * from './types'
 
+// Cards per brand page (contract C7, team/contracts/widgets.md); BrandPage.pageSize carries the same number.
 export const BRAND_PAGE_SIZE = 24
 
 const activeBrands = (): SampleBrand[] => SAMPLE_BRANDS.filter((b) => b.status === 'active')
@@ -69,7 +70,7 @@ export async function getBrandPage(handle: string, query: BrandPageQuery = {}): 
       (!query.audience || w.audience === query.audience) &&
       (!query.production || w.productionStatus === query.production),
   )
-  const page = Math.max(1, Math.floor(query.page ?? 1))
+  const page = query.page !== undefined && Number.isFinite(query.page) ? Math.max(1, Math.floor(query.page)) : 1
   const start = (page - 1) * BRAND_PAGE_SIZE
   return {
     brand: summary(b),
