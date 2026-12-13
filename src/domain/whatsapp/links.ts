@@ -22,3 +22,15 @@ export function sellUrl(watch?: LinkWatch): string {
     ? chat(`Hi Zeus Kicks, I'd like to sell or trade my ${nameOf(watch)} (ZI-SELL-${watch.handle})`)
     : chat("Hi Zeus Kicks, I'd like to sell or trade my watch (ZI-SELL)")
 }
+
+// 'Get a quote' shares the enquiry code ZI-{handle} unless the owner decides otherwise (AP-17).
+// B-6.3 applies the approved quote wording here without changing the signature.
+export function quoteUrl(watch: LinkWatch): string {
+  return chat(`Hi Zeus Kicks, I'd like a written quote for ${nameOf(watch)} (ZI-${watch.handle})`)
+}
+
+// R9: the 'Ask us to remove it' link under every photo (PhotoCredit). Its own code ZI-PHOTO-{handle} keeps
+// a removal request from ever being counted as an enquiry.
+export function takedownUrl(watchHandle: string, sourceUrl: string): string {
+  return chat(`Hi Zeus Kicks, please remove this photo (ZI-PHOTO-${watchHandle}), source: ${sourceUrl}`)
+}
