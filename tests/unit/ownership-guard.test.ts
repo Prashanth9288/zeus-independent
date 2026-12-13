@@ -507,6 +507,38 @@ describe.concurrent('ownership guard', () => {
     )
 
     it(
+      '.env.example: comments in the Owner block style pass; a comment that holds an assignment, or a bare CR, does not',
+      async () => {
+        const withLine = (line: string) =>
+          ENV_EXAMPLE.replace('# --- B ---\n', `# --- B ---\n${line}\n`)
+        const secret = 'made-up-value-8'
+        for (const line of [
+          '# 9. Email service: the API key from the provider',
+          '# See https://resend.com/docs',
+          '# Your main database: a database on 127.0.0.1',
+        ]) {
+          passes(await guardOn('b/2.4-email', { '.env.example': withLine(line) }))
+        }
+        for (const line of [
+          `# KEY: ${secret}`,
+          `#EMAIL_KEY=${secret}`,
+          `# old value was EMAIL_KEY=${secret}`,
+          `# note\r9=${secret}`,
+          `# note\r# --- A ---\rFX_SOURCE=`,
+        ]) {
+          const result = await guardOn('b/2.4-email', { '.env.example': withLine(line) })
+          fails(result)
+          expect(result.out).not.toContain(secret)
+          expect(result.out).not.toContain('Error')
+        }
+        const named = await guardOn('b/2.4-email', { '.env.example': withLine(`KEY: ${secret}`) })
+        fails(named)
+        expect(named.out).toContain('line 9 (KEY) is not a blank line')
+      },
+      TIMEOUT,
+    )
+
+    it(
       "team/OWNERSHIP.md: own tiny pull request, B or the owner only, needs the owner's yes",
       async () => {
         const table = readFileSync(join(ROOT, 'team', 'OWNERSHIP.md'), 'utf8')
@@ -598,6 +630,19 @@ describe.concurrent('ownership guard', () => {
         expect(result.out).toContain(
           `run: git fetch origin && git merge origin/${PHASE}, then push again`,
         )
+      },
+      TIMEOUT,
+    )
+
+    it(
+      'prints the way out when an earlier phase branch cannot be compared',
+      async () => {
+        const repo = await branchWith('phase-0/old', { 'src/lib/x.ts': 'x\n' })
+        const blob = await repo.git('hash-object', '-w', 'package.json')
+        await repo.origin('phase-0/old', blob)
+        const result = await repo.guard([PHASE])
+        expect(result.status, result.out).toBe(2)
+        expect(result.out).toContain('run: git fetch origin, then try again')
       },
       TIMEOUT,
     )

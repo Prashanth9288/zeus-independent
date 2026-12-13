@@ -142,7 +142,9 @@ function ancestorOrEqual(ancestor, descendant) {
     return true
   } catch (error) {
     if (error?.status === 1) return false
-    throw new CannotCheck(`could not compare ${ancestor} with ${descendant}`)
+    throw new CannotCheck(
+      `could not compare ${ancestor} with ${descendant}; run: git fetch origin, then try again`,
+    )
   }
 }
 
@@ -178,13 +180,19 @@ function branchKind(branch, phase, head) {
 }
 
 const HEADING = /^#\s*---\s*(Owner|A|B)\s*---\s*$/
-const ASSIGNMENT = /([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]\s*\S/
+// A comment is refused when it starts with NAME= or NAME: and a value, or holds NAME=value anywhere. A plain sentence
+// with a colon ('# 9. Email service: the API key') or a link passes, as in the Owner block's own comments.
+const COMMENT_ASSIGNMENT =
+  /^#\s*(export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]\s*\S|([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*\S/
+// The NAME printed in a refusal (never the value).
+const NAME_IN_LINE = /([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]/
 const NAME_ONLY = /^\s*(export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*$/
 
 /** .env.example as blocks: the part before the first heading ('none'), then one block per '# --- X ---' heading. */
 function envBlocks(text) {
   const blocks = [{ heading: 'none', lines: [] }]
-  text.split(/\r?\n/).forEach((line, i) => {
+  // A bare CR counts as a line break too, as dotenv-style readers and some editors treat it.
+  text.split(/\r\n|\r|\n/).forEach((line, i) => {
     const match = HEADING.exec(line.trim())
     if (match) blocks.push({ heading: match[1], lines: [] })
     else blocks[blocks.length - 1].lines.push({ n: i + 1, text: line })
@@ -196,7 +204,7 @@ function envBlocks(text) {
 function namesOnly(text) {
   const trimmed = text.trim()
   if (trimmed === '') return true
-  if (trimmed.startsWith('#')) return !ASSIGNMENT.test(trimmed)
+  if (trimmed.startsWith('#')) return !COMMENT_ASSIGNMENT.test(trimmed)
   return NAME_ONLY.test(text)
 }
 
@@ -248,7 +256,7 @@ function envExampleProblems(base, head, kind) {
         continue
       }
       if (!namesOnly(text)) {
-        const name = ASSIGNMENT.exec(text)?.[1]
+        const name = NAME_IN_LINE.exec(text)?.[1]
         problems.push(
           `.env.example: line ${n}${name ? ` (${name})` : ''} is not a blank line, a plain comment or NAME=; names only, never values`,
         )
