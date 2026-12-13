@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 
-import { isValidHandle, planHandleChange } from '@/domain/rules/handle'
+import { isHandleLocked, isValidHandle, planHandleChange } from '@/domain/rules/handle'
 
 it.each([
   'audemars-piguet',
@@ -24,4 +24,20 @@ it('stops staff renaming a handle that has been live', () => {
 })
 it('lets the owner rename it, and keeps the old address working', () => {
   expect(planHandleChange({ ...change, everActive: true, isOwner: true })).toEqual({ allowed: true, redirect: change })
+})
+
+it('D11: a draft that was public on Shopify is locked', () => {
+  expect(isHandleLocked({ everActive: false, shopifyVisibility: 'live' })).toBe(true)
+  expect(isHandleLocked({ everActive: false, shopifyVisibility: 'unknown' })).toBe(true)
+})
+it('a draft that was never public may be renamed', () => {
+  expect(isHandleLocked({ everActive: false, shopifyVisibility: 'hidden' })).toBe(false)
+  expect(isHandleLocked({})).toBe(false)
+})
+it('D11: a record that has been live here is locked, whatever Shopify said', () => {
+  expect(isHandleLocked({ everActive: true, shopifyVisibility: 'hidden' })).toBe(true)
+  expect(isHandleLocked({ everActive: true, shopifyVisibility: null })).toBe(true)
+})
+it('a record made by hand, with no Shopify state, is not locked until it goes live', () => {
+  expect(isHandleLocked({ everActive: null, shopifyVisibility: null })).toBe(false)
 })

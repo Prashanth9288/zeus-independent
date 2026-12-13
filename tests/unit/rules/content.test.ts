@@ -105,3 +105,73 @@ it('lists everything that is missing at once', () => {
     'source URL',
   ])
 })
+
+it('D11: a watch cannot go live while its brand is a draft', () => {
+  expect(missingForActivation({ ...watch, brandStatus: 'draft' })).toEqual(['brand is not active'])
+})
+it('D11: nor while its brand is archived', () => {
+  expect(missingForActivation({ ...watch, brandStatus: 'archived' })).toEqual(['brand is not active'])
+})
+it('D11: an active brand adds nothing, and a status not given is not checked', () => {
+  expect(missingForActivation({ ...watch, brandStatus: 'active' })).toEqual([])
+  expect(missingForActivation({ ...watch, brandStatus: undefined })).toEqual([])
+})
+it('D7: a watch held for review stays a draft', () => {
+  const hold = 'description quotes a price not yet checked'
+  expect(missingForActivation({ ...watch, holds: [hold] })).toEqual([hold])
+})
+it('D7: every hold is listed, after what is missing', () => {
+  expect(
+    missingForActivation({ ...watch, sourceUrl: null, brandStatus: 'draft', holds: ['first hold', 'second hold'] }),
+  ).toEqual(['brand is not active', 'source URL', 'first hold', 'second hold'])
+})
+it.each([null, undefined, []])('D7: no holds (%j) add nothing', (holds) => {
+  expect(missingForActivation({ ...watch, holds })).toEqual([])
+})
+it('D7: a hold with no words still holds the watch', () => {
+  expect(missingForActivation({ ...watch, holds: ['  '] })).toEqual(['held without a reason'])
+})
+it('D6: a source URL on an IP address or on our own site is not a source', () => {
+  expect(missingForActivation({ ...watch, sourceUrl: 'https://127.0.0.1/w' })).toEqual(['source URL'])
+  expect(missingForActivation({ ...watch, sourceUrl: 'https://zeuskicks.com/pages/zi-brand/halios' })).toEqual([
+    'source URL',
+  ])
+})
+
+it.each([undefined, null, 'https://example.com/a'])(
+  'R6: a missing or wrong-shaped source list is reported, not a crash (%s)',
+  (sources) => {
+    expect(checkEstimate({ ...estimate, sources: sources as unknown as string[] })).toEqual([
+      'estimate needs a source link',
+    ])
+  },
+)
+it('R6: a list with something that is not text in it is reported, not a crash', () => {
+  expect(checkEstimate({ ...estimate, sources: [null, 42] as unknown as string[] })).toEqual([
+    'estimate needs a source link',
+  ])
+})
+it('R6: one end of a range is enough', () => {
+  expect(checkEstimate({ ...estimate, lowUsd: undefined as unknown as null })).toEqual([])
+})
+it('R6: no amount at all, even when both ends are left out, is reported', () => {
+  expect(
+    checkEstimate({ ...estimate, lowUsd: undefined as unknown as null, highUsd: undefined as unknown as null }),
+  ).toEqual(['estimate needs an amount'])
+})
+it('R6: accepts a date object', () => {
+  expect(checkEstimate({ ...estimate, date: new Date('2026-12-02') as unknown as string })).toEqual([])
+})
+it('R6: a date object that is not a real date is reported, not a crash', () => {
+  expect(checkEstimate({ ...estimate, date: new Date('nonsense') as unknown as string })).toEqual([
+    'estimate needs a date',
+  ])
+})
+it('R6: a date that is not text is reported, not a crash', () => {
+  expect(checkEstimate({ ...estimate, date: 20261202 as unknown as string })).toEqual(['estimate needs a date'])
+})
+it('R6: a source on our own site or a WhatsApp chat is not a source link', () => {
+  expect(checkEstimate({ ...estimate, sources: ['https://wa.me/919000301208'] })).toEqual([
+    'estimate needs a source link',
+  ])
+})

@@ -1,0 +1,29 @@
+{
+  "about": "Shared examples for the web-link rule (contract C6). A source link must be a full http or https address on a public named host. Written by B-1.2; read by tests/unit/rules/web-link.test.ts and by the Python test of A-1.6. Each case: url, the expected answer of isWebLink, and why.",
+  "cases": [
+    { "url": "https://www.fpjourne.com/en/collection", "isWebLink": true, "why": "an official brand page" },
+    { "url": "http://www.example-brand.com/watch", "isWebLink": true, "why": "plain http is still a web address" },
+    { "url": "HTTPS://Example.com/A", "isWebLink": true, "why": "capitals in the scheme and host do not matter" },
+    { "url": "https://example.com/retailers?city=mumbai#list", "isWebLink": true, "why": "a query and a fragment are fine" },
+    { "url": "https://shop.example.co.in/watch", "isWebLink": true, "why": "a regional domain" },
+    { "url": "https://zeuskicks.example.com/a", "isWebLink": true, "why": "our name inside another site's host is not our site" },
+    { "url": "https://notzeuskicks.com/a", "isWebLink": true, "why": "a different domain that only ends in the same letters" },
+    { "url": "https://www.whatsapp-watches.com/a", "isWebLink": true, "why": "a different domain that only starts like WhatsApp" },
+    { "url": "", "isWebLink": false, "why": "empty" },
+    { "url": "example.com/a", "isWebLink": false, "why": "no scheme" },
+    { "url": "ftp://example.com/a", "isWebLink": false, "why": "not a web scheme" },
+    { "url": "https://", "isWebLink": false, "why": "no host" },
+    { "url": "https://tbd", "isWebLink": false, "why": "a host name with no dot" },
+    { "url": "https://tbd./a", "isWebLink": false, "why": "a host name ending in a dot" },
+    { "url": "https://www.example.com./a", "isWebLink": false, "why": "a full host name ending in a dot" },
+    { "url": "https://127.0.0.1/a", "isWebLink": false, "why": "an IP address" },
+    { "url": "http://192.168.1.1/admin", "isWebLink": false, "why": "a private IP address" },
+    { "url": "http://[::1]/a", "isWebLink": false, "why": "an IPv6 address" },
+    { "url": "http://localhost/a", "isWebLink": false, "why": "localhost" },
+    { "url": "http://shop.localhost/a", "isWebLink": false, "why": "a name under localhost" },
+    { "url": "https://wa.me/919000301208", "isWebLink": false, "why": "a WhatsApp chat link" },
+    { "url": "https://api.whatsapp.com/send?phone=919000301208", "isWebLink": false, "why": "a WhatsApp chat link" },
+    { "url": "https://zeuskicks.com/pages/zi-brand/ming", "isWebLink": false, "why": "our own site is not a source" },
+    { "url": "https://www.zeuskicks.com/a", "isWebLink": false, "why": "our own site is not a source" }
+  ]
+}
