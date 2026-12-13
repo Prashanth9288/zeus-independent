@@ -47,7 +47,11 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       fi
       ;;
   esac
-  if ! ZI_GUARD_BRANCH="$branch" ZI_GUARD_HEAD="$local_sha" node "$top/scripts/check-ownership.mjs" </dev/null; then
+  ZI_GUARD_BRANCH="$branch" ZI_GUARD_HEAD="$local_sha" node "$top/scripts/check-ownership.mjs" </dev/null
+  code=$?
+  if [ "$code" -eq 2 ]; then
+    refuse "the ownership guard could not check $branch (see the lines above); if the phase branch moved on, run: git fetch origin && git merge origin/<phase branch>, then push again"
+  elif [ "$code" -ne 0 ]; then
     refuse "the ownership guard failed for $branch (see the lines above)"
   fi
 done

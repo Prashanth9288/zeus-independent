@@ -150,6 +150,17 @@ async function branchWith(name: string, files: Record<string, string>): Promise<
   return repo
 }
 
+/** A b/ branch whose phase branch gained a commit after the branch was cut, not yet merged into it. */
+async function staleBranch(): Promise<Repo> {
+  const repo = await branchWith('b/1.1-x', { 'src/lib/x.ts': 'x\n' })
+  await repo.git('checkout', '-q', 'main')
+  repo.write('src/lib/other.ts')
+  await repo.commit('other work on the phase branch')
+  await repo.origin(PHASE)
+  await repo.git('checkout', '-q', 'b/1.1-x')
+  return repo
+}
+
 async function guardOn(
   name: string,
   files: Record<string, string>,
@@ -295,7 +306,58 @@ describe.concurrent('ownership guard', () => {
       async () => {
         const both = { 'src/server/queries/index.ts': 'x\n', 'src/features/hub/Hub.tsx': 'x\n' }
         passes(await guardOn('owner/fix', both))
-        passes(await guardOn('phase-0/old', both))
+        // A real earlier phase branch: origin/phase-0/old exists and holds the head commit.
+        const real = await branchWith('phase-0/old', both)
+        await real.origin('phase-0/old')
+        passes(await real.guard([PHASE]))
+      },
+      TIMEOUT,
+    )
+
+    it(
+      'a name that only looks like an earlier phase branch gets no sync trust',
+      async () => {
+        const both = { 'src/server/queries/index.ts': 'x\n', 'src/features/hub/Hub.tsx': 'x\n' }
+        // Not phase-<n>/<name>.
+        const fake = await guardOn('phase-0-x', both)
+        fails(fake)
+        expect(fake.out).toContain('name your branch a/... or b/...')
+        // The right shape, but no origin/phase-0/old.
+        const missing = await guardOn('phase-0/old', both)
+        fails(missing)
+        expect(missing.out).toContain('name your branch a/... or b/...')
+        // origin/phase-0/old exists but does not hold the head commit.
+        const ahead = await branchWith('phase-0/old', both)
+        await ahead.origin('phase-0/old', 'HEAD~1')
+        fails(await ahead.guard([PHASE]))
+      },
+      TIMEOUT,
+    )
+
+    it(
+      'in GitHub Actions ZI_GUARD_BRANCH and ZI_PR_AUTHOR are ignored',
+      async () => {
+        const repo = await branchWith('whatever-is-checked-out', {
+          'src/features/brand-gallery/Card.tsx': 'x\n',
+        })
+        const ci = {
+          GITHUB_ACTIONS: 'true',
+          GITHUB_HEAD_REF: 'a/2.4-brand',
+          GITHUB_BASE_REF: PHASE,
+        }
+        const forged = await repo.guard([], { ...ci, ZI_PR_AUTHOR: 'alice-a' })
+        fails(forged)
+        expect(forged.out).toContain("the pull request's author is unknown")
+        const event = join(tempDir(), 'event.json')
+        writeFileSync(event, JSON.stringify({ pull_request: { user: { login: 'alice-a' } } }))
+        passes(await repo.guard([], { ...ci, GITHUB_EVENT_PATH: event, ZI_PR_AUTHOR: 'bob-b' }))
+        const lane = await repo.guard([], {
+          ...ci,
+          GITHUB_EVENT_PATH: event,
+          ZI_GUARD_BRANCH: 'b/1.1-x',
+        })
+        passes(lane)
+        expect(lane.out).toContain('branch a/2.4-brand')
       },
       TIMEOUT,
     )
@@ -390,6 +452,61 @@ describe.concurrent('ownership guard', () => {
     )
 
     it(
+      '.env.example: a line starting with ++ or -- or an injected heading cannot shift the lane',
+      async () => {
+        const withLine = (heading: string, line: string) =>
+          ENV_EXAMPLE.replace(`# --- ${heading} ---\n`, `# --- ${heading} ---\n${line}\n`)
+        // '++NAME=' under A's heading, from a b/ branch.
+        fails(await guardOn('b/2.4-email', { '.env.example': withLine('A', '++EMAIL_FROM=') }))
+        // An A heading injected at the end of B's block, with and without '++' padding after it.
+        fails(
+          await guardOn('a/2.8-fx', {
+            '.env.example': `${ENV_EXAMPLE}# --- A ---\n++PAD=\nFX_SOURCE=\n`,
+          }),
+        )
+        fails(
+          await guardOn('a/2.8-fx', { '.env.example': `${ENV_EXAMPLE}# --- A ---\nFX_SOURCE=\n` }),
+        )
+        // A removed Owner line that starts with '--'.
+        const repo = makeRepo()
+        repo.write(
+          '.env.example',
+          ENV_EXAMPLE.replace('PAYLOAD_SECRET=\n', 'PAYLOAD_SECRET=\n--OWNER_NOTE\n'),
+        )
+        await repo.commit('owner line')
+        await repo.origin(PHASE)
+        await repo.branch('a/2.8-fx')
+        repo.write('.env.example', withLine('A', 'FX_SOURCE='))
+        await repo.commit()
+        fails(await repo.guard([PHASE]))
+      },
+      TIMEOUT,
+    )
+
+    it(
+      '.env.example: an added line is blank, a plain comment or NAME= and nothing else',
+      async () => {
+        const withLine = (line: string) =>
+          ENV_EXAMPLE.replace('# --- B ---\n', `# --- B ---\n${line}\n`)
+        const secret = 'made-up-value-7'
+        for (const line of [
+          `KEY: ${secret}`,
+          `# KEY=${secret}`,
+          `++KEY=${secret}`,
+          `export KEY=${secret}`,
+        ]) {
+          const result = await guardOn('b/2.4-email', { '.env.example': withLine(line) })
+          fails(result)
+          expect(result.out).not.toContain(secret)
+        }
+        for (const line of ['KEY=', 'export KEY=', '# plain comment', '']) {
+          passes(await guardOn('b/2.4-email', { '.env.example': withLine(line) }))
+        }
+      },
+      TIMEOUT,
+    )
+
+    it(
       "team/OWNERSHIP.md: own tiny pull request, B or the owner only, needs the owner's yes",
       async () => {
         const table = readFileSync(join(ROOT, 'team', 'OWNERSHIP.md'), 'utf8')
@@ -468,6 +585,19 @@ describe.concurrent('ownership guard', () => {
         const result = await repo.guard()
         expect(result.status, result.out).toBe(2)
         expect(result.out).toContain('pnpm check:ownership <phase branch>')
+      },
+      TIMEOUT,
+    )
+
+    it(
+      'prints the way out when the phase branch moved on since the last merge',
+      async () => {
+        const repo = await staleBranch()
+        const result = await repo.guard()
+        expect(result.status, result.out).toBe(2)
+        expect(result.out).toContain(
+          `run: git fetch origin && git merge origin/${PHASE}, then push again`,
+        )
       },
       TIMEOUT,
     )
@@ -564,6 +694,23 @@ describe.concurrent('ownership guard', () => {
         ])
         expect(result.status, result.out).not.toBe(0)
         expect(result.out).toContain('not a fast-forward')
+      },
+      TIMEOUT,
+    )
+
+    it(
+      'when the phase branch moved on, refuses and prints the way out',
+      async () => {
+        const repo = await staleBranch()
+        const sha = await repo.git('rev-parse', 'HEAD')
+        const result = await prePush(repo, [`refs/heads/b/1.1-x ${sha} refs/heads/b/1.1-x ${ZERO}`])
+        expect(result.status, result.out).not.toBe(0)
+        expect(result.out).toContain(
+          'pre-push: refused: the ownership guard could not check b/1.1-x',
+        )
+        expect(result.out).toContain(
+          'run: git fetch origin && git merge origin/<phase branch>, then push again',
+        )
       },
       TIMEOUT,
     )

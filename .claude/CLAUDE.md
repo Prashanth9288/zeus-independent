@@ -59,6 +59,7 @@ never edit it, not even one line.
 | `pnpm test:int` | only with your own test database running, when a table, access rule or hook changed |
 | `pnpm test:e2e` | only after B-1.1's Playwright change is merged, with no dev server on port 3000 |
 | `git fetch origin` then `git merge origin/<phase branch>` | every morning and before a pull request (never rebase) |
+| `git fetch origin && git merge origin/<phase branch>`, then push again | when the push hook or the guard says no phase branch is an ancestor (the phase branch moved on) |
 
 Each person turns on the push hook once per clone with `git config core.hooksPath .githooks` (a person does this, not
 an assistant). The pull request goes into the phase branch the branch was cut from, filled in with

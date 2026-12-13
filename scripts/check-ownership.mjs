@@ -13,10 +13,14 @@
  * 4. An a/ branch may not touch B's paths and a b/ branch may not touch A's. The branch name is ZI_GUARD_BRANCH
  *    (set by .githooks/pre-push to the remote branch being pushed), else GITHUB_HEAD_REF (the GitHub checks, which
  *    also compare the pull request's author with the CODEOWNERS name for the prefix), else the checked-out branch.
- *    owner/... branches and a sync from an earlier phase- branch are checked only against rule 3; any other name fails.
+ *    When GITHUB_ACTIONS is 'true', ZI_GUARD_BRANCH and ZI_PR_AUTHOR are ignored.
+ *    owner/... branches are checked only against rule 3 (guide 7.1); so is a sync whose head is an earlier phase
+ *    branch, but only when its name is exactly phase-<n>/<name> with n below the current phase, origin/<name> exists
+ *    and the head commit is on it. Any other name fails.
  * 5. Generated files are exempt from rule 4; package.json and pnpm-lock.yaml change only on their own;
- *    pnpm-workspace.yaml changes only alone; .env.example takes names only, under the branch's own heading;
- *    team/OWNERSHIP.md changes only in its own tiny pull request. The last two need the owner's yes.
+ *    pnpm-workspace.yaml changes only alone; .env.example takes names only, under the branch's own heading (the two
+ *    versions are compared block by block, never through diff text); team/OWNERSHIP.md changes only in its own tiny
+ *    pull request. The last two need the owner's yes.
  *
  * <head> is ZI_GUARD_HEAD (the commit the hook is pushing) or HEAD. Exit 0: pass, 1: fail, 2: could not check.
  * The guard never reads .env; it reads .env.example only through git, and never prints its values.
@@ -34,6 +38,8 @@ const DEPENDENCY_FILES = new Set(['package.json', 'pnpm-lock.yaml'])
 const CODEOWNERS_LINE = { A: '/src/app/(frontend)/', B: '/src/server/queries/' }
 const NAME_IT =
   'name it: pnpm check:ownership <phase branch> (until package.json has that script: node scripts/check-ownership.mjs <phase branch>)'
+
+const wayOut = (phase) => `run: git fetch origin && git merge origin/${phase}, then push again`
 
 class CannotCheck extends Error {}
 
@@ -105,12 +111,23 @@ function resolvePhase(argument, env, head) {
     }
     return name
   }
-  const candidates = git(['for-each-ref', '--format=%(refname)', 'refs/remotes/origin/'])
+  const phases = git(['for-each-ref', '--format=%(refname)', 'refs/remotes/origin/'])
     .split('\n')
     .map((ref) => ref.trim().replace(/^refs\/remotes\/origin\//, ''))
-    .filter((name) => phaseNumber(name) !== null && isAncestor(`refs/remotes/origin/${name}`, head))
-  if (candidates.length === 0)
-    throw new CannotCheck(`no origin/phase-* branch is an ancestor of ${head}; ${NAME_IT}`)
+    .filter((name) => phaseNumber(name) !== null)
+  const candidates = phases.filter((name) => isAncestor(`refs/remotes/origin/${name}`, head))
+  if (candidates.length === 0) {
+    // Most often the phase branch moved on since the last merge: name the highest one that shares history with head.
+    const related = phases.filter(
+      (name) => tryGit(['merge-base', `refs/remotes/origin/${name}`, head]) !== null,
+    )
+    const top = related.length ? Math.max(...related.map(phaseNumber)) : null
+    const named = related.filter((name) => phaseNumber(name) === top)
+    const target = named.length === 1 ? named[0] : '<phase branch>'
+    throw new CannotCheck(
+      `no origin/phase-* branch is an ancestor of ${head} (has the phase branch moved on since your last merge?); ${wayOut(target)}; or ${NAME_IT}`,
+    )
+  }
   const highest = Math.max(...candidates.map(phaseNumber))
   const top = candidates.filter((name) => phaseNumber(name) === highest)
   if (top.length > 1)
@@ -118,66 +135,131 @@ function resolvePhase(argument, env, head) {
   return top[0]
 }
 
-function branchKind(branch, phase) {
+/** True when ancestor is an ancestor of (or equal to) descendant; a git error other than "no" means could not check. */
+function ancestorOrEqual(ancestor, descendant) {
+  try {
+    git(['merge-base', '--is-ancestor', ancestor, descendant])
+    return true
+  } catch (error) {
+    if (error?.status === 1) return false
+    throw new CannotCheck(`could not compare ${ancestor} with ${descendant}`)
+  }
+}
+
+const SYNC_NAME = /^phase-(\d+)\/[a-z0-9][a-z0-9-]*$/
+
+/**
+ * A weekly sync (guide 7.1): the head is itself an earlier phase branch. Trusted only when the name has the exact
+ * phase-<n>/<name> shape with n below the current phase, origin/<name> exists, and the head commit is on it.
+ */
+function isSyncFromEarlierPhase(branch, phase, head) {
+  const match = SYNC_NAME.exec(branch)
+  if (!match || Number(match[1]) >= phaseNumber(phase)) return false
+  const ref = `refs/remotes/origin/${branch}`
+  let listed
+  try {
+    listed = git(['for-each-ref', '--format=%(refname)', ref])
+  } catch {
+    throw new CannotCheck(`could not read ${ref}`)
+  }
+  if (!listed.split('\n').some((line) => line.trim() === ref)) return false
+  return ancestorOrEqual(head, ref)
+}
+
+function branchKind(branch, phase, head) {
   if (branch.startsWith('a/')) return 'A'
   if (branch.startsWith('b/')) return 'B'
+  // owner/... heads (the owner's branches, and the owner/sync-<n>-to-<m> copies that a person pushes after settling a
+  // sync conflict, guide 7.1) get rule 3 only, by design. The guard cannot tell who pushed them; GitHub-side branch
+  // rules and the other person's review by hand are the real control for these.
   if (branch.startsWith('owner/')) return 'owner'
-  const own = phaseNumber(branch)
-  if (own !== null && own < phaseNumber(phase)) return 'sync'
+  if (isSyncFromEarlierPhase(branch, phase, head)) return 'sync'
   return 'other'
 }
 
-/** The heading (# --- Owner/A/B ---) that line n (1-based) sits under, the line itself included. */
-function sectionAt(lines, n) {
-  for (let i = Math.min(n, lines.length) - 1; i >= 0; i--) {
-    const match = /^#\s*---\s*(Owner|A|B)\s*---\s*$/.exec(lines[i].trim())
-    if (match) return match[1]
-  }
-  return 'none'
+const HEADING = /^#\s*---\s*(Owner|A|B)\s*---\s*$/
+const ASSIGNMENT = /([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]\s*\S/
+const NAME_ONLY = /^\s*(export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*$/
+
+/** .env.example as blocks: the part before the first heading ('none'), then one block per '# --- X ---' heading. */
+function envBlocks(text) {
+  const blocks = [{ heading: 'none', lines: [] }]
+  text.split(/\r?\n/).forEach((line, i) => {
+    const match = HEADING.exec(line.trim())
+    if (match) blocks.push({ heading: match[1], lines: [] })
+    else blocks[blocks.length - 1].lines.push({ n: i + 1, text: line })
+  })
+  return blocks
 }
 
+/** An added line may be blank, a comment with no NAME= or NAME: in it, or exactly NAME= (optionally after export). */
+function namesOnly(text) {
+  const trimmed = text.trim()
+  if (trimmed === '') return true
+  if (trimmed.startsWith('#')) return !ASSIGNMENT.test(trimmed)
+  return NAME_ONLY.test(text)
+}
+
+/**
+ * Compares the two versions of .env.example block by block (no diff text is parsed). The headings must stay the same;
+ * a block under another heading (or before the first heading) must not change at all; every added line must be names
+ * only. Messages carry line numbers and names, never a value.
+ */
 function envExampleProblems(base, head, kind) {
   const problems = []
-  const show = (rev) => (tryGit(['show', `${rev}:.env.example`]) ?? '').split(/\r?\n/)
-  const oldLines = show(base)
-  const newLines = show(head)
-  const diff = git(['diff', '-U0', '--no-renames', base, head, '--', '.env.example'])
-  let oldAt = 0
-  let newAt = 0
-  for (const line of diff.split(/\r?\n/)) {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
-    if (hunk) {
-      oldAt = Number(hunk[1])
-      newAt = Number(hunk[2])
-      continue
-    }
-    if (line.startsWith('---') || line.startsWith('+++')) continue
-    if (line.startsWith('-')) {
-      const section = sectionAt(oldLines, oldAt)
-      if (section !== kind)
-        problems.push(
-          `.env.example: removes line ${oldAt}, under the ${section} heading; edit only the '# --- ${kind} ---' block`,
-        )
-      oldAt++
-    } else if (line.startsWith('+')) {
-      const text = line.slice(1)
-      const section = sectionAt(newLines, newAt)
-      if (section !== kind)
-        problems.push(
-          `.env.example: adds line ${newAt} under the ${section} heading; edit only the '# --- ${kind} ---' block`,
-        )
-      const value = /^[^#=]*=(.*)$/.exec(text.trim())
-      if (!text.trim().startsWith('#') && value && value[1].trim() !== '') {
-        problems.push(`.env.example: line ${newAt} has text after the =; names only, never values`)
+  const read = (rev) => tryGit(['show', `${rev}:.env.example`]) ?? ''
+  const before = envBlocks(read(base))
+  const after = envBlocks(read(head))
+  const own = `edit only the '# --- ${kind} ---' block`
+
+  const headings = (blocks) =>
+    blocks
+      .slice(1)
+      .map((block) => block.heading)
+      .join(', ')
+  if (headings(before) !== headings(after)) {
+    problems.push(
+      `.env.example: the headings changed (${headings(before) || 'none'} -> ${headings(after) || 'none'}); only the owner changes headings; ${own}`,
+    )
+  } else {
+    before.forEach((old, i) => {
+      if (old.heading === kind) return
+      const now = after[i]
+      const at = old.lines.findIndex((line, j) => line.text !== now.lines[j]?.text)
+      const first = at === -1 ? (now.lines.length > old.lines.length ? old.lines.length : -1) : at
+      if (first === -1) return
+      const where = now.lines[first]
+        ? `line ${now.lines[first].n}`
+        : `removes line ${old.lines[first].n}`
+      const label =
+        old.heading === 'none' ? 'the part before the first heading' : `the ${old.heading} block`
+      problems.push(`.env.example: changes ${label} (${where}); ${own}`)
+    })
+  }
+
+  const kept = new Map()
+  for (const block of before)
+    for (const { text } of block.lines) kept.set(text, (kept.get(text) ?? 0) + 1)
+  for (const block of after) {
+    for (const { n, text } of block.lines) {
+      const count = kept.get(text) ?? 0
+      if (count > 0) {
+        kept.set(text, count - 1)
+        continue
       }
-      newAt++
+      if (!namesOnly(text)) {
+        const name = ASSIGNMENT.exec(text)?.[1]
+        problems.push(
+          `.env.example: line ${n}${name ? ` (${name})` : ''} is not a blank line, a plain comment or NAME=; names only, never values`,
+        )
+      }
     }
   }
   return problems
 }
 
 function prAuthor(env) {
-  const named = setting(env.ZI_PR_AUTHOR)
+  const named = env.GITHUB_ACTIONS === 'true' ? null : setting(env.ZI_PR_AUTHOR)
   if (named) return named
   if (!setting(env.GITHUB_EVENT_PATH)) return null
   try {
@@ -214,7 +296,9 @@ function check(argv, env) {
   const head = setting(env.ZI_GUARD_HEAD) ?? 'HEAD'
   if (tryGit(['rev-parse', '--verify', '--quiet', `${head}^{commit}`]) === null)
     throw new CannotCheck(`${head} is not a commit`)
-  const fromHook = setting(env.ZI_GUARD_BRANCH)
+  // In GitHub Actions only GitHub's own values count (GITHUB_HEAD_REF, GITHUB_EVENT_PATH), never the local overrides.
+  const inActions = env.GITHUB_ACTIONS === 'true'
+  const fromHook = inActions ? null : setting(env.ZI_GUARD_BRANCH)
   const fromGithub = fromHook ? null : setting(env.GITHUB_HEAD_REF)
   const branch =
     fromHook ?? fromGithub ?? setting(tryGit(['symbolic-ref', '--short', '-q', 'HEAD']))
@@ -234,7 +318,7 @@ function check(argv, env) {
     .split('\0')
     .filter(Boolean)
 
-  const kind = branchKind(branch, phase)
+  const kind = branchKind(branch, phase, head)
   const lane = kind === 'A' || kind === 'B'
   const problems = []
   const notes = []
