@@ -3,6 +3,9 @@
 import nextVitals from 'eslint-config-next/core-web-vitals'
 import nextTs from 'eslint-config-next/typescript'
 
+import { domainBoundary } from './eslint/domain-boundary.mjs'
+import { featureBoundary } from './eslint/feature-boundary.mjs'
+
 const eslintConfig = [
   ...nextVitals,
   ...nextTs,
@@ -25,6 +28,10 @@ const eslintConfig = [
       ],
     },
   },
+  // Layer boundaries (folder plan): src/domain stays framework-free; feature folders are
+  // used only through their index.ts.
+  domainBoundary,
+  featureBoundary,
   {
     ignores: ['.next/', 'src/payload-types.ts', 'src/payload-generated-schema.ts'],
   },
