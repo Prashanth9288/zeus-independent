@@ -1,0 +1,7 @@
+# The Python project's own caches and virtual environment.
+# Saved sample pages live in folders named "samples", never "data": the root .gitignore hides data/ at any depth.
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
