@@ -1,0 +1,16 @@
+# Code owners for Zeus Independent (package B-1.1, covered by AP-2).
+#
+# DOES GITHUB ACT ON THIS FILE HERE? No, not while the repository is private on the Free plan. GitHub's plans page
+# lists "Code owners" only under GitHub Pro and GitHub Team, as one of the "Advanced tools and insights in private
+# repositories"; it is not in the GitHub Free feature lists (checked 2026-12-13):
+#   https://docs.github.com/en/get-started/learning-about-github/githubs-plans
+# So GitHub requests no code-owner review and enforces nothing from this file. Our own ownership guard reads it from
+# the phase branch in the automatic checks (B-1.11): the author of a pull request from an a/ branch must be the name on
+# the /src/app/(frontend)/ line, and from a b/ branch the name on the /src/server/queries/ line.
+# (File syntax and the .github/ location: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners)
+#
+# THE NAMES ARE PENDING FROM THE OWNER. The owner gives the three GitHub names when inviting Person A and Person B
+# (AP-2); replace each <...> placeholder with @name in a tiny pull request. Until then the guard's author check fails.
+/src/app/(frontend)/ @<PERSON_A_GITHUB>
+/src/server/queries/ @<PERSON_B_GITHUB>
+/team/OWNERSHIP.md @<OWNER_GITHUB>

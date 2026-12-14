@@ -1,0 +1,59 @@
+#!/bin/sh
+# Pre-push hook (package B-1.1). Turn it on once per clone: git config core.hooksPath .githooks
+#
+# Git runs it as: pre-push <remote name> <remote address>, with one line per pushed ref on stdin:
+#   <local ref> <local sha> <remote ref> <remote sha>
+# It refuses a push to main, master, prod or production, a push to any phase- branch (finished work reaches a phase
+# branch only through a reviewed pull request on github.com), anything that is not a branch, the deletion of a remote
+# branch, and any push that is not a fast-forward. For every other branch it runs the ownership guard with the name of
+# the remote branch being pushed (never the checked-out one) and refuses the push if the guard fails.
+
+top=$(git rev-parse --show-toplevel) || exit 1
+status=0
+
+refuse() {
+  echo "pre-push: refused: $1" >&2
+  status=1
+}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "$remote_ref" ] && continue
+  case "$remote_ref" in
+    refs/heads/*) branch=${remote_ref#refs/heads/} ;;
+    *) refuse "$remote_ref is not a branch; only branches are pushed (ask the owner for anything else)"; continue ;;
+  esac
+  case "$branch" in
+    main | master | prod | production)
+      refuse "never push to $branch"
+      continue
+      ;;
+    phase-*)
+      refuse "$branch is a phase branch; finished work reaches it only through a reviewed pull request on github.com"
+      continue
+      ;;
+  esac
+  case "$local_sha" in
+    *[!0]*) ;;
+    *)
+      refuse "deleting the remote branch $branch is not a fast-forward; use Delete branch on github.com after the merge"
+      continue
+      ;;
+  esac
+  case "$remote_sha" in
+    *[!0]*)
+      if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+        refuse "the push to $branch is not a fast-forward (never rewrite a pushed branch; merge instead)"
+        continue
+      fi
+      ;;
+  esac
+  ZI_GUARD_BRANCH="$branch" ZI_GUARD_HEAD="$local_sha" node "$top/scripts/check-ownership.mjs" </dev/null
+  code=$?
+  if [ "$code" -eq 2 ]; then
+    refuse "the ownership guard could not check $branch (see the lines above); if the phase branch moved on, run: git fetch origin && git merge origin/<phase branch>, then push again"
+  elif [ "$code" -ne 0 ]; then
+    refuse "the ownership guard failed for $branch (see the lines above)"
+  fi
+done
+
+exit $status
