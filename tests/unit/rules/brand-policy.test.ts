@@ -1,6 +1,13 @@
 import { expect, it } from 'vitest'
 
-import { canBeUnderRetail, isBlockedBrand, resolveAdsExcluded } from '@/domain/rules/brand-policy'
+import {
+  canBeUnderRetail,
+  isBlockedBrand,
+  isPolicyHandle,
+  mayHaveStockLink,
+  resolveAdsExcluded,
+} from '@/domain/rules/brand-policy'
+import policy from '@/domain/rules/brand-policy.json'
 
 it.each(['graham', 'raymond-weil', 'nomos-glashutte', 'oris'])('R5: blocks %s', (h) => {
   expect(isBlockedBrand(h)).toBe(true)
@@ -27,4 +34,45 @@ it.each(['Graham', 'graham ', ' ORIS', 'Rolex'])('R5: %j is still blocked', (h) 
 it('R3: nor does it let Patek into ads, or Rolex be under retail', () => {
   expect(resolveAdsExcluded('Patek-Philippe ', false)).toBe(true)
   expect(canBeUnderRetail(' Rolex')).toBe(false)
+})
+
+it('R3: a brand with its own rules can never be renamed', () => {
+  expect(isPolicyHandle('patek-philippe')).toBe(true)
+  expect(isPolicyHandle('ming')).toBe(false)
+})
+it('R3: Patek Philippe and Audemars Piguet never get a stock link', () => {
+  expect(mayHaveStockLink('patek-philippe')).toBe(false)
+  expect(mayHaveStockLink('audemars-piguet')).toBe(false)
+  expect(mayHaveStockLink('ming')).toBe(true)
+})
+it('R3: nor does a capital or a space give them one', () => {
+  expect(mayHaveStockLink(' Patek-Philippe')).toBe(false)
+  expect(mayHaveStockLink('AUDEMARS-PIGUET ')).toBe(false)
+})
+// Contract C3: the Python importers read this file, so its four old keys stay and only noStockLink is new.
+it('C3: the policy file keeps its four keys and adds noStockLink', () => {
+  expect(Object.keys(policy)).toEqual(['excluded', 'notZiBrand', 'neverUnderRetail', 'neverAdvertised', 'noStockLink'])
+  expect(policy.noStockLink).toEqual(['patek-philippe', 'audemars-piguet'])
+})
+it('C3: every handle in the file is already lower case and trimmed, as the Python importers compare it', () => {
+  for (const list of Object.values(policy)) {
+    for (const handle of list) expect(handle).toBe(handle.trim().toLowerCase())
+  }
+})
+it.each(['f-p-journe', 'a-lange-sohne', 'mb-f'])('AP-7: %s is never under retail', (h) => {
+  expect(canBeUnderRetail(h)).toBe(false)
+})
+it.each([
+  'graham',
+  'rolex',
+  'richard-mille',
+  'audemars-piguet',
+  'f-p-journe',
+  'a-lange-sohne',
+  'mb-f',
+  'chopard',
+  'franck-muller',
+  ' Patek-Philippe ',
+])('R3: %j has a rule keyed on its handle, so it is never renamed', (h) => {
+  expect(isPolicyHandle(h)).toBe(true)
 })
