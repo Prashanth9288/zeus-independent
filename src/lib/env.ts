@@ -60,6 +60,11 @@ function databaseAddressProblem(value: string): string | undefined {
   if (value !== value.trim() || /^["']|["']$/.test(value) || value.includes('<')) {
     return 'DATABASE_URL has spaces or quotes around it, or still holds a placeholder'
   }
+  // With a space, quote or stray % anywhere, the driver re-encodes the whole address and reads it differently
+  // (an encoded ?ssl%6Dode=require is then ignored): the same rule as src/lib/test-database.ts.
+  if (/[\s<>"']/.test(value) || /%(?![0-9a-f]{2})/i.test(value)) {
+    return 'DATABASE_URL has a space, quote, <, > or a stray % in it'
+  }
   let url: URL
   try {
     url = new URL(value)
@@ -73,4 +78,21 @@ function databaseAddressProblem(value: string): string | undefined {
   if (['host', 'port', 'user', 'password'].some((name) => url.searchParams.has(name))) {
     return 'DATABASE_URL must not set host, port, user or password after ?'
   }
+  // Other settings can weaken encryption (uselibpqcompat, sslmode=no-verify), and of repeated values the driver
+  // uses the last: the same rule as the test-database check (src/lib/test-database.ts).
+  // Checked on the raw text too, so an encoded name such as ssl%6Dode is not read as sslmode here but not there.
+  if (!/^(\?sslmode=[a-z-]+)?$/.test(url.search)) {
+    return 'DATABASE_URL may set nothing but one sslmode after ?, written plainly in lower case'
+  }
+  const settings = [...url.searchParams]
+  if (settings.length > 1 || settings.some(([name]) => name !== 'sslmode')) {
+    return 'DATABASE_URL may set nothing but one sslmode after ?'
+  }
+  if (!LOCAL_DATABASE_HOSTS.includes(url.hostname) && !ENCRYPTED_MODES.includes(settings[0]?.[1] ?? '')) {
+    return 'DATABASE_URL names a server on another computer, so it must end with ?sslmode=require or ?sslmode=verify-full'
+  }
 }
+
+/** A database on this computer may go unencrypted; any other must not. */
+const LOCAL_DATABASE_HOSTS = ['127.0.0.1', 'localhost', '[::1]']
+const ENCRYPTED_MODES = ['require', 'verify-full']
