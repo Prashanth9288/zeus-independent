@@ -1,0 +1,15 @@
+[project]
+name = "zi-importers"
+version = "0.1.0"
+description = "Zeus Independent: read-only Shopify copy and the brand importers (Person A)"
+requires-python = ">=3.14"
+dependencies = []
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+]
