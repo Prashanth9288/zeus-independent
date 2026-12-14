@@ -3,6 +3,11 @@ const CHAT = 'https://wa.me/919000301208'
 
 export type LinkWatch = { handle: string; brandName: string; reference: string | null; title: string }
 
+// Contract C7: the watch the enquiry blocks take. brandHandle is for what B-2.1 and B-2.2 record with a click
+// (brand, watch); a WatchCard and a WatchDetailData already carry it. Country, currency and page are not part of
+// it: the enquiry blocks read them on the client (team/contracts/widgets.md).
+export type EnquiryWatch = LinkWatch & { brandHandle: string }
+
 // Half an emoji (a lone surrogate, for example from a title cut to a length) becomes U+FFFD, because
 // encodeURIComponent throws on it. String.prototype.toWellFormed does the same but is not in the ES2022 types.
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
@@ -21,4 +26,16 @@ export function sellUrl(watch?: LinkWatch): string {
   return watch
     ? chat(`Hi Zeus Kicks, I'd like to sell or trade my ${nameOf(watch)} (ZI-SELL-${watch.handle})`)
     : chat("Hi Zeus Kicks, I'd like to sell or trade my watch (ZI-SELL)")
+}
+
+// 'Get a quote' shares the enquiry code ZI-{handle} unless the owner decides otherwise (AP-17).
+// B-6.3 applies the approved quote wording here without changing the signature.
+export function quoteUrl(watch: LinkWatch): string {
+  return chat(`Hi Zeus Kicks, I'd like a written quote for ${nameOf(watch)} (ZI-${watch.handle})`)
+}
+
+// R9: the 'Ask us to remove it' link under every photo (PhotoCredit). Its own code ZI-PHOTO-{handle} keeps
+// a removal request from ever being counted as an enquiry.
+export function takedownUrl(watchHandle: string, sourceUrl: string): string {
+  return chat(`Hi Zeus Kicks, please remove this photo (ZI-PHOTO-${watchHandle}), source: ${sourceUrl}`)
 }
