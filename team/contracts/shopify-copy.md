@@ -64,7 +64,9 @@ Shopify samples and Plan v2 Task 12, which were not available when this version 
 - The list of `kind` values of `exceptions.csv` and how `reason` and `wording` are worded for each.
 - The functions `page_claims`, `quotes_a_price`, `claim_rows`, `normalize_snippet`, `normalize_metaobject` and
   `normalize_brand` and what they take and return.
-- The public function names of the watch and brand loaders (A-1.10).
+- The public function names of the watch loader's planning and apply part (`content_hash`, `update_data`, `build_writes`,
+  `build_plan`, `load_existing`, `apply` in `migrate/load.py`, A-1.10) and of the brand loader (A-1.12). Only the Payload
+  client is fixed, in section 6.
 - What happens to `in_store_collection` (the guide says it is dropped and listed for Patek and Audemars Piguet).
 
 Person A completes sections 1 to 3 and fills this section in the pull request that adds the normalisers. Until then
@@ -91,3 +93,43 @@ data/export/<date>/
 Two assumptions to check against the real store at A-1.9 (the guide does not name them): the bases file is
 `sections/zi-brand.liquid`, and "the brand fact records" are the `zi_fact` metaobjects. Both can be changed without
 changing any other file (`--bases-file`, and the type name in `export.py`).
+
+## 6. Loader functions: the Payload client (A-1.10, built and tested)
+
+`importers/zi_importers/common/payload_client.py`. Person B's real load (B-1.12) and the Phase 5 importers (A-5.1 onward)
+import it. The names below are fixed; a change needs the owner's yes.
+
+```python
+class PayloadClient:
+    def __init__(self, base_url: str, api_key: str, *, user_collection: str = "users", transport=None, sleep=time.sleep,
+                 max_attempts: int = 4, page_size: int = 100, max_pages: int = 1000, timeout: float = 30.0) -> None
+    @classmethod
+    def from_env(cls, env=None, **options) -> "PayloadClient"      # PAYLOAD_SYSTEM_API_KEY, ZI_SERVER_URL
+    def find(self, collection: str, where: Mapping | None = None, *, sort: str | None = None, depth: int = 0) -> list[dict]
+    def create(self, collection: str, data: Mapping) -> dict
+    def update(self, collection: str, doc_id: int | str, data: Mapping) -> dict
+```
+
+Errors: `PayloadError` (has `.status` and `.errors`), `PayloadAuthError` (a refused key; not retried) and
+`MissingCredentials` (a variable is not set; names the variable, never a value). All three come from the same module.
+
+- **`find` returns every match.** Payload answers a list request with 10 documents unless asked for more; `find` asks for
+  pages of 100 and follows `hasNextPage`. If what it collected does not add up to the `totalDocs` Payload reported, or the
+  listing never ends, it raises an error and never returns a short list. `where` is Payload's own shape
+  (`{"sourceHandle": {"equals": "x"}}`, `{"and": [...]}`, `{"or": [...]}`, `in` with a list); field names and values are
+  checked and escaped, so a value such as `a&b=c` cannot change the query.
+- **The system user signs in by API key**: `Authorization: <user collection> API-Key <key>`. The key is never printed, is
+  removed from anything a server says, and is never sent over plain `http` to another computer (the address must be `https`,
+  or `localhost`, `127.0.0.1` or `[::1]`). `ZI_SERVER_URL` is the address (the local admin, `http://localhost:3000`, when
+  it is empty). Redirects are never followed.
+- **Retries** (after 429, 502, 503, 504 or a dropped connection; waits 0.5, 1, 2 seconds, or `Retry-After`, at most 60): for
+  `find` and `update` only. `create` is repeated after 429 only, because after any other failure the record may already be
+  saved and a second try could make a duplicate; the error then says it cannot tell, and the next run of the loader looks the
+  record up by `sourceHandle` before it creates anything.
+- **Nothing is deleted:** the class has no delete.
+- The test double is `importers/tests/fake_payload.py` (`FakePayload`, used as the `transport`): it answers 10 documents per
+  page like Payload does, reads `where` with its own parser, and can script a busy answer or a dropped connection.
+
+**Still open (section 4):** `migrate/load.py` (`content_hash`, `update_data`, `build_writes`, `build_plan`, `load_existing`,
+`apply`, dry run unless `--apply`) and the brand loader. They read the keys of `records.jsonl` and `brands.jsonl` and the
+field names of Person B's watch and brand tables, which are not fixed yet.
