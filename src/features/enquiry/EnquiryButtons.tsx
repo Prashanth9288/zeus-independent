@@ -1,13 +1,22 @@
-import { type EnquiryWatch, enquiryUrl } from '@/domain/whatsapp/links'
+'use client'
 
+import { type EnquiryWatch, enquiryUrl } from '@/domain/whatsapp/links'
+import { track } from '@/lib/analytics'
+
+import { clickContext } from './context'
 import { QuoteButton } from './QuoteButton'
 
-// B-1.4 stand-in (contract C7): plain links. The enquiry code is exactly ZI-{handle}. B-2.1 fills it in
-// (and fires zi_enquiry); the name and props never change.
+// Contract C7 (PUB-7): "Enquire on WhatsApp" with the code ZI-{handle}, and the quote button. A click fires
+// zi_enquiry once; the link opens whatever analytics does. The name and props never change.
 export function EnquiryButtons({ watch }: { watch: EnquiryWatch }) {
   return (
     <div>
-      <a href={enquiryUrl(watch)} target="_blank" rel="noopener noreferrer">
+      <a
+        href={enquiryUrl(watch)}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={() => track('zi_enquiry', { brand: watch.brandHandle, watch: watch.handle, ...clickContext() })}
+      >
         Enquire on WhatsApp
       </a>
       <QuoteButton watch={watch} />
