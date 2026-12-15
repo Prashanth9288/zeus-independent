@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- Synthetic test page written for the ZI tests: an ordinary catalogue page that must NOT be taken for a block.
+     It carries a newsletter form with a reCAPTCHA widget and a site-wide bot-management script, as many real pages do. -->
+<html lang="en">
+<head>
+  <title>Collection | Brand One</title>
+  <script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js" async></script>
+</head>
+<body>
+  <main>
+    <h1>The collection</h1>
+    <ul class="references">
+      <li><a href="/watches/ref-1001">Reference 1001, steel, 40 mm</a></li>
+      <li><a href="/watches/ref-1002">Reference 1002, rose gold, 38 mm</a></li>
+    </ul>
+  </main>
+  <footer>
+    <form action="/newsletter" method="post">
+      <label>Email <input type="email" name="email"></label>
+      <div class="g-recaptcha" data-sitekey="test-site-key"></div>
+      <p>This form is protected by reCAPTCHA (captcha) to stop spam.</p>
+      <button type="submit">Subscribe</button>
+    </form>
+  </footer>
+</body>
+</html>
