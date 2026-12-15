@@ -168,9 +168,15 @@ describe('only what a click needs reaches the browser', () => {
     }
   })
   it("the click link is the only client component, and the blocks stay server components", () => {
-    const first = (file: string) => readFileSync(join(process.cwd(), 'src/features/enquiry', file), 'utf8').trimStart().split('\n')[0]
-    expect(first('EnquiryLink.tsx')).toBe("'use client'")
-    for (const file of ['EnquiryButtons.tsx', 'QuoteButton.tsx', 'SellButton.tsx']) expect(first(file)).not.toMatch(/use client/)
+    // React honours 'use client' after comments too, so the whole file is read, not only its first line.
+    const source = (file: string) => readFileSync(join(process.cwd(), 'src/features/enquiry', file), 'utf8')
+    const DIRECTIVE = /^\s*(?:(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*)*['"]use client['"]/
+    expect(source('EnquiryLink.tsx')).toMatch(DIRECTIVE)
+    for (const file of ['EnquiryButtons.tsx', 'QuoteButton.tsx', 'SellButton.tsx', 'index.ts']) {
+      expect(source(file)).not.toMatch(/['"]use client['"]/)
+    }
+    // The pattern itself: a directive after a comment is still found.
+    expect("// note\n'use client'\n").toMatch(DIRECTIVE)
   })
 })
 
