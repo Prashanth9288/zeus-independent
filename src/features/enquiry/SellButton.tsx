@@ -1,24 +1,14 @@
-'use client'
-
 import { type EnquiryWatch, sellUrl } from '@/domain/whatsapp/links'
-import { track } from '@/lib/analytics'
 
-import { clickContext } from './context'
+import { EnquiryLink } from './EnquiryLink'
 
 // Contract C7 (PUB-7): "Sell or trade your timepiece". The code is ZI-SELL-{handle}, or ZI-SELL without a watch
-// (the brand page's Sell block passes only `brand`, so zi_sell still records the brand). A click fires zi_sell
-// once. The name and props never change.
+// (the brand page's Sell block passes only `brand`, so zi_sell still records the brand). A server component: only
+// the link and two handles reach the browser. A click fires zi_sell once. The name and props never change.
 export function SellButton({ watch, brand }: { watch?: EnquiryWatch; brand?: { handle: string; name: string } }) {
   return (
-    <a
-      href={sellUrl(watch)}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={() =>
-        track('zi_sell', { brand: watch?.brandHandle ?? brand?.handle, watch: watch?.handle, ...clickContext() })
-      }
-    >
+    <EnquiryLink href={sellUrl(watch)} event="zi_sell" brand={watch?.brandHandle ?? brand?.handle} watch={watch?.handle}>
       Sell or trade your timepiece
-    </a>
+    </EnquiryLink>
   )
 }

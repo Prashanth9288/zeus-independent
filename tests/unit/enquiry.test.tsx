@@ -6,11 +6,13 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { isValidElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { EnquiryWatch } from '@/domain/whatsapp/links'
 import { EnquiryButtons, QuoteButton, SellButton } from '@/features/enquiry'
 import { clickContext } from '@/features/enquiry/context'
+import { EnquiryLink } from '@/features/enquiry/EnquiryLink'
 
 const watch: EnquiryWatch = {
   handle: 'fpj-cb',
@@ -39,7 +41,7 @@ afterEach(() => {
   delete (window as GtagWindow).dataLayer
 })
 
-const fields = { brand: 'f-p-journe', watch: 'fpj-cb', country: 'IN', currency: 'USD', send_to: 'G-TEST000000' }
+const fields = { brand: 'f-p-journe', watch: 'fpj-cb', currency: 'USD', send_to: 'G-TEST000000' }
 
 describe('EnquiryButtons', () => {
   it('opens WhatsApp in a new tab with the exact enquiry message and code ZI-{handle}', () => {
@@ -94,18 +96,13 @@ describe('SellButton', () => {
     expect(text(a.getAttribute('href'))).toBe("Hi Zeus Kicks, I'd like to sell or trade my watch (ZI-SELL)")
     fireEvent.click(a)
     expect(gtag).toHaveBeenCalledTimes(1)
-    expect(gtag).toHaveBeenCalledWith('event', 'zi_sell', {
-      brand: 'f-p-journe',
-      country: 'IN',
-      currency: 'USD',
-      send_to: 'G-TEST000000',
-    })
+    expect(gtag).toHaveBeenCalledWith('event', 'zi_sell', { brand: 'f-p-journe', currency: 'USD', send_to: 'G-TEST000000' })
   })
 
   it('with neither a watch nor a brand: the code ZI-SELL and an event with no brand or watch', () => {
     render(<SellButton />)
     fireEvent.click(link(/sell or trade your timepiece/i))
-    expect(gtag).toHaveBeenCalledWith('event', 'zi_sell', { country: 'IN', currency: 'USD', send_to: 'G-TEST000000' })
+    expect(gtag).toHaveBeenCalledWith('event', 'zi_sell', { currency: 'USD', send_to: 'G-TEST000000' })
   })
 })
 
@@ -121,16 +118,59 @@ describe('the click still opens WhatsApp when analytics fails', () => {
 })
 
 describe('clickContext()', () => {
-  it('reads the country from the browser language region and keeps the currency in US dollars until A-2.9', () => {
-    expect(clickContext()).toEqual({ country: 'IN', currency: 'USD' })
-  })
-  it('leaves the country out when the browser language names no region', () => {
-    vi.spyOn(navigator, 'language', 'get').mockReturnValue('fr')
+  // Ruling 15 Dec 2026 (verifier finding): the browser language is not where the visitor is (most browsers say
+  // en-US anywhere), so no country is guessed on the client. GA4 adds its own country to every event; B-2.2 stores
+  // the country from the server request.
+  it('records the currency (US dollars until A-2.9) and never guesses a country from the browser language', () => {
+    expect(clickContext()).toEqual({ currency: 'USD' })
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue('en-US')
     expect(clickContext()).toEqual({ currency: 'USD' })
   })
-  it('ignores a region that is not two letters (for example a UN M.49 number)', () => {
-    vi.spyOn(navigator, 'language', 'get').mockReturnValue('es-419')
-    expect(clickContext()).toEqual({ currency: 'USD' })
+})
+
+describe('a middle-click is an enquiry too', () => {
+  it('fires zi_enquiry once for a middle-click (opens WhatsApp in a background tab)', () => {
+    render(<EnquiryButtons watch={watch} />)
+    fireEvent(link(/enquire on whatsapp/i), new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+    expect(gtag).toHaveBeenCalledTimes(1)
+    expect(gtag).toHaveBeenCalledWith('event', 'zi_enquiry', fields)
+  })
+  it('a right-click (button 2) fires nothing', () => {
+    render(<SellButton watch={watch} />)
+    fireEvent(link(/sell or trade/i), new MouseEvent('auxclick', { bubbles: true, button: 2 }))
+    expect(gtag).not.toHaveBeenCalled()
+  })
+})
+
+// Verifier finding (15 Dec 2026): the blocks are server components that hand the browser only the link, the event
+// and two handles; the watch record (retail price, source links, ...) never reaches the page's client data.
+describe('only what a click needs reaches the browser', () => {
+  const full = { ...watch, retailPriceUsd: 12345, retailSourceUrl: 'https://example.com/secret', modelKey: 'mk', description: 'long text' }
+  const clientProps = (element: unknown): Record<string, unknown>[] => {
+    if (!isValidElement(element)) return Array.isArray(element) ? element.flatMap(clientProps) : []
+    const props = element.props as Record<string, unknown>
+    const own = element.type === EnquiryLink ? [props] : []
+    if (typeof element.type === 'function' && element.type !== EnquiryLink) {
+      return [...own, ...clientProps((element.type as (p: unknown) => unknown)(props))]
+    }
+    return [...own, ...clientProps(props.children)]
+  }
+  it.each([
+    ['EnquiryButtons', () => EnquiryButtons({ watch: full })],
+    ['QuoteButton', () => QuoteButton({ watch: full })],
+    ['SellButton', () => SellButton({ watch: full })],
+  ])('%s passes the client link only text values: href, event, brand, watch and its label', (_, make) => {
+    const passed = clientProps(make())
+    expect(passed.length).toBeGreaterThan(0)
+    for (const props of passed) {
+      for (const key of Object.keys(props)) expect(['href', 'event', 'brand', 'watch', 'children']).toContain(key)
+      expect(JSON.stringify(props)).not.toMatch(/12345|secret|long text|"mk"/)
+    }
+  })
+  it("the click link is the only client component, and the blocks stay server components", () => {
+    const first = (file: string) => readFileSync(join(process.cwd(), 'src/features/enquiry', file), 'utf8').trimStart().split('\n')[0]
+    expect(first('EnquiryLink.tsx')).toBe("'use client'")
+    for (const file of ['EnquiryButtons.tsx', 'QuoteButton.tsx', 'SellButton.tsx']) expect(first(file)).not.toMatch(/use client/)
   })
 })
 

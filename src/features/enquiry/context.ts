@@ -1,13 +1,12 @@
-// B-2.1: what a click records besides brand and watch (contract C7: country and currency are read on the client,
-// never passed as props). Read at click time, so the server render and the first client render stay the same.
+// B-2.1: what a click records besides brand and watch (contract C7: read on the client, never passed as props).
 //
-// Country: the region of the browser language (en-IN -> IN); left out when the language names no two-letter
-// region. GA4 adds its own country from the visitor's network as well.
 // Currency: prices are stored in US dollars and Person A's CurrencySwitcher stand-in shows US dollars, so this is
 // 'USD' until A-2.9 exposes the visitor's chosen currency (a [for A] request names the function this reads then).
-export type ClickContext = { country?: string; currency: string }
+// Country: not guessed here. The browser language says nothing reliable about where a visitor is (most browsers
+// say en-US anywhere); GA4 adds its own country to every event, and B-2.2 stores the country from the server
+// request (ruling of 15 Dec 2026, after the independent check).
+export type ClickContext = { currency: string }
 
 export function clickContext(): ClickContext {
-  const region = typeof navigator === 'undefined' ? undefined : /^[a-z]{2,3}[-_]([A-Za-z]{2})\b/.exec(navigator.language ?? '')?.[1]
-  return region ? { country: region.toUpperCase(), currency: 'USD' } : { currency: 'USD' }
+  return { currency: 'USD' }
 }

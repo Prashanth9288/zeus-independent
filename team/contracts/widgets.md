@@ -54,15 +54,18 @@ export function takedownUrl(watchHandle: string, sourceUrl: string): string // c
 A `WatchCard` from `getBrandPage` and the `watch` of a `WatchPage` (`WatchDetailData`) already have the five
 `EnquiryWatch` fields, so either can be passed as `watch` (pinned by `tests/unit/stubs.test.ts`).
 
-**B-2.1 (15 Dec 2026):** the three blocks are client components. A click fires `zi_enquiry` (Enquire, Get a quote)
-or `zi_sell` (Sell) once through `track()`, with `brand` = the brand handle, `watch` = the watch handle, and the
-country and currency from `clickContext()` in `src/features/enquiry/context.ts`. `track()` sends a GA4 event only
-when `NEXT_PUBLIC_GA4_MEASUREMENT_ID` holds a `G-...` ID; the page that loads gtag.js (Person A's layout) reads
-the same name. Until A-2.9 exposes the chosen currency, the currency is `USD`.
+**B-2.1 (15 Dec 2026).** The three blocks stay server components; the only client component is
+`EnquiryLink` (`src/features/enquiry/EnquiryLink.tsx`), which receives text values only (the link, the event and two
+handles), so no watch record reaches the page's client data. A click or a middle-click fires `zi_enquiry` (Enquire,
+Get a quote) or `zi_sell` (Sell) once through `track()`, with `brand` = the brand handle, `watch` = the watch handle
+and `currency` from `clickContext()` in `src/features/enquiry/context.ts`. `track()` sends a GA4 event only when
+`NEXT_PUBLIC_GA4_MEASUREMENT_ID` holds a `G-...` ID; the page that loads gtag.js (Person A's layout) reads the same
+name.
 
-Country, currency and page are NOT props. The enquiry components read them on the client: the currency from
-Person A's `CurrencySwitcher` state (C15, A-2.9), through a hook that B-2.1 adds; the page from the URL. B-2.1
-(`zi_enquiry`, `zi_sell`) and B-2.2 (the stored click) record brand, watch, country, currency and page from these.
+Country, currency and page are NOT props. Currency: `USD` until A-2.9 exposes the chosen currency
+(`currentCurrency()` from `src/features/currency-switcher/`, requested of Person A); then `clickContext()` reads it.
+Country: not guessed in the browser (the browser language is not where a visitor is); GA4 adds its own country to
+every event, and B-2.2 stores the country and the page from the server request with the stored click.
 
 ### Page blocks
 
