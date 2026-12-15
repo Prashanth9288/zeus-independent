@@ -86,8 +86,28 @@ named below. The path never moves; the real component reads the open record from
 
 `ImportPreview` is Person B's (see `widgets.md`). The stand-ins render one line saying they are not built yet.
 
+The take-down endpoint is written below. `TakeDownButton` is the real one since A-1.8 (its file, exports and "no
+props" never changed); `ActivateBrandButton` and `PhotoUploader` are still stand-ins until A-1.14 and A-2.7.
+
 The activation endpoint `src/app/api/activation/route.ts` is written by A-1.13; its request and reply are written
 down here by A in that package. **Not yet.**
+
+### Take down a photo: `POST /api/photos/take-down` (A-1.8)
+
+`src/app/api/photos/take-down/route.ts`. Only POST. Called by `TakeDownButton`.
+
+| | |
+|---|---|
+| Who | a signed-in owner or editor (`can(role, 'catalogue:write')` and `can(role, 'admin:login')`). Nobody signed in: **401**. Sales or system user: **403**. The caller is judged before the body is read. |
+| Request | `Content-Type: application/json` (anything else: **415**), body `{ "photoId": 12 }` (a whole number from 1 up, or the same in plain digits as text; anything else: **400**) |
+| Reply 200 | `{ "ok": true, "status": "removed" }`, or `"already_removed"` if it was taken down before (nothing is written the second time) |
+| Reply 404 | `{ "error": "..." }`: no photo with that number |
+| Reply 500 | `{ "error": "..." }`: a fault; the reason is never in the reply |
+
+It sets `permission` to `removed_on_request` and keeps the record, acting as the signed-in person with access rules on, so
+the save-time rules and the audit log see who did it. The photo link is not checked again (the check runs only when the
+link is new or changed), so a photo whose link has died can still be taken down. Every reply is JSON with
+`cache-control: no-store`.
 
 ## Photos table (`Images`, slug `images`)
 
