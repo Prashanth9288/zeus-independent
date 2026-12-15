@@ -26,6 +26,15 @@ const REQUIRED_HOST = 'cdn.shopify.com'
 // fullmatch: Python's $ also matches before a final line break, JavaScript's does not.
 const IMAGE_MEDIA_TYPE = /^image\/[a-z0-9][a-z0-9!#$&^_.+-]*$/
 
+// A-2.6: one shop's own folder on cdn.shopify.com, such as /s/files/1/0001/2345/6789/ (a slash at both ends, and at least
+// three groups of digits after "files", so it names one shop and not a whole family of them).
+const SHOP_PREFIX = /^\/s\/files\/[0-9]+(\/[0-9]+){2,4}\/$/
+
+/** True when the value is the folder of one shop on cdn.shopify.com (the setting ZI_SHOP_FILES_PREFIX). */
+export function isValidShopPrefix(value: unknown): value is string {
+  return typeof value === 'string' && SHOP_PREFIX.test(value)
+}
+
 /** Lower-cases the ASCII letters A to Z and leaves every other character alone. */
 const asciiLower = (value: string): string =>
   value.replace(/[A-Z]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) + 32))
@@ -40,12 +49,37 @@ function isPlainLink(value: string): boolean {
 }
 
 /**
+ * What is wrong with where a link points inside cdn.shopify.com, given this shop's folder. `location` is everything
+ * after the host. Only the path counts (the query and the hash are cut off, so the folder cannot hide in them), it
+ * must start with the shop's folder and name a file in it, and it must not climb out of it with a dot segment or hide
+ * a dot or a slash in a percent code (a CDN may read those as the real thing).
+ */
+function shopFolderProblem(location: string, shopPrefix: string): string | undefined {
+  if (!isValidShopPrefix(shopPrefix)) {
+    return 'The setting for this shop\'s photo folder is not valid, so no photo link can be accepted.'
+  }
+  const path = location.split(/[?#]/, 1)[0]
+  if (!path.startsWith(shopPrefix) || path.length === shopPrefix.length) {
+    return 'The photo link must be a file in this shop\'s own Shopify Files.'
+  }
+  if (/%2[ef]|%5c/i.test(path) || path.split('/').some((part) => part === '.' || part === '..')) {
+    return 'The photo link has a path that is not plain, so it cannot be checked against this shop\'s folder.'
+  }
+  return undefined
+}
+
+/**
  * What is wrong with a photo link, or nothing if it is usable.
  * Checked in this order: the address, then Shopify's answer (status exactly 200), then the content type.
  * `status` is the HTTP status of the answer, or null if there was none; `contentType` is its Content-Type header.
  * The messages never repeat the link: they can end up in an admin screen or a log.
  */
-export function imageLinkProblem(url: unknown, status: unknown, contentType: unknown): string | undefined {
+export function imageLinkProblem(
+  url: unknown,
+  status: unknown,
+  contentType: unknown,
+  shopPrefix?: string,
+): string | undefined {
   if (typeof url !== 'string' || url === '') return 'The photo link is missing.'
   if (!isPlainLink(url)) {
     return 'The photo link has a space, a backslash or a character outside plain ASCII in it.'
@@ -59,6 +93,14 @@ export function imageLinkProblem(url: unknown, status: unknown, contentType: unk
   const host = hostEnd === -1 ? rest : rest.slice(0, hostEnd)
   if (asciiLower(host) !== REQUIRED_HOST) {
     return 'The photo link must be an address on cdn.shopify.com (Shopify Files).'
+  }
+
+  // A-2.6: when this shop's folder is known, the file must be inside it. Without it (undefined) any shop's file on
+  // cdn.shopify.com is accepted, as before. This step needs a runtime setting, so it has no shared example in
+  // tests/vectors/image-link.json; the Python twin takes it when it meets this change.
+  if (shopPrefix !== undefined) {
+    const shopProblem = shopFolderProblem(hostEnd === -1 ? '' : rest.slice(hostEnd), shopPrefix)
+    if (shopProblem) return shopProblem
   }
 
   if (status !== 200) return 'Shopify did not answer the photo link with 200 (OK), so the photo cannot be used.'
