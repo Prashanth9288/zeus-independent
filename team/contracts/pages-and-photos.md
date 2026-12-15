@@ -86,11 +86,9 @@ named below. The path never moves; the real component reads the open record from
 
 `ImportPreview` is Person B's (see `widgets.md`). The stand-ins render one line saying they are not built yet.
 
-The take-down endpoint is written below. `TakeDownButton` is the real one since A-1.8 (its file, exports and "no
-props" never changed); `ActivateBrandButton` and `PhotoUploader` are still stand-ins until A-1.14 and A-2.7.
-
-The activation endpoint `src/app/api/activation/route.ts` is written by A-1.13; its request and reply are written
-down here by A in that package. **Not yet.**
+The take-down endpoint and the activation endpoint are written below. `TakeDownButton` is the real one since A-1.8;
+`ActivateBrandButton` is still a stand-in until A-1.14 and `PhotoUploader` until A-2.7 (their files, exports and "no
+props" never change).
 
 ### Take down a photo: `POST /api/photos/take-down` (A-1.8)
 
@@ -108,6 +106,52 @@ It sets `permission` to `removed_on_request` and keeps the record, acting as the
 the save-time rules and the audit log see who did it. The photo link is not checked again (the check runs only when the
 link is new or changed), so a photo whose link has died can still be taken down. Every reply is JSON with
 `cache-control: no-store`.
+
+### Activate a brand: `POST /api/activation` (A-1.13)
+
+`src/app/api/activation/route.ts`. Only POST. Called by `ActivateBrandButton`: first with `mode: "preview"`, then, when
+the owner confirms, with `mode: "confirm"`.
+
+| | |
+|---|---|
+| Who | the owner only (`canActivateBrands(role)`). Nobody signed in: **401**. Editor, sales or system user: **403**. The caller is judged before the body is read. |
+| Request | `Content-Type: application/json` (else **415**), body `{ "brandId": 10, "mode": "preview" \| "confirm", "includeNotLive": false }`. `brandId` as for `photoId`. `includeNotLive` is optional and must be `true` or `false` (the box "include records that were not live on Shopify"; off unless sent as `true`). Anything else: **400**. |
+
+Reply **200** for `mode: "preview"` (nothing is written):
+
+```json
+{ "ok": true, "mode": "preview",
+  "brand": { "id": 10, "handle": "sample-atelier", "status": "draft" },
+  "counts": { "activate": 12, "stayDraft": 3, "alreadyActive": 0, "archived": 0 },
+  "reasons": { "no source link": 2, "held for review": 1 } }
+```
+
+Reply **200** for `mode: "confirm"`:
+
+```json
+{ "ok": true, "mode": "confirm", "brandActivated": true, "activated": 12,
+  "refused": [ { "id": 41, "message": "..." } ],
+  "counts": { "activate": 12, "stayDraft": 3, "alreadyActive": 0, "archived": 0 },
+  "reasons": { "no source link": 2, "held for review": 1 } }
+```
+
+- `reasons` keys are drawn from: `no reference or name`, `no brand`, `excluded brand`, `no source link`, `held for review`,
+  `not live on Shopify`. A watch with two reasons is counted under both. Only counts leave the server, never the watches.
+- `refused` lists watches that a save rule (Person B's hooks) would not let go active, with the rule's own words; the
+  rest still go active.
+- Other replies: **404** no such brand; **409** the brand is excluded (the owner's list or its flag) or archived, checked
+  before anything changes; **422** `{ "error" }` a save rule refused the brand itself; **500** a fault. A run that stopped
+  halfway answers **500** with `{ "error", "brandActivated", "activated", "remaining" }`, and pressing Activate again
+  finishes the job (a second run only does what is left, and activates nothing more once everything is done).
+- The brand is activated first, then each complete watch, as the signed-in owner with access rules on. A watch that is
+  already active or archived is left alone; a draft watch needs `missingForActivation` (Person B's rule) to be empty and,
+  unless the box is ticked, must not be known to have been hidden on Shopify.
+
+**Field names read by the service (proposed by A-1.13; Person B confirms or corrects them in
+`team/contracts/data-model.md`):** on a brand `handle`, `status` (`draft`/`active`/`archived`), `excluded`; on a watch
+`brand` (the relationship), `title`, `reference`, `sourceUrl`, `holds` (a list of texts), `status`, `shopifyVisibility`
+(`live`/`hidden`/`unknown`, or empty for a watch made by hand). They are read in one place
+(`src/server/activation/activate-brand.ts`), so a different name is a one-line change.
 
 ## Photos table (`Images`, slug `images`)
 
