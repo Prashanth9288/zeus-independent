@@ -1,0 +1,311 @@
+// A-2.1: the style rules test. It fails on a colour outside the tokens, any !important, any class not starting with zi-,
+// any bare element selector, and an @import of all of Tailwind; and it holds the shadcn prefix mapping in place.
+// The checker is tests/unit/pages/style-rules.ts; each rule is shown to fail on a bad sample, then the real files are checked.
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+import { colourTokens, contrast, luminance, styleProblems } from './pages/style-rules'
+
+const SITE_CSS = 'src/styles/site.css'
+const site = (): string => readFileSync(SITE_CSS, 'utf8')
+const code = (): string => site().replace(/\/\*[\s\S]*?\*\//g, ' ')
+
+const GOOD = `
+.zi-root {
+  --zi-color-ink: #111111;
+  --zi-color-paper: rgb(255 255 255);
+  --zi-space-2: 0.5rem;
+  color: var(--zi-color-ink);
+}
+.zi-button:hover, .zi-button:focus-visible { outline: 2px solid var(--zi-color-ink); }
+.zi-card > .zi-title + .zi-text { margin: var(--zi-space-2) 0; }
+.zi-link[href$=".pdf"]::after { content: " (pdf)"; }
+.zi-root .zi-box { &:hover { opacity: 0.9; } &.zi-active { opacity: 1; } }
+.zi-a:not(.zi-b, [disabled]) { margin: 0; }
+.zi-a { background: color-mix(in srgb, var(--zi-color-ink) 80%, var(--zi-color-paper)); }
+.zi-a { animation-name: zi-red; font-family: Tan, serif; color: var(--zi-color-gold); border-color: var(--zi-red); }
+.zi-a { background-image: url(data:image/png;base64,AAAA); content: "\\""; margin: 0 }
+@media (min-width: 48rem) { .zi-heading { font-size: 2rem; } }
+@keyframes zi-fade { from { opacity: 0; } 50% { opacity: 0.5; } to { opacity: 1; } }
+@import "tailwindcss/theme.css" layer(theme) prefix(zi);
+@import url("tailwindcss/utilities.css") layer(utilities);
+@import "tailwindcss/theme" layer(theme);
+`
+
+describe('the style checker accepts a stylesheet that follows the rules', () => {
+  it('finds nothing wrong with a good sample', () => {
+    expect(styleProblems(GOOD)).toEqual([])
+  })
+  it('does not read a comment as code', () => {
+    expect(styleProblems('/* h1 { color: #fff !important; } */ .zi-a { margin: 0; }')).toEqual([])
+  })
+  it('does not read text inside a string or a url as a colour or a selector', () => {
+    expect(styleProblems('.zi-a { content: "red; } h1 { color: #fff"; background-image: url(data:image/png;base64,AAAA#fff); }')).toEqual([])
+  })
+})
+
+describe('the style checker fails on each bad pattern', () => {
+  const bad = (css: string): string => styleProblems(css).join(' | ')
+
+  it.each([
+    ['a hex colour', '.zi-a { color: #fff; }', /#fff/],
+    ['a long hex colour', '.zi-a { background: #12345678; }', /#12345678/],
+    ['rgb()', '.zi-a { color: rgb(0 0 0); }', /rgb\(/],
+    ['rgba()', '.zi-a { color: rgba(0, 0, 0, 0.5); }', /rgba\(/],
+    ['hsl()', '.zi-a { color: hsl(10 20% 30%); }', /hsl\(/],
+    ['oklch()', '.zi-a { color: oklch(0.5 0.1 200); }', /oklch\(/],
+    ['color-mix()', '.zi-a { background: color-mix(in srgb, red, blue); }', /color-mix\(|red/],
+    ['a colour inside a gradient', '.zi-a { background: linear-gradient(#fff, var(--zi-color-ink)); }', /#fff/],
+    ['a colour in a shadow', '.zi-a { box-shadow: 0 1px 2px #000; }', /#000/],
+    ['a colour name', '.zi-a { color: white; }', /white/],
+    ['a colour name in a border', '.zi-a { border: 1px solid tomato; }', /tomato/],
+    ['an upper-case hex colour', '.zi-a { color: #ABCDEF; }', /#ABCDEF/],
+    ['an upper-case colour name', '.zi-a { color: WHITE; }', /white/],
+    ['a colour name in a text shadow', '.zi-a { text-shadow: 0 0 2px black; }', /black/],
+    ['a colour name in a box shadow', '.zi-a { box-shadow: 0 0 2px black; }', /black/],
+    ['a colour inside color-mix()', '.zi-a { background: color-mix(in srgb, #fff 50%, var(--zi-color-ink)); }', /#fff/],
+    ['a colour after a ; inside a url()', '.zi-a { background: url(data:image/png;base64,AAAA) #fff; }', /#fff/],
+    ['a colour in the last declaration, with no semicolon', '.zi-a { color: #fff }', /#fff/],
+    ['a colour after an escaped quote in a string', '.zi-a { content: "\\""; color: #fff; content: "x"; }', /#fff/],
+    ['a colour inside a media block', '@media (min-width: 40rem) { .zi-a { color: #abc; } }', /#abc/],
+    ['a colour in a var() fallback', '.zi-a { color: var(--zi-color-ink, #123456); }', /#123456/],
+    ['a colour in an ordinary token', '.zi-root { --zi-shadow: 0 0 2px #000; }', /#000/],
+    ['a colour in a non-colour custom property of another rule', '.zi-card { --zi-color-ink: #000; }', /#000/],
+    ['a colour in a keyframe step', '@keyframes zi-x { to { color: #123; } }', /#123/],
+  ])('rule 1, %s', (_name, css, pattern) => {
+    expect(bad(css)).toMatch(pattern)
+    expect(bad(css)).toMatch(/outside the tokens/)
+  })
+
+  it.each([
+    '.zi-a { color: var(--zi-color-ink) !important; }',
+    '.zi-a { color: var(--zi-color-ink) ! important; }',
+    '.zi-a { margin: 0 !IMPORTANT; }',
+    '.zi-a { margin: 0!important }',
+  ])('rule 2, !important in %s', (css) => {
+    expect(bad(css)).toMatch(/!important/)
+  })
+
+  it.each([
+    ['a class without the prefix', '.home { margin: 0; }', /home/],
+    ['a class with a look-alike prefix', '.zi { margin: 0; }', /\.zi|no \.zi-/],
+    ['a class without a dash after zi', '.zimmer { margin: 0; }', /zimmer/],
+    ['an upper-case prefix', '.ZI-a { margin: 0; }', /ZI-a/],
+    ['a plain class next to a good one', '.zi-a .content { margin: 0; }', /content/],
+    ['a plain class on a good compound', '.zi-a.content { margin: 0; }', /content/],
+    ['a plain class in :not()', '.zi-a:not(.other) { margin: 0; }', /other/],
+    ['an id', '#app { margin: 0; }', /#app/],
+    ['a bare attribute', '[data-x] { margin: 0; }', /no \.zi- class/],
+    ['a class in a second selector', '.zi-a, .b { margin: 0; }', /\.b/],
+    ['a class in a second selector with no space', '.zi-a,.b { margin: 0; }', /\.b/],
+    ['a plain class on a nested part', '.zi-a { &.b { margin: 0; } }', /\.b does not/],
+    ['a look-alike class on a good compound', '.zi-a.zimmer { margin: 0; }', /\.zimmer does not/],
+    ['a look-alike class on its own', '.zimmer { margin: 0; }', /no \.zi- class/],
+    ['a class that is only "zi" on its own', '.zi { margin: 0; }', /no \.zi- class/],
+    ['a class that is only "zi" on a good compound', '.zi-a.zi { margin: 0; }', /\.zi does not/],
+    ['a .zi- class that is only inside an attribute value', '[data-x=".zi-a"] { margin: 0; }', /no \.zi- class/],
+    ['a class in a media block', '@media (min-width: 40rem) { .b { margin: 0; } }', /\.b/],
+    ['a class in a nested rule', '.zi-a { .b { margin: 0; } }', /b/],
+  ])('rule 3, %s', (_name, css, pattern) => {
+    expect(bad(css)).toMatch(pattern)
+  })
+
+  it.each([
+    ['h1', 'h1 { margin: 0; }'],
+    ['body', 'body { margin: 0; }'],
+    ['a', 'a { color: var(--zi-color-ink); }'],
+    ['the universal selector', '* { box-sizing: border-box; }'],
+    ['an element after a good class', '.zi-root h1 { margin: 0; }'],
+    ['an element child', '.zi-root > p { margin: 0; }'],
+    ['an element in a list', '.zi-a, svg { margin: 0; }'],
+    ['an element in a list with no space', '.zi-a,svg { margin: 0; }'],
+    ['an element with a pseudo-class', 'a:hover { margin: 0; }'],
+    ['an element in a media block', '@media (min-width: 40rem) { p { margin: 0; } }'],
+    ['an element in a nested rule', '.zi-a { img { margin: 0; } }'],
+  ])('rule 4, a bare element selector: %s', (_name, css) => {
+    expect(bad(css)).toMatch(/bare element selector/)
+  })
+
+  it.each([
+    ['the whole package', '@import "tailwindcss";'],
+    ['the whole package with a prefix', '@import "tailwindcss" prefix(zi);'],
+    ['the whole package in single quotes', "@import 'tailwindcss';"],
+    ['the whole package as a url', '@import url("tailwindcss");'],
+    ['the base styles', '@import "tailwindcss/preflight.css";'],
+    ['the base styles without the extension', '@import "tailwindcss/preflight";'],
+    ['the package index', '@import "tailwindcss/index.css";'],
+    ['a layered import of the whole package', '@import "tailwindcss" layer(base);'],
+    ['the whole package as the last line, with no semicolon', '@import "tailwindcss"'],
+  ])('rule 5, %s', (_name, css) => {
+    expect(bad(css)).toMatch(/only tailwindcss\/theme and tailwindcss\/utilities/)
+  })
+
+  it('rule 5, the old base directive', () => {
+    expect(bad('@tailwind base;')).toMatch(/base styles/)
+  })
+
+  it('does not mistake another package or a local file for Tailwind', () => {
+    expect(styleProblems('@import "./tokens.css"; @import "tailwindcss-animate"; @import url(other.css);')).toEqual([])
+  })
+
+  it.each([
+    ['@supports', '@supports (display: grid) { h1 { margin: 0; } }'],
+    ['@layer', '@layer components { h1 { margin: 0; } }'],
+    ['@container', '@container (min-width: 20rem) { h1 { margin: 0; } }'],
+    ['a nested @media', '.zi-a { @media (min-width: 20rem) { h1 { margin: 0; } } }'],
+    ['code between two comments', '/* one */ h1 { margin: 0; } /* two */'],
+    ['a rule after an @import statement', '@import "./a.css"; h1 { margin: 0; }'],
+    ['a rule after a declaration without a closing semicolon', '.zi-a { margin: 0 } h1 { margin: 0; }'],
+  ])('looks inside %s', (_name, css) => {
+    expect(bad(css)).toMatch(/bare element selector/)
+  })
+
+  it('does not check selectors in keyframe steps or @font-face, but still checks their colours', () => {
+    expect(styleProblems('@keyframes zi-a { 0% { opacity: 0; } 100% { opacity: 1; } }')).toEqual([])
+    expect(bad('@font-face { font-family: zi-x; color: #fff; }')).toMatch(/#fff/)
+    expect(bad('@font-face { font-family: zi-x; src: url(x.woff2); }')).toBe('')
+  })
+
+  it('allows a colour token inside an @theme block, with or without the prefix', () => {
+    expect(styleProblems('@theme { --color-ink: #111111; --zi-color-paper: #ffffff; }')).toEqual([])
+    expect(bad('@theme { --shadow-a: 0 0 2px #000; }')).toMatch(/#000/)
+  })
+
+  it('reports every problem, not only the first', () => {
+    const problems = styleProblems('h1 { color: #fff !important; }')
+    expect(problems.length).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe('the real stylesheet', () => {
+  it('is the only stylesheet under src/ and the template one is gone', () => {
+    const found: string[] = []
+    const walk = (folder: string): void => {
+      for (const name of readdirSync(folder)) {
+        const path = join(folder, name).replaceAll('\\', '/')
+        if (statSync(path).isDirectory()) walk(path)
+        else if (/\.css$/i.test(name)) found.push(path)
+      }
+    }
+    walk('src')
+    expect(found).toEqual([SITE_CSS])
+    expect(existsSync('src/app/(frontend)/styles.css')).toBe(false)
+  })
+
+  it('follows the style rules', () => {
+    expect(styleProblems(site())).toEqual([])
+  })
+
+  it('has the .zi-root wrapper that holds the tokens, and the page layout uses it', () => {
+    expect(site()).toMatch(/\.zi-root\s*\{/)
+    const layout = readFileSync('src/app/(frontend)/layout.tsx', 'utf8')
+    expect(layout).toMatch(/className="zi-root"/)
+  })
+
+  it('is loaded by the public layout in place of the template stylesheet', () => {
+    const layout = readFileSync('src/app/(frontend)/layout.tsx', 'utf8')
+    expect(layout).toMatch(/import ['"]@\/styles\/site\.css['"]/)
+    expect(layout).not.toMatch(/['"]\.\/styles\.css['"]/)
+  })
+
+  it('has a full set of colour, type and spacing tokens', () => {
+    const css = site()
+    for (const name of ['ink', 'paper', 'muted', 'line', 'accent', 'focus']) {
+      expect(css, `--zi-color-${name}`).toMatch(new RegExp(`--zi-color-${name}:\\s*#[0-9a-f]{6};`, 'i'))
+    }
+    for (const name of ['--zi-font-body', '--zi-font-display', '--zi-text-base', '--zi-text-xl', '--zi-space-1', '--zi-space-4', '--zi-radius', '--zi-container']) {
+      expect(css, name).toContain(`${name}:`)
+    }
+  })
+
+  it('is plain text: no byte that is not ASCII, no tab, no carriage return', () => {
+    const css = site()
+    expect([...css].filter((char) => char.charCodeAt(0) > 126 || char === '\t' || char === '\r')).toEqual([])
+  })
+
+  it('loads nothing from another site', () => {
+    expect(code()).not.toMatch(/https?:\/\/|@font-face|url\(/i)
+  })
+})
+
+describe('the colour tokens keep text readable (WCAG AA)', () => {
+  const tokens = (): Record<string, string> => colourTokens(site())
+
+  it('reads the tokens and the contrast maths agrees with the known values', () => {
+    expect(luminance('#ffffff')).toBeCloseTo(1, 5)
+    expect(luminance('#000000')).toBeCloseTo(0, 5)
+    expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 3)
+    expect(contrast('#ffffff', '#000000')).toBeCloseTo(21, 3)
+    expect(contrast('#777777', '#ffffff')).toBeCloseTo(4.48, 2)
+    expect(Object.keys(tokens())).toEqual(expect.arrayContaining(['ink', 'paper', 'muted', 'accent', 'focus', 'line']))
+  })
+
+  it('reads a token written in capitals as lower case, and ignores one that is not a six-digit colour', () => {
+    expect(colourTokens('.zi-root { --zi-color-ink: #ABCDEF; --zi-color-x: #abc; --zi-color-y: red; }')).toEqual({ ink: '#abcdef' })
+  })
+
+  it('gets each channel and each side of the dark cut-off right', () => {
+    expect(luminance('#ff0000')).toBeCloseTo(0.2126, 4)
+    expect(luminance('#00ff00')).toBeCloseTo(0.7152, 4)
+    expect(luminance('#0000ff')).toBeCloseTo(0.0722, 4)
+    expect(luminance('#0a0a0a')).toBeCloseTo(0.00304, 5)
+    expect(luminance('#0b0b0b')).toBeCloseTo(0.00335, 5)
+    expect(luminance('#646464')).toBeCloseTo(0.12744, 4)
+  })
+
+  it.each([
+    ['ink', 'paper', 7],
+    ['muted', 'paper', 4.5],
+    ['accent', 'paper', 4.5],
+    ['paper', 'ink', 7],
+    ['focus', 'paper', 3],
+  ])('%s on %s is at least %s to 1', (foreground, background, wanted) => {
+    const found = tokens()
+    expect(contrast(found[foreground], found[background])).toBeGreaterThanOrEqual(wanted)
+  })
+})
+
+describe('the shadcn mapping (components.json)', () => {
+  const config = (): {
+    tailwind: { css: string; prefix: string; config: string; cssVariables: boolean }
+    aliases: Record<string, string>
+    rsc: boolean
+    tsx: boolean
+  } => JSON.parse(readFileSync('components.json', 'utf8'))
+
+  it('uses the prefix zi, the one stylesheet, and no Tailwind config file', () => {
+    expect(config().tailwind.prefix).toBe('zi')
+    expect(config().tailwind.css).toBe(SITE_CSS)
+    expect(config().tailwind.config).toBe('')
+    expect(config().tailwind.cssVariables).toBe(true)
+  })
+
+  it('puts the helper in src/components/ui/cn.ts and every shadcn file in src/components/ui/', () => {
+    const { aliases } = config()
+    expect(aliases.utils).toBe('@/components/ui/cn')
+    expect(aliases.ui).toBe('@/components/ui')
+    expect(aliases.components).toBe('@/components')
+    expect(aliases.hooks).toBe('@/components/ui')
+    expect(aliases.lib).toBe('@/components/ui')
+  })
+
+  it('never lets shadcn write into Person B\'s src/lib or src/hooks', () => {
+    for (const [name, alias] of Object.entries(config().aliases)) {
+      expect(alias, name).not.toMatch(/^@\/(lib|hooks)(\/|$)/)
+    }
+  })
+
+  it('matches the tsconfig alias "@/*" = "./src/*", so each alias lands under src/', () => {
+    const tsconfig = JSON.parse(readFileSync('tsconfig.json', 'utf8')) as { compilerOptions: { paths: Record<string, string[]> } }
+    expect(tsconfig.compilerOptions.paths['@/*']).toEqual(['./src/*'])
+  })
+
+  it('keeps the prefix in step with the stylesheet: its wrapper class and its own classes all start with the same prefix', () => {
+    const prefix = config().tailwind.prefix
+    expect(code()).toContain(`.${prefix}-root`)
+    for (const found of code().matchAll(/\.([a-z][\w-]*)/g)) {
+      expect(found[1], found[0]).toMatch(new RegExp(`^${prefix}-`))
+    }
+  })
+})
