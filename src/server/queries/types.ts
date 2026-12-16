@@ -38,6 +38,10 @@ export type BrandSummary = {
   seoTitle: string | null
   seoDescription: string | null
   referenceCount: number
+  // B-2.3 (contract C15, underRetailLine): the brand's "under retail" badge switch and whether the owner ticked its
+  // evidence (D7). Optional, so the B-1.4 stand-ins and older callers stay valid; missing means off.
+  underRetail?: boolean
+  underRetailVerified?: boolean
 }
 
 export type CollectionSummary = { handle: string; name: string }

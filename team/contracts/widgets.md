@@ -86,9 +86,14 @@ export function securityHeaders(): SecurityHeader[] // stand-in: []; called only
 
 ### Page-data functions (`src/server/queries/index.ts`)
 
-Pages read data only through these. The stand-ins return typed sample data (made-up brands `sample-atelier` with
-30 active references, `sample-maison` with 2, and the draft brand `sample-draft`, which is never returned) and do
-not import payload. All types are exported from `@/server/queries`; their fields are in
+Pages read data only through these. **Since B-2.3 they read the database** (`src/server/queries/read.ts`): active
+brands and watches only, photos only when rule R9 allows (`isPhotoVisible`: permission `public_credited` or
+`cleared`, a credit line and a web-link source), each answer cached under the tags of C13 below. The B-1.4 stand-ins
+(made-up brands `sample-atelier` with 30 active references, `sample-maison` with 2, and the draft brand
+`sample-draft`, which is never returned) moved to `src/server/queries/stand-ins.ts`, which does not import payload.
+**In the unit-test project `@/server/queries` resolves to the stand-ins** (`vitest.config.mts`), because unit tests
+run without a database: page tests that call these functions keep getting the sample data. The integration tests
+and the app get the real queries. All types are exported from `@/server/queries`; their fields are in
 `src/server/queries/types.ts`. They follow plan v2 lines 729 to 742 until B-1.3 writes `team/contracts/data-model.md`,
 and then that file. In the returned shapes, Phase 2 may only add optional fields.
 
@@ -125,7 +130,9 @@ passes `isWebLink` (`src/domain/rules/web-link.ts`); otherwise it shows the cred
 
 - Alert interface (C7, B-3.4): not yet. The check shape `{ name, run() }` and `sendAlert()` in
   `src/server/monitoring/` are written by B-3.4.
-- Under-retail inputs (C15 `underRetailLine`): page-data fields added by B-2.3, shape agreed with A-1.3.
+- Under-retail inputs (C15 `underRetailLine`): added by B-2.3 as optional `BrandSummary` fields: `underRetail`
+  (the brand's badge switch) and `underRetailVerified` (the owner ticked the evidence, `underRetailEvidence.verified`).
+  Missing means off (the stand-ins leave them out).
 
 ## C8: the import preview (Person B's part)
 
@@ -140,4 +147,24 @@ The path never moves. B-1.5 writes the import preview endpoint next to this row.
 
 ## C13: cache tags and purge
 
-Written by B-2.3 (not yet).
+Written by B-2.3. Names in `src/server/queries/cache-tags.ts`; the purge is the plugin `src/plugins/revalidate.ts`.
+
+| Tag | Cached under it |
+|---|---|
+| `zi:hub` | `getHub()` |
+| `zi:sitemap` | `getSitemapEntries()` |
+| `zi:redirects` | `redirectFor(kind, from)` |
+| `zi:brand:<brandHandle>` | `getBrandPage(brandHandle, query)` (every query and page) and every `getWatchPage(brandHandle, ...)` |
+| `zi:watch:<brandHandle>/<handle>` | `getWatchPage(brandHandle, handle)` |
+
+| A save or delete of | Purges |
+|---|---|
+| a brand | `zi:brand:<handle>` (old and new on a rename), `zi:hub`, `zi:sitemap` |
+| a collection | `zi:brand:<its brand>` |
+| a watch | `zi:watch:<brand>/<handle>` and `zi:brand:<brand>` (old and new place on a rename or move), `zi:hub`, `zi:sitemap` |
+| a photo (a take-down included) | `zi:watch:<brand>/<handle>` and `zi:brand:<brand>` of its watch |
+| a redirect | `zi:redirects` |
+
+Every cached answer is read again after 300 seconds (`CACHE_SECONDS`) even without a purge, so any change shows within
+5 minutes. A purge runs in the web server; a script outside it (the importer) has no page cache to purge, so its
+changes show within those 5 minutes. Nothing else (leads, notes, audit rows) purges the page cache.
