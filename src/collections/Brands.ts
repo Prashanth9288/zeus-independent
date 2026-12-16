@@ -10,6 +10,9 @@ export const SHOPIFY_SOURCE_OPTIONS = ['metaobject', 'theme_file'] as const
 // (handle lock, badge evidence, redirects) arrive in B-1.6; the audit log in B-1.7. Document locking stays on.
 export const Brands: CollectionConfig = {
   slug: 'brands',
+  // A duplicate is made from the stored record, which would copy the owner's evidence groups into a record anyone
+  // with write access creates (independent check, 15 Dec 2026). New records start from the import or a blank form.
+  disableDuplicate: true,
   admin: {
     useAsTitle: 'name',
     defaultColumns: ['name', 'handle', 'status', 'updatedAt'],

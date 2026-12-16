@@ -7,6 +7,9 @@ import { catalogueRead, catalogueWrite, never, ownerFlag } from './catalogue-acc
 // selling price: prices stay blank until the owner approves them. Document locking stays on.
 export const Watches: CollectionConfig = {
   slug: 'watches',
+  // A duplicate is made from the stored record, which would copy the owner's evidence groups into a record anyone
+  // with write access creates (independent check, 15 Dec 2026). New records start from the import or a blank form.
+  disableDuplicate: true,
   admin: { useAsTitle: 'title', defaultColumns: ['title', 'brand', 'reference', 'status', 'updatedAt'] },
   access: { read: catalogueRead, create: catalogueWrite, update: catalogueWrite, delete: never },
   fields: [

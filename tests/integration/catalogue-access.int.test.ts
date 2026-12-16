@@ -224,6 +224,24 @@ describe('owner-only fields', () => {
   })
 })
 
+describe('no duplicating a brand or a watch', () => {
+  // Independent check, 15 Dec 2026: a duplicate is made from the stored record, so the owner's evidence groups
+  // (percentClaim, underRetailEvidence, verified tick included) would be copied into a record an editor creates.
+  it.each(['editor', 'system', 'owner'] as const)('%s cannot duplicate a watch or a brand', async (name) => {
+    const brand = await newBrand(people.owner, { underRetailEvidence: { retailerName: 'R', url: 'https://example.com/r', verified: true } } as Partial<Brand>)
+    const watch = await newWatch(people.owner, brand.id)
+    await payload.update({ collection: 'watches', id: watch.id, data: { percentClaim: { percent: 12, verified: true } } as Partial<Watch> })
+    const before = (await payload.count({ collection: 'watches' })).totalDocs
+    expect(await tried(payload.duplicate({ collection: 'watches', id: watch.id, user: people[name], overrideAccess: false }))).not.toBe('allowed')
+    expect(await tried(payload.duplicate({ collection: 'brands', id: brand.id, user: people[name], overrideAccess: false }))).not.toBe('allowed')
+    expect((await payload.count({ collection: 'watches' })).totalDocs).toBe(before)
+  })
+  it('the two tables turn duplicating off in their settings', () => {
+    expect(payload.collections.brands.config.disableDuplicate).toBe(true)
+    expect(payload.collections.watches.config.disableDuplicate).toBe(true)
+  })
+})
+
 describe('document locking stays on', () => {
   it('no catalogue table turns document locking off', () => {
     for (const slug of ['brands', 'watch-collections', 'watches', 'redirects'] as const) {
