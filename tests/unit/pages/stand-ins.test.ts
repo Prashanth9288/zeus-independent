@@ -146,7 +146,7 @@ describe('C8 the admin components are registered by file path, so the files and 
   // A component stops being a stand-in when its package replaces it (A-1.8 for TakeDownButton, A-1.14 for
   // ActivateBrandButton). The file, both exports and "no props" stay pinned for every one; only a component that is
   // still a stand-in says "not built yet".
-  const replaced: readonly string[] = ['TakeDownButton']
+  const replaced: readonly string[] = ['TakeDownButton', 'ActivateBrandButton']
   it.each(components)('%s is a file in src/components/admin with a named and a default export, and no props', (name, named, other, later) => {
     expect(existsSync(join(root, 'src', 'components', 'admin', `${name}.tsx`))).toBe(true)
     expect(other).toBe(named)

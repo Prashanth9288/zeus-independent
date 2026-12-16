@@ -86,9 +86,9 @@ named below. The path never moves; the real component reads the open record from
 
 `ImportPreview` is Person B's (see `widgets.md`). The stand-ins render one line saying they are not built yet.
 
-The take-down endpoint and the activation endpoint are written below. `TakeDownButton` is the real one since A-1.8;
-`ActivateBrandButton` is still a stand-in until A-1.14 and `PhotoUploader` until A-2.7 (their files, exports and "no
-props" never change).
+The take-down endpoint and the activation endpoint are written below. `TakeDownButton` is the real one since A-1.8 and
+`ActivateBrandButton` since A-1.14 (their files, exports and "no props" never changed); `PhotoUploader` is still a
+stand-in until A-2.7.
 
 ### Take down a photo: `POST /api/photos/take-down` (A-1.8)
 
