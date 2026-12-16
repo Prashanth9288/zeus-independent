@@ -32,6 +32,19 @@ beforeAll(async () => {
   people.system = await actAs((await create('system@example.test', 'system')).id)
 })
 
+// Complete, valid evidence for the owner-only claims (the save-time rules of B-1.6 refuse incomplete evidence).
+const RETAILER = { retailerName: 'Example retailer', url: 'https://example.com/retailers', checkedOn: '2026-12-10', verified: true }
+const CLAIM = {
+  percent: 30,
+  reference: 'AB123',
+  mrp: 1000,
+  comparedPrice: 700,
+  currency: 'USD',
+  mrpUrl: 'https://example.com/mrp',
+  comparedUrl: 'https://example.com/price',
+  checkedOn: '2026-12-10',
+  verified: true,
+}
 const newBrand = (user: Actor, data: Partial<Brand> = {}) =>
   payload.create({
     collection: 'brands',
@@ -150,16 +163,22 @@ describe('who may read and write the catalogue', () => {
       await tried(payload.update({ collection: 'brands', id: brand.id, data: { name: 'x' }, user: people.sales, overrideAccess: false })),
     ).toMatch(NOT_PERMITTED)
   })
-  it('watch collections and redirects follow the same read and write rules', async () => {
+  it('watch collections follow the same read and write rules; redirects are written by the owner', async () => {
     const brand = await newBrand(people.owner)
     const made = await payload.create({
       collection: 'watch-collections', data: { brand: brand.id, name: 'Line', handle: unique('line') }, user: people.editor, overrideAccess: false,
     })
     expect(made.name).toBe('Line')
+    // B-1.6: redirect rows keep old public addresses safe (D11), so only the owner writes one by hand.
     const redirect = await payload.create({
-      collection: 'redirects', data: { kind: 'watch', from: unique('old'), to: unique('new') }, user: people.editor, overrideAccess: false,
+      collection: 'redirects', data: { kind: 'watch', from: unique('old'), to: unique('new') }, user: people.owner, overrideAccess: false,
     })
     expect(redirect.kind).toBe('watch')
+    for (const name of ['editor', 'system'] as const) {
+      expect(
+        await tried(payload.create({ collection: 'redirects', data: { kind: 'watch', from: unique('x'), to: 'y' }, user: people[name], overrideAccess: false })),
+      ).toMatch(NOT_PERMITTED)
+    }
     expect(
       await tried(payload.create({ collection: 'redirects', data: { kind: 'brand', from: 'a', to: 'b' }, user: people.sales, overrideAccess: false })),
     ).toMatch(NOT_PERMITTED)
@@ -207,9 +226,10 @@ describe('owner-only fields', () => {
     expect(updated.underRetailEvidence).toMatchObject({ retailerName: 'Example retailer', verified: true })
   })
   it("a watch's percentClaim is the owner's alone", async () => {
-    const brand = await newBrand(people.owner)
-    const claim = { percent: 12, reference: 'CB', mrp: 100, comparedPrice: 88, currency: 'USD', verified: true }
-    const byEditor = await newWatch(people.editor, brand.id, { percentClaim: claim } as Partial<Watch>)
+    // B-1.6: complete, valid evidence, so the save-time rules accept the owner's claim; this test is about who sets it.
+    const brand = await newBrand(people.owner, { underRetail: true, underRetailEvidence: RETAILER } as Partial<Brand>)
+    const claim = { ...CLAIM, percent: 12, reference: 'CB', mrp: 100, comparedPrice: 88 }
+    const byEditor = await newWatch(people.editor, brand.id, { reference: 'CB', percentClaim: claim } as Partial<Watch>)
     expect(byEditor.percentClaim?.percent ?? null).toBeNull()
     expect(byEditor.percentClaim?.verified ?? false).toBe(false)
     await payload.update({ collection: 'watches', id: byEditor.id, data: { percentClaim: claim } as Partial<Watch>, user: people.system, overrideAccess: false })
@@ -218,7 +238,7 @@ describe('owner-only fields', () => {
     expect(byOwner.percentClaim).toMatchObject({ percent: 12, verified: true })
   })
   it('sales can read the owner-only fields but never write them', async () => {
-    const brand = await newBrand(people.owner, { underRetail: true } as Partial<Brand>)
+    const brand = await newBrand(people.owner, { underRetail: true, underRetailEvidence: RETAILER } as Partial<Brand>)
     const read = await payload.findByID({ collection: 'brands', id: brand.id, user: people.sales, overrideAccess: false })
     expect(read.underRetail).toBe(true)
   })
@@ -228,9 +248,9 @@ describe('no duplicating a brand or a watch', () => {
   // Independent check, 15 Dec 2026: a duplicate is made from the stored record, so the owner's evidence groups
   // (percentClaim, underRetailEvidence, verified tick included) would be copied into a record an editor creates.
   it.each(['editor', 'system', 'owner'] as const)('%s cannot duplicate a watch or a brand', async (name) => {
-    const brand = await newBrand(people.owner, { underRetailEvidence: { retailerName: 'R', url: 'https://example.com/r', verified: true } } as Partial<Brand>)
-    const watch = await newWatch(people.owner, brand.id)
-    await payload.update({ collection: 'watches', id: watch.id, data: { percentClaim: { percent: 12, verified: true } } as Partial<Watch> })
+    const brand = await newBrand(people.owner, { underRetail: true, underRetailEvidence: RETAILER } as Partial<Brand>)
+    const watch = await newWatch(people.owner, brand.id, { reference: 'AB123' } as Partial<Watch>)
+    await payload.update({ collection: 'watches', id: watch.id, data: { percentClaim: CLAIM } as Partial<Watch> })
     const before = (await payload.count({ collection: 'watches' })).totalDocs
     expect(await tried(payload.duplicate({ collection: 'watches', id: watch.id, user: people[name], overrideAccess: false }))).not.toBe('allowed')
     expect(await tried(payload.duplicate({ collection: 'brands', id: brand.id, user: people[name], overrideAccess: false }))).not.toBe('allowed')

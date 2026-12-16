@@ -1,13 +1,15 @@
 import type { CollectionConfig } from 'payload'
 
-import { catalogueRead, catalogueWrite, never, ownerFlag } from './catalogue-access'
+import { cascadeBrandChanges, enforceBrandRules } from '../hooks/enforce-brand-rules'
+import { applyRedirects, handleLock } from '../hooks/handle-lock'
+import { catalogueRead, catalogueWrite, importerRecorded, never, ownerFlag } from './catalogue-access'
 
 export const STATUS_OPTIONS = ['draft', 'active', 'archived'] as const
 export const SHOPIFY_VISIBILITY_OPTIONS = ['live', 'hidden', 'unknown'] as const
 export const SHOPIFY_SOURCE_OPTIONS = ['metaobject', 'theme_file'] as const
 
-// B-1.3 (plan v2 Task 8, ADM-1): field names exactly as in team/contracts/data-model.md. The save-time rules
-// (handle lock, badge evidence, redirects) arrive in B-1.6; the audit log in B-1.7. Document locking stays on.
+// B-1.3 (plan v2 Task 8, ADM-1): field names exactly as in team/contracts/data-model.md. B-1.6: the save-time rules
+// (src/hooks/enforce-brand-rules.ts, handle-lock.ts). The audit log arrives in B-1.7. Document locking stays on.
 export const Brands: CollectionConfig = {
   slug: 'brands',
   // A duplicate is made from the stored record, which would copy the owner's evidence groups into a record anyone
@@ -24,10 +26,11 @@ export const Brands: CollectionConfig = {
     },
   },
   access: { read: catalogueRead, create: catalogueWrite, update: catalogueWrite, delete: never },
+  hooks: { beforeChange: [enforceBrandRules, handleLock('brand')], afterChange: [applyRedirects('brand'), cascadeBrandChanges] },
   fields: [
     { name: 'handle', type: 'text', required: true, unique: true, index: true },
     // The record's Shopify handle. The import sets it once and finds records by it, so a rename never duplicates.
-    { name: 'sourceHandle', type: 'text', unique: true, index: true },
+    { name: 'sourceHandle', type: 'text', unique: true, index: true, access: importerRecorded, admin: { readOnly: true } },
     { name: 'name', type: 'text', required: true },
     { name: 'country', type: 'text' },
     { name: 'origin', type: 'text' },
@@ -42,9 +45,10 @@ export const Brands: CollectionConfig = {
     { name: 'instagramHandle', type: 'text' },
     { name: 'inStoreCollectionId', type: 'text' },
     { name: 'status', type: 'select', options: [...STATUS_OPTIONS], defaultValue: 'draft', required: true, index: true },
-    { name: 'everActive', type: 'checkbox', defaultValue: false },
-    { name: 'shopifyVisibility', type: 'select', options: [...SHOPIFY_VISIBILITY_OPTIONS] },
-    { name: 'shopifySource', type: 'select', options: [...SHOPIFY_SOURCE_OPTIONS] },
+    // Set by the save itself (handle-lock.ts): true once the brand has been active. Nobody sets or clears it.
+    { name: 'everActive', type: 'checkbox', defaultValue: false, admin: { readOnly: true } },
+    { name: 'shopifyVisibility', type: 'select', options: [...SHOPIFY_VISIBILITY_OPTIONS], access: importerRecorded, admin: { readOnly: true } },
+    { name: 'shopifySource', type: 'select', options: [...SHOPIFY_SOURCE_OPTIONS], access: importerRecorded, admin: { readOnly: true } },
     { name: 'adsExcluded', type: 'checkbox', defaultValue: true, access: ownerFlag },
     { name: 'underRetail', type: 'checkbox', defaultValue: false, access: ownerFlag },
     {
