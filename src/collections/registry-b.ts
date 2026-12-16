@@ -1,11 +1,34 @@
 import type { CollectionConfig } from 'payload'
 
 import { Brands } from './Brands'
+import { Facts } from './Facts'
+import { FxRates } from './FxRates'
+import { ImportRuns } from './ImportRuns'
+import { Leads } from './Leads'
+import { MarketNotes } from './MarketNotes'
+import { PricePoints } from './PricePoints'
 import { Redirects } from './Redirects'
+import { Sources } from './Sources'
 import { Users } from './Users'
+import { ValueHistory } from './ValueHistory'
 import { WatchCollections } from './WatchCollections'
 import { Watches } from './Watches'
 
 // Person B's collections. Person A's list is registry-a.ts; index.ts joins the two. Each person edits only their own.
 // Users comes first: the admin signs in with it.
-export const collectionsB: CollectionConfig[] = [Users, Brands, WatchCollections, Watches, Redirects]
+export const collectionsB: CollectionConfig[] = [
+  Users,
+  Brands,
+  WatchCollections,
+  Watches,
+  Redirects,
+  // B-1.5: evidence and pipeline tables.
+  MarketNotes,
+  ValueHistory,
+  Facts,
+  PricePoints,
+  Sources,
+  ImportRuns,
+  Leads,
+  FxRates,
+]

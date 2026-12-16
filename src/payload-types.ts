@@ -72,6 +72,14 @@ export interface Config {
     'watch-collections': WatchCollection;
     watches: Watch;
     redirects: Redirect;
+    'market-notes': MarketNote;
+    'value-history': ValueHistory;
+    facts: Fact;
+    'price-points': PricePoint;
+    sources: Source;
+    'import-runs': ImportRun;
+    leads: Lead;
+    'fx-rates': FxRate;
     images: Image;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
@@ -85,6 +93,14 @@ export interface Config {
     'watch-collections': WatchCollectionsSelect<false> | WatchCollectionsSelect<true>;
     watches: WatchesSelect<false> | WatchesSelect<true>;
     redirects: RedirectsSelect<false> | RedirectsSelect<true>;
+    'market-notes': MarketNotesSelect<false> | MarketNotesSelect<true>;
+    'value-history': ValueHistorySelect<false> | ValueHistorySelect<true>;
+    facts: FactsSelect<false> | FactsSelect<true>;
+    'price-points': PricePointsSelect<false> | PricePointsSelect<true>;
+    sources: SourcesSelect<false> | SourcesSelect<true>;
+    'import-runs': ImportRunsSelect<false> | ImportRunsSelect<true>;
+    leads: LeadsSelect<false> | LeadsSelect<true>;
+    'fx-rates': FxRatesSelect<false> | FxRatesSelect<true>;
     images: ImagesSelect<false> | ImagesSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
@@ -291,6 +307,135 @@ export interface Redirect {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "market-notes".
+ */
+export interface MarketNote {
+  id: number;
+  watch: number | Watch;
+  lowUsd?: number | null;
+  highUsd?: number | null;
+  date: string;
+  basis: 'brand_list_price' | 'auction_results' | 'dealer_listings' | 'mixed';
+  sources?: string[] | null;
+  dataPoints?: number | null;
+  position?: ('above' | 'around' | 'below') | null;
+  scope?: ('reference' | 'model') | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "value-history".
+ */
+export interface ValueHistory {
+  id: number;
+  watch: number | Watch;
+  year: number;
+  usd: number;
+  source: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "facts".
+ */
+export interface Fact {
+  id: number;
+  brand?: (number | null) | Brand;
+  watch?: (number | null) | Watch;
+  statement: string;
+  sourceUrl: string;
+  verified?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "price-points".
+ */
+export interface PricePoint {
+  id: number;
+  watch: number | Watch;
+  kind: 'auction' | 'dealer_listing' | 'brand_list_price';
+  amountUsd: number;
+  date: string;
+  sourceUrl: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "sources".
+ */
+export interface Source {
+  id: number;
+  name: string;
+  url: string;
+  robotsNote?: string | null;
+  dailyLimit?: number | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "import-runs".
+ */
+export interface ImportRun {
+  id: number;
+  brand?: (number | null) | Brand;
+  source?: (number | null) | Source;
+  startedAt: string;
+  finishedAt?: string | null;
+  status: 'running' | 'blocked' | 'failed' | 'pending_approval' | 'approved' | 'applied';
+  diff?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "leads".
+ */
+export interface Lead {
+  id: number;
+  type: 'enquiry' | 'sell';
+  code: string;
+  watch?: (number | null) | Watch;
+  brand?: (number | null) | Brand;
+  page?: string | null;
+  country?: string | null;
+  currency?: string | null;
+  utmSource?: string | null;
+  name?: string | null;
+  contact?: string | null;
+  consentAt?: string | null;
+  assignedTo?: (number | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "fx-rates".
+ */
+export interface FxRate {
+  id: number;
+  currency: string;
+  date: string;
+  perUsd: number;
+  source?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "images".
  */
 export interface Image {
@@ -350,6 +495,38 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'redirects';
         value: number | Redirect;
+      } | null)
+    | ({
+        relationTo: 'market-notes';
+        value: number | MarketNote;
+      } | null)
+    | ({
+        relationTo: 'value-history';
+        value: number | ValueHistory;
+      } | null)
+    | ({
+        relationTo: 'facts';
+        value: number | Fact;
+      } | null)
+    | ({
+        relationTo: 'price-points';
+        value: number | PricePoint;
+      } | null)
+    | ({
+        relationTo: 'sources';
+        value: number | Source;
+      } | null)
+    | ({
+        relationTo: 'import-runs';
+        value: number | ImportRun;
+      } | null)
+    | ({
+        relationTo: 'leads';
+        value: number | Lead;
+      } | null)
+    | ({
+        relationTo: 'fx-rates';
+        value: number | FxRate;
       } | null)
     | ({
         relationTo: 'images';
@@ -552,6 +729,119 @@ export interface RedirectsSelect<T extends boolean = true> {
   kind?: T;
   from?: T;
   to?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "market-notes_select".
+ */
+export interface MarketNotesSelect<T extends boolean = true> {
+  watch?: T;
+  lowUsd?: T;
+  highUsd?: T;
+  date?: T;
+  basis?: T;
+  sources?: T;
+  dataPoints?: T;
+  position?: T;
+  scope?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "value-history_select".
+ */
+export interface ValueHistorySelect<T extends boolean = true> {
+  watch?: T;
+  year?: T;
+  usd?: T;
+  source?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "facts_select".
+ */
+export interface FactsSelect<T extends boolean = true> {
+  brand?: T;
+  watch?: T;
+  statement?: T;
+  sourceUrl?: T;
+  verified?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "price-points_select".
+ */
+export interface PricePointsSelect<T extends boolean = true> {
+  watch?: T;
+  kind?: T;
+  amountUsd?: T;
+  date?: T;
+  sourceUrl?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "sources_select".
+ */
+export interface SourcesSelect<T extends boolean = true> {
+  name?: T;
+  url?: T;
+  robotsNote?: T;
+  dailyLimit?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "import-runs_select".
+ */
+export interface ImportRunsSelect<T extends boolean = true> {
+  brand?: T;
+  source?: T;
+  startedAt?: T;
+  finishedAt?: T;
+  status?: T;
+  diff?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "leads_select".
+ */
+export interface LeadsSelect<T extends boolean = true> {
+  type?: T;
+  code?: T;
+  watch?: T;
+  brand?: T;
+  page?: T;
+  country?: T;
+  currency?: T;
+  utmSource?: T;
+  name?: T;
+  contact?: T;
+  consentAt?: T;
+  assignedTo?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "fx-rates_select".
+ */
+export interface FxRatesSelect<T extends boolean = true> {
+  currency?: T;
+  date?: T;
+  perUsd?: T;
+  source?: T;
   updatedAt?: T;
   createdAt?: T;
 }
