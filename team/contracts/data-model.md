@@ -118,6 +118,15 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
 - **Who:** only the hook writes. Through the API or the admin nobody, not even the owner, creates, edits or deletes a
   row. Only the owner reads the log (a change to a lead holds personal data).
 
+## Migrations and the schema freeze (B-1.9)
+
+The first migration, `src/migrations/20261216_161516_initial.ts`, builds every table above (and Person A's
+`images`). From now on the tables change only through a new migration that Person B makes from the merged phase
+branch (guide 4.5): a field or table change in either registry goes in with its migration in the same pull request,
+and Person A asks for one with an issue `[for B] ...`. A migration is never edited or deleted. A development database
+gets its tables with `pnpm payload migrate` (never `migrate:fresh` or `migrate:reset`); the app never creates them
+itself.
+
 ## Document locking (settles the go-live question about lock records)
 
 Payload's document locking stays on; no table sets `lockDocuments: false`. While one user has a record open, a save
