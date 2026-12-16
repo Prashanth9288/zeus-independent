@@ -55,12 +55,12 @@ their own list:
 | `src/admin-screens-a.ts` | A | `adminScreensA: Record<string, AdminViewConfig>` | Person A's custom admin screens (empty at first) |
 | `src/admin-screens-b.ts` | B | `adminScreensB: Record<string, AdminViewConfig>` | Person B's custom admin screens |
 | `src/admin-screens.ts` | B | `adminScreens` | both joined; a name in both lists stops the app |
+| `src/plugins/index.ts` | B | `plugins: Plugin[]` | B-1.7 (audit log) and B-2.3 (cache purge) add to it |
 
 **Every custom admin screen checks who is signed in.** Payload does not send a signed-out visitor to the login page on
 a custom screen, so each screen's component calls `requireScreen(` (the helper arrives with the first screen, B-2.12)
 and refuses anyone without the screen's action. `tests/unit/admin-screens.test.ts` fails for a screen in either list
 whose component file does not.
-| `src/plugins/index.ts` | B | `plugins: Plugin[]` | B-1.7 (audit log) and B-2.3 (cache purge) add to it |
 
 The Activate brand button is wired on `brands` by its path only:
 `/components/admin/ActivateBrandButton#ActivateBrandButton` (Person A's file, a named export).
