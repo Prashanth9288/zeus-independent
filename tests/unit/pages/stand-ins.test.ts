@@ -11,7 +11,7 @@ import { join } from 'node:path'
 
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import { type AdminScreenA, adminScreensA } from '@/admin-screens-a'
 import { Images } from '@/collections/Images'
@@ -31,6 +31,15 @@ import type {
   WatchCard,
   WatchDetailData,
 } from '@/server/queries'
+
+// The real admin screens (A-1.8 and later) read Payload's admin hooks, and Payload's admin package cannot be loaded
+// outside the admin (it pulls in style files). Only the names these tests pin matter here, so the hooks are plain stubs.
+vi.mock('@payloadcms/ui', () => ({
+  useAuth: () => ({ user: null }),
+  useDocumentInfo: () => ({}),
+  useForm: () => ({ dispatchFields: () => undefined }),
+  useFormFields: () => undefined,
+}))
 
 const root = process.cwd()
 const html = (element: ReturnType<typeof createElement>) => renderToStaticMarkup(element)
@@ -134,10 +143,15 @@ describe('C8 the admin components are registered by file path, so the files and 
     ['ActivateBrandButton', ActivateBrandButton, ActivateBrandButtonDefault, 'A-1.14'],
     ['PhotoUploader', PhotoUploader, PhotoUploaderDefault, 'A-2.7'],
   ] as const
+  // A component stops being a stand-in when its package replaces it (A-1.8 for TakeDownButton, A-1.14 for
+  // ActivateBrandButton). The file, both exports and "no props" stay pinned for every one; only a component that is
+  // still a stand-in says "not built yet".
+  const replaced: readonly string[] = ['TakeDownButton', 'ActivateBrandButton']
   it.each(components)('%s is a file in src/components/admin with a named and a default export, and no props', (name, named, other, later) => {
     expect(existsSync(join(root, 'src', 'components', 'admin', `${name}.tsx`))).toBe(true)
     expect(other).toBe(named)
     expectTypeOf(named).parameters.toEqualTypeOf<[]>()
+    if (replaced.includes(name)) return
     const markup = html(createElement(named))
     expect(markup).toContain('not built yet')
     expect(markup).toContain(later)

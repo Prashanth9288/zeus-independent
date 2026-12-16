@@ -1,14 +1,16 @@
 import type { Access, CollectionConfig, CollectionSlug } from 'payload'
 
 import { can } from '../access/roles'
+import { checkImageLink } from '../hooks/check-image-link'
 
-// A-1.3 stand-in (guide section 4.4, 6.3): the photos table with its full field list. A-1.7 finishes it (the
-// link-check hook, the take-down service, the two admin components registered by file path) and removes the cast
-// below; the field names never change. Pixels are never stored: only the link, the credit and the permission state.
+// The photos table (guide section 4.4, 6.3), finished by A-1.7: the link-check hook runs on save, and the two admin
+// components made by A-1.3 are registered on it by file path (contract C8). The field names never change. Pixels are
+// never stored: only the link, the credit and the permission state.
 //
 // 'watches' and 'brands' are Person B's tables (B-1.3). Until B-1.3 regenerates src/payload-types.ts, Payload's
-// CollectionSlug type does not know them, so the two names are cast once here. This table is not part of
-// payload.config.ts yet: B-1.3's src/collections/index.ts joins registry-a.ts with B's list.
+// CollectionSlug type does not know them, so the two names are cast once here (A-1.7 cannot remove the cast before
+// that). This table is not part of payload.config.ts yet: B-1.3's src/collections/index.ts joins registry-a.ts with
+// B's list; after that, `pnpm generate:importmap` adds the two components below to the import map.
 const WATCHES = 'watches' as unknown as CollectionSlug
 const BRANDS = 'brands' as unknown as CollectionSlug
 
@@ -20,8 +22,19 @@ const nobody: Access = () => false
 export const Images: CollectionConfig = {
   slug: 'images',
   labels: { singular: 'Photo', plural: 'Photos' },
-  admin: { useAsTitle: 'url', defaultColumns: ['url', 'watch', 'brand', 'position', 'permission'] },
+  admin: {
+    useAsTitle: 'url',
+    defaultColumns: ['url', 'watch', 'brand', 'position', 'permission'],
+    components: {
+      edit: {
+        // Registered by file path; A-1.8 and A-2.7 replace what is inside these files and never move them (C8).
+        beforeDocumentControls: ['/components/admin/TakeDownButton#TakeDownButton', '/components/admin/PhotoUploader#PhotoUploader'],
+      },
+    },
+  },
   access: { read: readers, create: writers, update: writers, delete: nobody },
+  // A new or changed link is saved only if Shopify answers it with an image; an unchanged link is not asked again.
+  hooks: { beforeChange: [checkImageLink] },
   fields: [
     { name: 'watch', type: 'relationship', relationTo: WATCHES, required: true },
     { name: 'brand', type: 'relationship', relationTo: BRANDS, required: true },

@@ -68,6 +68,79 @@ A-1.3"): `WatchCard`, `WatchDetailData`, `BrandSummary` and `BrandPage['brand']`
 **optional** fields, using the names it writes in `data-model.md`; A-2.4 then reads them from this same `brand`
 parameter. Nothing in this signature changes.
 
+### Search-engine builders (`@/lib/seo`, A-2.5)
+
+Every public page calls these; they take the page-data results as they are (contract C7) and read no price field.
+
+```ts
+export function readPublicBase(source?: Record<string, string | undefined>): string // ZI_PUBLIC_URL; unset = http://localhost:3000
+export type HeadOptions = { base: string; indexing?: boolean }                      // indexing left out = isIndexingOn()
+export type PageHead = { title: string; description: string; alternates: { canonical: string }; robots?: string }
+export function hubHead(options: HeadOptions): PageHead
+export function brandHead(page: BrandPage, options: HeadOptions): PageHead          // page 2+ gets its own canonical (?page=n)
+export function watchHead(page: WatchPage, options: HeadOptions): PageHead
+export function hubJsonLd(o: { base: string }): JsonLd                              // CollectionPage
+export function brandJsonLd(page: BrandPage, o: { base: string }): JsonLd           // CollectionPage about a Brand
+export function watchJsonLd(page: WatchPage, o: { base: string }): JsonLd           // Product, never an offer
+export function serializeJsonLd(value: unknown): string                             // safe inside <script type="application/ld+json">
+export function buildSitemap(entries: SitemapEntries, options: HeadOptions): MetadataRoute.Sitemap
+export function buildRobots(options: HeadOptions): MetadataRoute.Robots
+export const hubPath: () => string; brandPath(h: string): string; watchPath(b: string, h: string): string
+```
+
+A page's `generateMetadata()` returns the head as it is (`PageHead` is a subset of Next's `Metadata`); the page puts
+`serializeJsonLd(...)` in a `<script type="application/ld+json">` tag.
+
+- **Indexing switch.** `robots` is `'noindex, nofollow'` (the value B-2.4's `X-Robots-Tag` header sends) while
+  `isIndexingOn()` is false, and the key is absent once it is true. The builders read only that function.
+- **Sitemap and robots.txt follow the same switch.** Off: `robots.txt` refuses every crawler and names no sitemap, and
+  `/sitemap.xml` is an empty list (it would otherwise hand out the address of every page). On: the sitemap lists the hub and
+  every active brand and watch, and `robots.txt` allows crawling and names `${base}/sitemap.xml`. One sitemap file holds
+  50,000 addresses; `generateSitemaps()` for the 500-brand scale test is A-3.7's.
+- **Words.** A watch has no SEO fields, so its title and description are built from brand, name, reference and a few
+  structured facts (case material and size, movement, limited number); the watch's own free-text description and every
+  retail price field are never read. A brand uses its `seoTitle` / `seoDescription` when it has them. Titles are at most 60
+  characters and end with ` | Zeus Independent`; descriptions at most 160. The sentences are **proposed wording** until the
+  owner's words (AP-17) arrive, and all sit in `src/lib/seo/copy.ts`.
+- **Addresses are proposed.** The guide fixes only the `/apps/zi/` prefix (AP-29). `src/lib/seo/paths.ts` proposes the hub at
+  `/`, a brand at `/brands/<handle>` and a watch at `/brands/<brand>/<handle>`; A-2.3 and A-2.4 build their route files to
+  match, and one change in that file moves the canonical address, the JSON-LD and the sitemap together. `ZI_PUBLIC_URL`
+  holds the origin and the prefix (for example `https://example.com/apps/zi`). A-2.2's answers decide whether the prefix
+  is kept on the links; if one differs, A-2.5 corrects `paths.ts` and `site.ts` the same day.
+
+### Photo writer: `src/server/photos/upload-photo.ts` and `uploadPhoto` (A-2.6)
+
+A-2.6 puts a picture into **Shopify Files** and hands back the link for the photos table; the database never holds pixels.
+The admin upload screen (A-2.7) and the photo copier (A-5.4) call `uploadPhoto` and pass `saveImage`; the command line
+below only prints the record. **Nothing in A-2.6 has touched a real store:** its tests run on a fake Shopify.
+
+- **Which store.** `resolveWriteTarget(request, env)` (`@/server/photos/write-guard`) decides, from the settings and the
+  flags, and refuses with a coded `WriteRefused` (`bad-brand`, `dev-shop-missing`, `bad-dev-shop`, `dev-is-live`,
+  `live-not-allowed`, `bad-allow-list`, `live-shop-missing`, `bad-live-shop`, `token-missing`). By default it can reach the
+  **dev store only** (`SHOPIFY_DEV_SHOP` + `SHOPIFY_DEV_WRITE_TOKEN`). The live store (`SHOPIFY_SHOP` +
+  `SHOPIFY_LIVE_WRITE_TOKEN`) needs the `--live` flag **and** the brand's own entry in `src/server/photos/live-allow-list.ts`
+  (one entry per owner yes, AP-41; empty today; no wildcard). Without `--apply` a run is a dry run: it is guarded the same
+  way, is handed no token and sends nothing.
+- **What goes in.** `uploadPhoto(request, target, deps)` (`@/server/photos/uploader`): a **file** (JPEG, PNG, GIF, WebP or
+  AVIF, judged from its first bytes and matching its extension, plain file name, up to 20 MB) or an **https address** (a
+  plain address of a public site; Shopify fetches it itself, this server never downloads it). Alt text (at most 512), a credit
+  (at most 200) and a source link are required: no credit and no link, no photo. It returns
+  `{ url, alt, credit, sourceUrl, fileId }`; `saveImage` receives only the first four.
+- **What comes back is checked again.** The link Shopify reports must pass the photo-link rule (https, `cdn.shopify.com`),
+  and, when `ZI_SHOP_FILES_PREFIX` is set, must lie inside this shop's own folder. A save failure after a good upload says
+  where the file is, with its link.
+- **The photo-link rule gained a step.** `imageLinkProblem(url, status, contentType, shopPrefix?)` and the save hook
+  `makeCheckImageLink(head, getPrefix?)` take the shop's folder; with it set, a link to another shop's file, or with a dot
+  segment or an encoded dot, slash or backslash in the path, is refused. Unset, behaviour is exactly as before. This step has
+  no example in `tests/vectors/image-link.json` (it needs a setting), so **the Python twin `importers/zi_importers/common/links.py`
+  (A-1.6) must take the same step when A-2.6 and A-1.6 meet.**
+- **Command.** `pnpm tsx src/server/photos/upload-photo.ts --brand <handle> (--file <path> | --address <https address>)
+  --alt "..." --credit "..." --source "https://..." [--apply] [--live]`. Exit 0 done or dry run, 1 refused or failed, 2 the
+  command was not written correctly. It reads `.env` only when run as a command, never when imported, and never prints the
+  token.
+- **Needs from the owner before a real upload:** AP-19 (the dev store and its write token) and, for the live store, AP-41.
+  The Admin API version is `2026-10` and the app needs the `write_files` permission.
+
 ### Design system
 
 The components in `src/components/ui/` and the tokens in `src/styles/` come with A-2.1. They are imported by Person B's
@@ -86,8 +159,72 @@ named below. The path never moves; the real component reads the open record from
 
 `ImportPreview` is Person B's (see `widgets.md`). The stand-ins render one line saying they are not built yet.
 
-The activation endpoint `src/app/api/activation/route.ts` is written by A-1.13; its request and reply are written
-down here by A in that package. **Not yet.**
+The take-down endpoint and the activation endpoint are written below. `TakeDownButton` is the real one since A-1.8 and
+`ActivateBrandButton` since A-1.14 (their files, exports and "no props" never changed); `PhotoUploader` is still a
+stand-in until A-2.7.
+
+### Take down a photo: `POST /api/photos/take-down` (A-1.8)
+
+`src/app/api/photos/take-down/route.ts`. Only POST. Called by `TakeDownButton`.
+
+| | |
+|---|---|
+| Who | a signed-in owner or editor (`can(role, 'catalogue:write')` and `can(role, 'admin:login')`). Nobody signed in: **401**. Sales or system user: **403**. The caller is judged before the body is read. |
+| Request | `Content-Type: application/json` (anything else: **415**), body `{ "photoId": 12 }` (a whole number from 1 up, or the same in plain digits as text; anything else: **400**) |
+| Reply 200 | `{ "ok": true, "status": "removed" }`, or `"already_removed"` if it was taken down before (nothing is written the second time) |
+| Reply 404 | `{ "error": "..." }`: no photo with that number |
+| Reply 500 | `{ "error": "..." }`: a fault; the reason is never in the reply |
+
+It sets `permission` to `removed_on_request` and keeps the record, acting as the signed-in person with access rules on, so
+the save-time rules and the audit log see who did it. The photo link is not checked again (the check runs only when the
+link is new or changed), so a photo whose link has died can still be taken down. Every reply is JSON with
+`cache-control: no-store`.
+
+### Activate a brand: `POST /api/activation` (A-1.13)
+
+`src/app/api/activation/route.ts`. Only POST. Called by `ActivateBrandButton`: first with `mode: "preview"`, then, when
+the owner confirms, with `mode: "confirm"`.
+
+| | |
+|---|---|
+| Who | the owner only (`canActivateBrands(role)`). Nobody signed in: **401**. Editor, sales or system user: **403**. The caller is judged before the body is read. |
+| Request | `Content-Type: application/json` (else **415**), body `{ "brandId": 10, "mode": "preview" \| "confirm", "includeNotLive": false }`. `brandId` as for `photoId`. `includeNotLive` is optional and must be `true` or `false` (the box "include records that were not live on Shopify"; off unless sent as `true`). Anything else: **400**. |
+
+Reply **200** for `mode: "preview"` (nothing is written):
+
+```json
+{ "ok": true, "mode": "preview",
+  "brand": { "id": 10, "handle": "sample-atelier", "status": "draft" },
+  "counts": { "activate": 12, "stayDraft": 3, "alreadyActive": 0, "archived": 0 },
+  "reasons": { "no source link": 2, "held for review": 1 } }
+```
+
+Reply **200** for `mode: "confirm"`:
+
+```json
+{ "ok": true, "mode": "confirm", "brandActivated": true, "activated": 12,
+  "refused": [ { "id": 41, "message": "..." } ],
+  "counts": { "activate": 12, "stayDraft": 3, "alreadyActive": 0, "archived": 0 },
+  "reasons": { "no source link": 2, "held for review": 1 } }
+```
+
+- `reasons` keys are drawn from: `no reference or name`, `no brand`, `excluded brand`, `no source link`, `held for review`,
+  `not live on Shopify`. A watch with two reasons is counted under both. Only counts leave the server, never the watches.
+- `refused` lists watches that a save rule (Person B's hooks) would not let go active, with the rule's own words; the
+  rest still go active.
+- Other replies: **404** no such brand; **409** the brand is excluded (the owner's list or its flag) or archived, checked
+  before anything changes; **422** `{ "error" }` a save rule refused the brand itself; **500** a fault. A run that stopped
+  halfway answers **500** with `{ "error", "brandActivated", "activated", "remaining" }`, and pressing Activate again
+  finishes the job (a second run only does what is left, and activates nothing more once everything is done).
+- The brand is activated first, then each complete watch, as the signed-in owner with access rules on. A watch that is
+  already active or archived is left alone; a draft watch needs `missingForActivation` (Person B's rule) to be empty and,
+  unless the box is ticked, must not be known to have been hidden on Shopify.
+
+**Field names read by the service (proposed by A-1.13; Person B confirms or corrects them in
+`team/contracts/data-model.md`):** on a brand `handle`, `status` (`draft`/`active`/`archived`), `excluded`; on a watch
+`brand` (the relationship), `title`, `reference`, `sourceUrl`, `holds` (a list of texts), `status`, `shopifyVisibility`
+(`live`/`hidden`/`unknown`, or empty for a watch made by hand). They are read in one place
+(`src/server/activation/activate-brand.ts`), so a different name is a one-line change.
 
 ## Photos table (`Images`, slug `images`)
 
