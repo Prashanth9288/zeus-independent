@@ -1,0 +1,121 @@
+# Automatic checks (package B-1.11, plan v2 Task 14 slice 14.8; owner's approval AP-14: this file on a branch,
+# never main). Runs on every pull request and on every push to a phase branch. Every step must pass; a red run blocks
+# the merge. Nothing here reaches the real database, the shop or any secret: the database is a throw-away Postgres
+# inside the runner, and every address and password below is made up for this runner only (they are on localhost,
+# which scripts/check-secrets.mjs allows).
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: ['phase-*/**', 'phase-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: zi_ci_admin
+          POSTGRES_PASSWORD: ci-only-admin-login
+          POSTGRES_DB: zi_ci_main
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U zi_ci_admin -d zi_ci_main"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      # Made up for this runner. The main address is the runner's own server; the test address is the guarded test
+      # database that scripts/provision-test-database.ts creates (its own login, marked, never the main one).
+      DATABASE_URL: postgres://zi_ci_admin:ci-only-admin-login@localhost:5432/zi_ci_main
+      DATABASE_URL_TEST: postgres://zi_ci_tester:ci-only-test-login@localhost:5432/zi_ci_test
+      ZI_TEST_DB_NAME: zi_ci_test
+      PAYLOAD_SECRET: ci-only-payload-secret-used-nowhere-else-0001
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Check out (full history, for the ownership guard and the history scan)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch the phase branches the guard compares with
+        run: git fetch --no-tags origin '+refs/heads/phase-*:refs/remotes/origin/phase-*'
+
+      - name: Set up pnpm (version from package.json)
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Set up uv (Python for the importers)
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install (exactly the lock file)
+        run: pnpm install --frozen-lockfile
+
+      - name: No secret in any tracked file
+        run: pnpm check:secrets
+
+      - name: No secret in any commit of the history (pushes to a phase branch)
+        if: github.event_name == 'push'
+        run: pnpm check:secrets --history
+
+      - name: Ownership guard (pull requests; reads GITHUB_HEAD_REF, GITHUB_BASE_REF and the author from GitHub)
+        if: github.event_name == 'pull_request'
+        run: pnpm check:ownership
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Unit tests
+        run: pnpm test:unit
+
+      - name: Make the guarded test database
+        run: pnpm tsx scripts/provision-test-database.ts --change-main-server
+
+      - name: Database tests (the test database only)
+        run: pnpm test:int
+
+      - name: The migrations build an empty database (the tests use push, so this is their only check)
+        env:
+          ZI_MIGRATE_DB: zi_ci_migrate
+        run: |
+          node --input-type=module -e "
+            import pg from 'pg'
+            const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
+            await c.connect(); await c.query('CREATE DATABASE ' + process.env.ZI_MIGRATE_DB); await c.end()
+          "
+          DATABASE_URL="${DATABASE_URL%/*}/$ZI_MIGRATE_DB" pnpm payload migrate
+          DATABASE_URL="${DATABASE_URL%/*}/$ZI_MIGRATE_DB" node --input-type=module -e "
+            import { readdirSync } from 'node:fs'
+            import pg from 'pg'
+            const files = readdirSync('src/migrations').filter((f) => /^\d.*\.ts$/.test(f)).map((f) => f.slice(0, -3)).sort()
+            const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
+            await c.connect()
+            const { rows } = await c.query('SELECT name FROM payload_migrations')
+            await c.end()
+            const ran = new Set(rows.map((r) => r.name))
+            const missing = files.filter((f) => !ran.has(f))
+            console.log('migrations in src/migrations: ' + files.length + ', run: ' + files.filter((f) => ran.has(f)).length)
+            if (files.length === 0 || missing.length > 0) { console.error('not run: ' + missing.join(', ')); process.exit(1) }
+          "
+
+      - name: Build
+        run: pnpm build
+
+      - name: Importer tests (Python)
+        run: uv run --directory importers pytest -q

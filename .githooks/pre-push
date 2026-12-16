@@ -56,4 +56,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   fi
 done
 
+# B-1.11: nothing that must never be committed (connection strings with a password, private keys, Shopify tokens,
+# values in .env.example, a tracked .env) may leave this computer. Scans the files Git tracks in this clone.
+if ! (cd "$top" && node scripts/check-secrets.mjs </dev/null); then
+  refuse "check:secrets found something that must never be pushed (see the lines above); remove it before pushing"
+fi
+
 exit $status
