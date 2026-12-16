@@ -4,6 +4,7 @@ export {
   buildMarketNote,
   isModelCodeBrand,
   medianOf,
+  MIN_LISTING_USD,
   MIN_LISTINGS_TO_TRIM,
   MIXED_VARIANT_RATIO,
   MODEL_CODE_BRANDS,

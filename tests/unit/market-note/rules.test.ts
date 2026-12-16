@@ -5,6 +5,7 @@ import {
   buildMarketNote,
   isModelCodeBrand,
   medianOf,
+  MIN_LISTING_USD,
   MIXED_VARIANT_RATIO,
   MODEL_SCOPE_LABEL,
   NO_DATA_RETRY_DAYS,
@@ -32,6 +33,7 @@ const watch = (extra: Partial<MarketNoteInput['watch']> = {}): MarketNoteInput['
   brandHandle: 'armin-strom',
   retailUsd: 100_000,
   retailSourceUrl: 'https://brand.example.com/5711',
+  retailCheckedOn: '2026-11-01',
   ...extra,
 })
 const run = (listings: Listing[], w: Partial<MarketNoteInput['watch']> = {}, today = TODAY) =>
@@ -51,16 +53,30 @@ describe('rule 1: only matching listings', () => {
     expect(note?.dataPoints).toBe(2)
     expect(log.dropped).toContainEqual({ url: other.url, reason: 'model_mismatch' })
   })
-  it('drops a listing that has no reference or no model', () => {
+  it('drops a listing that has no reference', () => {
     const noRef = listing(100_000, { reference: null })
-    const noModel = listing(100_000, { modelKey: null })
-    const { note, log } = run([listing(100_000), listing(101_000), noRef, noModel])
+    const { note, log } = run([listing(100_000), listing(101_000), noRef])
     expect(note?.dataPoints).toBe(2)
-    expect(log.dropped.map((d) => d.reason).sort()).toEqual([
-      'model_mismatch',
-      'reference_mismatch',
-    ])
+    expect(log.dropped).toEqual([{ url: noRef.url, reason: 'reference_mismatch' }])
   })
+  it('the model key is optional: a listing without one is kept when its reference matches', () => {
+    const noModel = listing(102_000, { modelKey: null })
+    const { note, log } = run([listing(100_000), listing(101_000), noModel])
+    expect(note?.dataPoints).toBe(3)
+    expect(note?.sources).toContain(noModel.url)
+    expect(log.dropped).toEqual([])
+  })
+  it.each([null, '', ' - '])(
+    'a watch without a model key (%j) is matched on the reference alone',
+    (modelKey) => {
+      const { note, log } = run(
+        [listing(100_000, { modelKey: 'aquanaut' }), listing(101_000, { modelKey: null })],
+        { modelKey },
+      )
+      expect(note).toMatchObject({ dataPoints: 2, scope: 'reference' })
+      expect(log.outcome).toBe('range')
+    },
+  )
   it('matches a reference written with other spacing, case or punctuation', () => {
     const { note } = run([
       listing(100_000, { reference: ' 5711-1a 010 ' }),
@@ -77,6 +93,13 @@ describe('rule 1: only matching listings', () => {
     ])
     expect(note?.dataPoints).toBe(2)
     expect(log.dropped).toContainEqual({ url: variant.url, reason: 'retail_differs' })
+  })
+  it('drops a listing whose shown retail is 3% off; exactly 2% off is the same retail', () => {
+    const off3 = listing(100_000, { shownRetailUsd: 103_000 })
+    const off2 = listing(100_000, { shownRetailUsd: 98_000 })
+    const { note, log } = run([listing(101_000), off2, off3])
+    expect(note?.sources).toContain(off2.url)
+    expect(log.dropped).toEqual([{ url: off3.url, reason: 'retail_differs' }])
   })
   it('keeps a listing whose shown retail is within 2% (currency rounding)', () => {
     const { note } = run([
@@ -99,7 +122,7 @@ describe('rule 1: only matching listings', () => {
     expect(note?.sources).not.toContain(url)
     expect(log.dropped).toContainEqual({ url, reason: 'not_web_link' })
   })
-  it.each([0, -5, Number.NaN, Number.POSITIVE_INFINITY])(
+  it.each([0, -5, Number.NaN, Number.POSITIVE_INFINITY, 1, 49, 99, 99.99])(
     'drops a listing with an unusable price: %s',
     (price) => {
       const { note, log } = run([listing(100_000), listing(101_000), listing(price)])
@@ -107,15 +130,28 @@ describe('rule 1: only matching listings', () => {
       expect(log.dropped.map((d) => d.reason)).toEqual(['bad_price'])
     },
   )
+  it('a listing of exactly MIN_LISTING_USD (100) is kept', () => {
+    expect(MIN_LISTING_USD).toBe(100)
+    const { note } = run([listing(100), listing(150)], { retailUsd: null })
+    expect(note).toMatchObject({ lowUsd: 100, highUsd: 200, dataPoints: 2 })
+  })
+  it('keeps a listing seen on the lookup day itself, or with no seen-on day', () => {
+    const sameDay = listing(100_000, { seenOn: TODAY })
+    const undated: Listing = { ...listing(101_000), seenOn: undefined }
+    const { note, log } = run([sameDay, undated, listing(102_000, { seenOn: null })])
+    expect(note?.dataPoints).toBe(3)
+    expect(log.dropped).toEqual([])
+  })
   it('drops a listing seen after today or with no real date', () => {
     const { note, log } = run([
       listing(100_000),
       listing(101_000),
       listing(100_000, { seenOn: '2026-12-18' }),
       listing(100_000, { seenOn: '2026-02-30' }),
+      listing(100_000, { seenOn: 'yesterday' }),
     ])
     expect(note?.dataPoints).toBe(2)
-    expect(log.dropped.map((d) => d.reason)).toEqual(['bad_seen_on', 'bad_seen_on'])
+    expect(log.dropped.map((d) => d.reason)).toEqual(['bad_seen_on', 'bad_seen_on', 'bad_seen_on'])
   })
   it('counts the same link once', () => {
     const a = listing(100_000)
@@ -190,6 +226,17 @@ describe('rule 3: position against retail', () => {
     const { note } = run([listing(110_040), listing(110_040), listing(110_040)])
     expect(note).toMatchObject({ lowUsd: 110_000, highUsd: 110_000, position: 'above' })
   })
+  it.each([
+    [[100_000, 101_000, 130_000], 'around'],
+    [[70_000, 99_000, 100_000], 'around'],
+    [[100_000, 101_000, 102_000, 103_000, 140_000, 141_000], 'around'],
+  ] as const)(
+    'uses the median, not the mean or the midpoint of the ends: %j is %s',
+    (prices, position) => {
+      const { note } = run(prices.map((p) => listing(p)))
+      expect(note?.position).toBe(position)
+    },
+  )
   it('the median of an even count is the mean of the middle two', () => {
     expect(medianOf([100, 300, 200, 400])).toBe(250)
     expect(medianOf([5, 1, 3])).toBe(3)
@@ -205,19 +252,30 @@ describe('rule 3: position against retail', () => {
 })
 
 describe('rule 4: one listing, or no retail', () => {
-  it('one listing shows retail only: no range, no position', () => {
+  it('one listing shows retail only, dated the day the retail was checked: no range, no position', () => {
     const { note, log } = run([listing(140_000)])
     expect(note).toEqual({
       lowUsd: 100_000,
       highUsd: 100_000,
-      date: TODAY,
+      date: '2026-11-01',
       basis: 'brand_list_price',
       sources: ['https://brand.example.com/5711'],
       dataPoints: 1,
       scope: 'reference',
     })
-    expect(log.outcome).toBe('retail_only')
+    expect(log).toMatchObject({ outcome: 'retail_only', listingsMatched: 1, listingsUsed: 0 })
   })
+  it('a retail checked on the lookup day itself is fine', () => {
+    expect(run([listing(140_000)], { retailCheckedOn: TODAY }).note?.date).toBe(TODAY)
+  })
+  it.each([undefined, null, '', '2026-02-30', '2026-12-17', '2026-11-01T10:00:00Z'])(
+    'one listing with a retail date that is missing, not real or after today (%j) writes nothing',
+    (retailCheckedOn) => {
+      const { note, log } = run([listing(140_000)], { retailCheckedOn })
+      expect(note).toBeNull()
+      expect(log).toMatchObject({ outcome: 'retail_without_date', listingsUsed: 0 })
+    },
+  )
   it('one listing with retail but no web link for the retail writes nothing', () => {
     const { note, log } = run([listing(140_000)], { retailSourceUrl: null })
     expect(note).toBeNull()
@@ -245,8 +303,12 @@ describe('rule 5: listings that disagree wildly write nothing', () => {
   it('the PRD example, 412,000 to 2.1 million USD, writes nothing', () => {
     const { note, log } = run([listing(412_000), listing(2_100_000)], { retailUsd: 450_000 })
     expect(note).toBeNull()
-    expect(log.outcome).toBe('mixed_variants')
-    expect(log.nextLookupOn).toBeNull()
+    expect(log).toMatchObject({
+      outcome: 'mixed_variants',
+      listingsMatched: 2,
+      listingsUsed: 0,
+      nextLookupOn: null,
+    })
   })
   it('the threshold is a high-to-low ratio above 3', () => {
     expect(MIXED_VARIANT_RATIO).toBe(3)
@@ -309,6 +371,22 @@ describe('rule 6: model-code brands get one model-level note', () => {
     expect(note).toBeNull()
     expect(log.outcome).toBe('single_listing_no_retail')
   })
+  it('a model-code watch needs its model key; a listing without one is dropped', () => {
+    expect(
+      run([listing(150_000), listing(160_000)], { ...journe, modelKey: null }).log.outcome,
+    ).toBe('no_reference')
+    const noModel = listing(155_000, { modelKey: null })
+    const { note, log } = run(
+      [
+        listing(150_000, { modelKey: 'chronometre-bleu' }),
+        listing(160_000, { modelKey: 'chronometre-bleu' }),
+        noModel,
+      ],
+      journe,
+    )
+    expect(note?.dataPoints).toBe(2)
+    expect(log.dropped).toEqual([{ url: noModel.url, reason: 'model_mismatch' }])
+  })
   it('another brand needs the reference: a watch with none writes nothing', () => {
     const { note, log } = run([listing(100_000), listing(101_000)], { reference: null })
     expect(note).toBeNull()
@@ -325,6 +403,7 @@ describe('rule 7: every lookup is logged', () => {
       date: TODAY,
       outcome: 'no_data',
       listingsFound: 0,
+      listingsMatched: 0,
       listingsUsed: 0,
       nextLookupOn: '2027-01-15',
     })
@@ -343,7 +422,7 @@ describe('rule 7: every lookup is logged', () => {
     expect(run([], {}, '2028-02-15').log.nextLookupOn).toBe('2028-03-16')
   })
   it('a written note is logged with what was used and when to look again', () => {
-    const items = [listing(100_000), listing(101_000), listing(1, { reference: 'X' })]
+    const items = [listing(100_000), listing(101_000), listing(100_000, { reference: 'X' })]
     const { log } = run(items)
     expect(log).toEqual({
       date: TODAY,
@@ -353,9 +432,32 @@ describe('rule 7: every lookup is logged', () => {
       scope: 'reference',
       outcome: 'range',
       listingsFound: 3,
+      listingsMatched: 2,
       listingsUsed: 2,
       dropped: [{ url: items[2].url, reason: 'reference_mismatch' }],
       nextLookupOn: null,
+    })
+  })
+  it('the two listings trimmed by rule 2 are logged as dropped; listingsUsed counts what the note rests on', () => {
+    const items = [130_000, 90_000, 100_000, 95_000, 105_000, 101_000].map((p) => listing(p))
+    const bad = listing(100_000, { reference: 'X' })
+    const { note, log } = run([...items, bad])
+    expect(note?.dataPoints).toBe(4)
+    expect(log).toMatchObject({ listingsFound: 7, listingsMatched: 6, listingsUsed: 4 })
+    expect(log.dropped).toEqual([
+      { url: bad.url, reason: 'reference_mismatch' },
+      { url: items[1].url, reason: 'trimmed_extreme' },
+      { url: items[0].url, reason: 'trimmed_extreme' },
+    ])
+  })
+  it('a write-nothing outcome uses no listings', () => {
+    const { log } = run([412_000, 415_000, 420_000, 2_000_000, 2_100_000].map((p) => listing(p)))
+    expect(log).toMatchObject({ outcome: 'mixed_variants', listingsMatched: 5, listingsUsed: 0 })
+    expect(log.dropped.map((d) => d.reason)).toEqual(['trimmed_extreme', 'trimmed_extreme'])
+    expect(run([listing(140_000)], { retailUsd: null }).log).toMatchObject({
+      outcome: 'single_listing_no_retail',
+      listingsMatched: 1,
+      listingsUsed: 0,
     })
   })
   it('refuses a today that is not a calendar day', () => {

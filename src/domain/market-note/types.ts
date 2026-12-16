@@ -5,23 +5,28 @@
 /** One dealer listing found by the listing collector, already in USD. */
 export type Listing = {
   reference: string | null
+  /** Optional grouping key: compared only when both the watch and the listing have one. */
   modelKey: string | null
   priceUsd: number
   /** The retail price the listing itself shows, in USD, when it shows one. */
   shownRetailUsd?: number | null
   /** The listing's own https page: it becomes a source of the note. */
   url: string
-  /** The calendar day the listing was seen, YYYY-MM-DD. */
-  seenOn: string
+  /** The calendar day the listing was seen, YYYY-MM-DD. Missing means kept; not a real day or after today, dropped. */
+  seenOn?: string | null
 }
 
 export type MarketNoteWatch = {
+  /** Needed for a reference-scope note. */
   reference: string | null
+  /** Optional grouping key (B-2.13 fills it only where evidence groups versions); needed for a model-scope note. */
   modelKey: string | null
   brandHandle: string
   retailUsd: number | null
   /** The brand's own page for the retail price: the source of a retail-only note (D6: no link, no value). */
   retailSourceUrl?: string | null
+  /** The calendar day the retail price was checked, YYYY-MM-DD: the date of a retail-only note. */
+  retailCheckedOn?: string | null
 }
 
 export type MarketNoteInput = {
@@ -53,6 +58,8 @@ export type DropReason =
   | 'model_mismatch'
   | 'reference_mismatch'
   | 'retail_differs'
+  /** Matched, but the single lowest or highest that rule 2 drops from five or more listings. */
+  | 'trimmed_extreme'
 
 export type LookupOutcome =
   /** A dealer-listing range was written. */
@@ -67,7 +74,9 @@ export type LookupOutcome =
   | 'single_listing_no_retail'
   /** One listing and a retail price without a web link for it: nothing written. */
   | 'retail_without_source'
-  /** The watch has no reference (or, for a model-code brand, no model) to match listings against. */
+  /** One listing and a retail price whose checked-on day is missing, not a real day or after today. */
+  | 'retail_without_date'
+  /** The watch has no reference (or, for a model-code brand, no model key) to match listings against. */
   | 'no_reference'
 
 export type LookupLog = {
@@ -78,6 +87,9 @@ export type LookupLog = {
   scope: NoteScope
   outcome: LookupOutcome
   listingsFound: number
+  /** Listings that passed every rule-1 check, before rule 2 trims the extremes. */
+  listingsMatched: number
+  /** Listings the written note rests on (its dataPoints for a range); 0 when the note rests on none. */
   listingsUsed: number
   dropped: Array<{ url: string; reason: DropReason }>
   /** The first day the watch may be looked up again; null means the scheduler's normal timing. */

@@ -34,6 +34,12 @@ export const MIXED_VARIANT_RATIO = 3
  */
 export const SHOWN_RETAIL_TOLERANCE_PERCENT = 2
 
+/**
+ * Rule 1 (ruling): a listing under this many USD is junk for this catalogue and is dropped as 'bad_price', so no
+ * range end can round to 0 (checkEstimate refuses an amount of 0).
+ */
+export const MIN_LISTING_USD = 100
+
 /** Rule 7: a 'no data' lookup is not retried for this many days. */
 export const NO_DATA_RETRY_DAYS = 30
 
@@ -98,6 +104,12 @@ const isHttpsWebLink = (value: string | null | undefined): value is string =>
 const isAmount = (value: number | null | undefined): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0
 
+/** A YYYY-MM-DD calendar day not after `todayDay`, as midnight UTC; null otherwise. */
+const dayNotAfter = (value: string | null | undefined, todayDay: number): number | null => {
+  const day = typeof value === 'string' && CALENDAR_DAY.test(value) ? calendarDay(value) : null
+  return day !== null && day <= todayDay ? day : null
+}
+
 const addDays = (day: number, days: number): string =>
   new Date(day + days * ONE_DAY_MS).toISOString().slice(0, 10)
 
@@ -118,7 +130,8 @@ export function buildMarketNote(input: MarketNoteInput): MarketNoteResult {
   const dropped: LookupLog['dropped'] = []
   const finish = (
     outcome: LookupOutcome,
-    used: number,
+    matchedCount: number,
+    used: number = 0,
     note: MarketNoteDraft | null = null,
   ): MarketNoteResult => ({
     note,
@@ -130,6 +143,7 @@ export function buildMarketNote(input: MarketNoteInput): MarketNoteResult {
       scope,
       outcome,
       listingsFound: listings.length,
+      listingsMatched: matchedCount,
       listingsUsed: used,
       dropped,
       nextLookupOn: outcome === 'no_data' ? addDays(todayDay, NO_DATA_RETRY_DAYS) : null,
@@ -138,7 +152,8 @@ export function buildMarketNote(input: MarketNoteInput): MarketNoteResult {
 
   const watchModel = code(watch.modelKey)
   const watchReference = code(watch.reference)
-  if (watchModel === '' || (scope === 'reference' && watchReference === ''))
+  // A reference note needs the reference; a model-scope note needs the model key.
+  if (scope === 'reference' ? watchReference === '' : watchModel === '')
     return finish('no_reference', 0)
 
   // Rule 1: only listings of this watch, each with a link someone can open.
@@ -152,14 +167,23 @@ export function buildMarketNote(input: MarketNoteInput): MarketNoteResult {
 
   function dropReason(listing: Listing): DropReason | null {
     if (!isHttpsWebLink(listing.url)) return 'not_web_link'
-    if (!isAmount(listing.priceUsd)) return 'bad_price'
-    const seenDay = calendarDay(listing.seenOn)
-    if (seenDay === null || seenDay > todayDay) return 'bad_seen_on'
+    if (!isAmount(listing.priceUsd) || listing.priceUsd < MIN_LISTING_USD) return 'bad_price'
+    if (listing.seenOn != null) {
+      // A missing seen-on day is kept; one that is given must be a real day, and the lookup day itself is fine.
+      const seenDay = calendarDay(listing.seenOn)
+      if (seenDay === null || seenDay > todayDay) return 'bad_seen_on'
+    }
     if (seen.has(listing.url)) return 'duplicate_link'
     seen.add(listing.url)
-    if (code(listing.modelKey) !== watchModel) return 'model_mismatch'
-    if (scope === 'reference' && code(listing.reference) !== watchReference)
-      return 'reference_mismatch'
+    const listingModel = code(listing.modelKey)
+    if (scope === 'model') {
+      if (listingModel !== watchModel) return 'model_mismatch'
+    } else {
+      // The model key is an optional grouping key: compared only when both sides have one.
+      if (watchModel !== '' && listingModel !== '' && listingModel !== watchModel)
+        return 'model_mismatch'
+      if (code(listing.reference) !== watchReference) return 'reference_mismatch'
+    }
     const shown = listing.shownRetailUsd
     if (retailUsd !== null && isAmount(shown)) {
       if (Math.abs(shown - retailUsd) * 100 > retailUsd * SHOWN_RETAIL_TOLERANCE_PERCENT)
@@ -170,14 +194,18 @@ export function buildMarketNote(input: MarketNoteInput): MarketNoteResult {
 
   if (matched.length === 0) return finish('no_data', 0)
 
-  // Rule 4: one listing shows the brand's retail price only, with its own source.
+  // Rule 4: one listing shows the brand's retail price only, with its own source and the day it was checked.
+  // The note rests on the brand's price, not on the listing, so listingsUsed is 0.
   if (matched.length === 1) {
     if (retailUsd === null) return finish('single_listing_no_retail', 1)
     if (!isHttpsWebLink(watch.retailSourceUrl)) return finish('retail_without_source', 1)
-    return finish('retail_only', 1, {
+    const retailCheckedOn = watch.retailCheckedOn
+    if (typeof retailCheckedOn !== 'string' || dayNotAfter(retailCheckedOn, todayDay) === null)
+      return finish('retail_without_date', 1)
+    return finish('retail_only', 1, 0, {
       lowUsd: retailUsd,
       highUsd: retailUsd,
-      date: today,
+      date: retailCheckedOn,
       basis: 'brand_list_price',
       sources: [watch.retailSourceUrl],
       dataPoints: 1,
@@ -186,6 +214,11 @@ export function buildMarketNote(input: MarketNoteInput): MarketNoteResult {
   }
 
   const range = applyRangeRule(matched)
+  // The listings rule 2 trimmed are logged as dropped, lowest first.
+  matched
+    .filter((listing) => !range.used.includes(listing))
+    .sort((a, b) => a.priceUsd - b.priceUsd)
+    .forEach((listing) => dropped.push({ url: listing.url, reason: 'trimmed_extreme' }))
   const prices = range.used.map((listing) => listing.priceUsd)
   // Rule 5: wildly disagreeing prices mean mixed variants; write nothing.
   if (prices[prices.length - 1] > prices[0] * MIXED_VARIANT_RATIO)
@@ -202,5 +235,5 @@ export function buildMarketNote(input: MarketNoteInput): MarketNoteResult {
   }
   // Rule 3 (and rule 4: no retail, no position). The median is of the unrounded prices the range uses.
   if (retailUsd !== null) note.position = positionAgainstRetail(medianOf(prices), retailUsd)
-  return finish('range', matched.length, note)
+  return finish('range', matched.length, range.used.length, note)
 }
