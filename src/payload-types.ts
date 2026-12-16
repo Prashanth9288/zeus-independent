@@ -72,6 +72,7 @@ export interface Config {
     'watch-collections': WatchCollection;
     watches: Watch;
     redirects: Redirect;
+    images: Image;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -84,6 +85,7 @@ export interface Config {
     'watch-collections': WatchCollectionsSelect<false> | WatchCollectionsSelect<true>;
     watches: WatchesSelect<false> | WatchesSelect<true>;
     redirects: RedirectsSelect<false> | RedirectsSelect<true>;
+    images: ImagesSelect<false> | ImagesSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -289,6 +291,24 @@ export interface Redirect {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "images".
+ */
+export interface Image {
+  id: number;
+  watch: number | Watch;
+  brand: number | Brand;
+  url: string;
+  position: number;
+  alt?: string | null;
+  credit?: string | null;
+  sourceUrl?: string | null;
+  permission: 'public_credited' | 'cleared' | 'not_cleared' | 'removed_on_request';
+  fillFrame?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
 export interface PayloadKv {
@@ -330,6 +350,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'redirects';
         value: number | Redirect;
+      } | null)
+    | ({
+        relationTo: 'images';
+        value: number | Image;
       } | null);
   globalSlug?: string | null;
   user: {
@@ -528,6 +552,23 @@ export interface RedirectsSelect<T extends boolean = true> {
   kind?: T;
   from?: T;
   to?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "images_select".
+ */
+export interface ImagesSelect<T extends boolean = true> {
+  watch?: T;
+  brand?: T;
+  url?: T;
+  position?: T;
+  alt?: T;
+  credit?: T;
+  sourceUrl?: T;
+  permission?: T;
+  fillFrame?: T;
   updatedAt?: T;
   createdAt?: T;
 }
