@@ -11,7 +11,7 @@ these collections and fields"); `tests/integration/catalogue-access.int.test.ts`
 | `brands` | `handle` (unique), `sourceHandle` (unique), `name`, `country`, `origin`, `founded`, `founders`, `ownership`, `tier`*, `story`, `whyCollectible`, `productionNote`, `website`, `instagramHandle`, `inStoreCollectionId`, `status` (`draft`, `active`, `archived`; default `draft`), `everActive` (default false), `shopifyVisibility` (`live`, `hidden`, `unknown`), `shopifySource` (`metaobject`, `theme_file`), `adsExcluded`* (default true), `underRetail`* (default false), `underRetailEvidence`* (group: `retailerName`, `url`, `checkedOn`, `verified`), `excluded`* (default false), `dataSourceNote`, `seoTitle`, `seoDescription` |
 | `watch-collections` | `brand` (to `brands`), `name`, `handle` (unique: the brand's `sourceHandle`, or its `handle` if made by hand, a hyphen, then the name as a slug) |
 | `watches` | `handle` (unique), `sourceHandle` (unique), `brand` (to `brands`), `watchCollection` (to `watch-collections`), `title`, `subtitle`, `reference`, `modelKey`, `editionType` (`regular`, `limited`, `unique`, `discontinued`, `unknown`), `productionStatus` (`in_production`, `discontinued`, `unique_or_commission`, `not_confirmed`), `audience` (`men`, `ladies`, `unisex`, `unspecified`), `lastChecked`; specs `caseMaterial`, `caseDiameterMm`, `caseDiameterText`, `caseText`, `thicknessMm`, `dialColour`, `strap`, `movement`, `calibre`, `powerReserveH`, `waterResistanceM`, `complications`, `limitedTo`, `yearIntroduced`, `yearDiscontinued`, `yearText`, `description`; retail and source `retailPriceUsd`, `retailPriceOriginal`, `retailCurrency`, `retailPriceAsOfText`, `retailSourceUrl`, `sourceUrl`, `importedAt`, `importRunId`, `importHash`; state `status` (default `draft`), `everActive` (default false), `shopifyVisibility`, `shopifySource`, `holdReasons` (text, many), `nextMarketRefresh`, `nextRetailRefresh`, `noDataUntil`; `percentClaim`* (group: `percent`, `reference`, `mrp`, `comparedPrice`, `currency`, `mrpUrl`, `comparedUrl`, `checkedOn`, `verified`) |
-| `redirects` | `kind` (`brand`, `watch`), `from`, `to` |
+| `redirects` | `kind` (`brand`, `watch`), `from`, `to`; one row per `kind` and `from` (unique together) |
 | `images` | Person A's table (A-1.3 stand-in, A-1.7): `watch`, `brand`, `url`, `position`, `alt`, `credit`, `sourceUrl`, `permission`, `fillFrame` |
 
 \* Owner-only: everyone who may read the table sees the field; only the owner sets it. For anyone else (editor, the
@@ -58,11 +58,46 @@ Nobody signed in reads any of them through the API. Document locking stays on fo
 | Table | Read | Create and edit | Delete |
 |---|---|---|---|
 | `brands`, `watches` | owner, editor, sales, the importer | owner, editor, the importer | nobody (archive instead) |
-| `watch-collections`, `redirects` | owner, editor, sales, the importer | owner, editor, the importer | owner, editor, the importer |
+| `watch-collections` | owner, editor, sales, the importer | owner, editor, the importer | owner, editor, the importer |
+| `redirects` | owner, editor, sales, the importer | the owner (the handle lock writes rows itself, B-1.6) | the owner |
 
 Nobody signed in reads any of them through the API; the public pages read through `src/server/queries/` (B-2.3).
 
 Brands and watches cannot be duplicated (`disableDuplicate: true`): a copy would carry the owner's evidence groups.
+
+## Save-time rules for brands and watches (B-1.6)
+
+The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/enforce-brand-rules.ts`,
+`enforce-watch-rules.ts`, `handle-lock.ts`) apply them on every save and refuse with the rule's message (HTTP 400, or
+403 for "only the owner can make this live"). Importers and pages can rely on these:
+
+- **Going live:** only the owner makes a brand or watch `active` (on create or update). Every save that leaves a watch
+  active needs `missingForActivation` to be empty: a name or reference, a brand that is active and not excluded, a
+  web-link `sourceUrl`, and no `holdReasons`. A brand is never saved active while excluded or on a blocked list. A
+  blocked brand (R5) is never created and no brand is renamed to a blocked handle; one loaded before it was blocked
+  can still be saved offline (archived, draft or excluded). The watch's brand is read again after the watch is
+  written, so a save that overlaps the brand going offline is undone rather than leaving the watch live.
+- **Price-quote hold (contract C5):** the hold reason a loader writes when a description quotes a price nobody has
+  checked is exactly `description quotes a price not yet checked` (the constant `PRICE_QUOTE_HOLD` in
+  `src/domain/rules/activation.ts`). Any hold keeps a watch from going live.
+- **Exclusion and status:** switching `excluded` on archives the brand and its active watches. Every save that
+  leaves a brand not active sends any active watch of it to draft (archived when the brand is excluded). Those
+  cascade saves skip the content checks (they only take watches offline); if one still fails, the brand save fails
+  with the watch ids, so nothing is left live behind a brand going away.
+- **Badge and percentage (D7):** every save that leaves a badge on needs `badgeProblems` to be empty (the brand's
+  handle and country are inputs, AP-7); a percentage switched on or changed while on needs `percentClaimProblems`. A watch's percentage goes off (`verified: false`)
+  when its `reference` or `brand` changes, and when its brand's badge goes off.
+- **Ads and stock link (R2, R3):** `adsExcluded` is always `resolveAdsExcluded(handle, value)`, so Patek Philippe,
+  Audemars Piguet and Rolex stay out of ads. `inStoreCollectionId` is refused where `mayHaveStockLink` is false.
+- **Retail price (R11):** `retailPriceUsd` or `retailPriceOriginal` needs a web-link `retailSourceUrl`.
+- **"Has been live" and handles (D11):** the save sets `everActive` (true once active; nobody sets or clears it). A
+  handle locked by `isHandleLocked` changes only by the owner, and the old handle then redirects (`redirects` rows,
+  one hop, decided by `redirectChanges`, written after the record itself, so a save that fails leaves no row). A brand a policy rule is keyed on (`isPolicyHandle`) never changes handle.
+  A handle another record's redirect still points from is refused; a record may take back its own old handle.
+- **What the importer records:** `sourceHandle`, `shopifyVisibility`, `shopifySource` and `holdReasons` are set when
+  the owner or the importer account creates the record, and changed afterwards only by the owner (anyone else's
+  value is dropped, without an error). `everActive`, `sourceHandle`, `shopifyVisibility` and `shopifySource` are
+  read-only in the admin.
 
 ## Document locking (settles the go-live question about lock records)
 

@@ -1,7 +1,9 @@
 import type { CollectionConfig } from 'payload'
 
 import { SHOPIFY_SOURCE_OPTIONS, SHOPIFY_VISIBILITY_OPTIONS, STATUS_OPTIONS } from './Brands'
-import { catalogueRead, catalogueWrite, never, ownerFlag } from './catalogue-access'
+import { confirmWatchBrandLive, enforceWatchRules } from '../hooks/enforce-watch-rules'
+import { applyRedirects, handleLock } from '../hooks/handle-lock'
+import { catalogueRead, catalogueWrite, importerRecorded, never, ownerFlag } from './catalogue-access'
 
 // B-1.3 (plan v2 Task 8, ADM-1): field names exactly as in team/contracts/data-model.md. There is no field for a
 // selling price: prices stay blank until the owner approves them. Document locking stays on.
@@ -12,9 +14,11 @@ export const Watches: CollectionConfig = {
   disableDuplicate: true,
   admin: { useAsTitle: 'title', defaultColumns: ['title', 'brand', 'reference', 'status', 'updatedAt'] },
   access: { read: catalogueRead, create: catalogueWrite, update: catalogueWrite, delete: never },
+  // B-1.6: the save-time rules (src/hooks/enforce-watch-rules.ts, handle-lock.ts).
+  hooks: { beforeChange: [enforceWatchRules, handleLock('watch')], afterChange: [applyRedirects('watch'), confirmWatchBrandLive] },
   fields: [
     { name: 'handle', type: 'text', required: true, unique: true, index: true },
-    { name: 'sourceHandle', type: 'text', unique: true, index: true },
+    { name: 'sourceHandle', type: 'text', unique: true, index: true, access: importerRecorded, admin: { readOnly: true } },
     { name: 'brand', type: 'relationship', relationTo: 'brands', required: true, index: true },
     { name: 'watchCollection', type: 'relationship', relationTo: 'watch-collections', index: true },
     { name: 'title', type: 'text', required: true },
@@ -65,11 +69,11 @@ export const Watches: CollectionConfig = {
     { name: 'importHash', type: 'text' },
     // State.
     { name: 'status', type: 'select', options: [...STATUS_OPTIONS], defaultValue: 'draft', required: true, index: true },
-    { name: 'everActive', type: 'checkbox', defaultValue: false },
-    { name: 'shopifyVisibility', type: 'select', options: [...SHOPIFY_VISIBILITY_OPTIONS] },
-    { name: 'shopifySource', type: 'select', options: [...SHOPIFY_SOURCE_OPTIONS] },
+    { name: 'everActive', type: 'checkbox', defaultValue: false, admin: { readOnly: true } },
+    { name: 'shopifyVisibility', type: 'select', options: [...SHOPIFY_VISIBILITY_OPTIONS], access: importerRecorded, admin: { readOnly: true } },
+    { name: 'shopifySource', type: 'select', options: [...SHOPIFY_SOURCE_OPTIONS], access: importerRecorded, admin: { readOnly: true } },
     // Why this watch must stay a draft.
-    { name: 'holdReasons', type: 'text', hasMany: true },
+    { name: 'holdReasons', type: 'text', hasMany: true, access: importerRecorded },
     { name: 'nextMarketRefresh', type: 'date' },
     { name: 'nextRetailRefresh', type: 'date' },
     { name: 'noDataUntil', type: 'date' },
