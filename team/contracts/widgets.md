@@ -135,6 +135,9 @@ passes `isWebLink` (`src/domain/rules/web-link.ts`); otherwise it shows the cred
 
 The path never moves. B-1.5 writes the import preview endpoint next to this row.
 
+**B-1.5 (15 Dec 2026):** registered on `import-runs` as the display-only field `preview`, by the path
+`/components/admin/ImportPreview#ImportPreview` (the named export). It shows the run's `diff`; B-5.6 fills it in.
+
 ## C13: cache tags and purge
 
 Written by B-2.3 (not yet).

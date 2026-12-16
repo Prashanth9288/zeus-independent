@@ -20,6 +20,39 @@ importer) the value is dropped and the safe default stays. The import never writ
 There is no field for a selling price. `sourceHandle` is the record's Shopify handle: the import sets it once and
 finds records by it, so a rename never creates a duplicate.
 
+## Evidence and pipeline tables (B-1.5)
+
+| Slug | Fields |
+|---|---|
+| `market-notes` | `watch`, `lowUsd`, `highUsd`, `date`, `basis` (`brand_list_price`, `auction_results`, `dealer_listings`, `mixed`), `sources` (text, many: every entry a web link), `dataPoints`, `position` (`above`, `around`, `below`), `scope` (`reference`, `model`) |
+| `value-history` | `watch`, `year`, `usd`, `source` (a web link) |
+| `facts` | `brand`, `watch`, `statement`, `sourceUrl` (a web link), `verified` (default false; only a person, the owner or an editor, ticks it: the importer's facts stay unverified) |
+| `price-points` | staff only: `watch`, `kind` (`auction`, `dealer_listing`, `brand_list_price`), `amountUsd`, `date`, `sourceUrl` (a web link) |
+| `fx-rates` | `currency`, `date`, `perUsd`, `source` |
+| `sources` | `name` (unique), `url`, `robotsNote`, `dailyLimit` |
+| `import-runs` | `brand`, `source` (to `sources`), `startedAt`, `finishedAt`, `status`, `diff` (JSON); plus the import preview (a display-only field, contract C8) |
+| `leads` | personal data: `type` (`enquiry`, `sell`), `code`, `watch`, `brand`, `page`, `country`, `currency`, `utmSource`, `name`, `contact`, `consentAt`, `assignedTo` (to `users`) |
+
+**Import-run status (contract C10 repeats these):** exactly `running`, `blocked`, `failed`, `pending_approval`,
+`approved`, `applied`. A run whose difference is empty goes straight to `applied`. A brand 'needs owner data' exactly
+when its latest run is `blocked`; Brands has no field for it.
+
+**Evidence rules (R6, R11, D6):** a market note is checked as a whole (the stored note with the edit applied) on
+create and every edit: it needs a web-link source, a date not in the future and an amount above zero, low not above
+high. `value-history.source`, `facts.sourceUrl` and `price-points.sourceUrl` must be web links on create and every
+edit. A date reads back as the day that was typed. Send dates as the calendar day, `YYYY-MM-DD` (no time, no offset):
+a time with an offset is stored as an instant and can read back as the day before.
+
+| Table | Read | Create and edit | Delete |
+|---|---|---|---|
+| `market-notes`, `value-history`, `facts`, `price-points` | owner, editor, sales, the importer | owner, editor, the importer | owner, editor, the importer |
+| `import-runs` | owner, editor, sales, the importer | owner, editor, the importer | nobody |
+| `fx-rates` | owner, editor, sales, the importer | owner, the importer | nobody |
+| `sources` | owner, editor, sales, the importer | owner, editor | owner, editor |
+| `leads` | owner, sales | owner, sales | owner only |
+
+Nobody signed in reads any of them through the API. Document locking stays on for all of them.
+
 ## Who may do what
 
 | Table | Read | Create and edit | Delete |
