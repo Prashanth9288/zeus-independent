@@ -68,6 +68,11 @@ export interface Config {
   blocks: {};
   collections: {
     users: User;
+    brands: Brand;
+    'watch-collections': WatchCollection;
+    watches: Watch;
+    redirects: Redirect;
+    images: Image;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -76,6 +81,11 @@ export interface Config {
   collectionsJoins: {};
   collectionsSelect: {
     users: UsersSelect<false> | UsersSelect<true>;
+    brands: BrandsSelect<false> | BrandsSelect<true>;
+    'watch-collections': WatchCollectionsSelect<false> | WatchCollectionsSelect<true>;
+    watches: WatchesSelect<false> | WatchesSelect<true>;
+    redirects: RedirectsSelect<false> | RedirectsSelect<true>;
+    images: ImagesSelect<false> | ImagesSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -151,6 +161,154 @@ export interface User {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "brands".
+ */
+export interface Brand {
+  id: number;
+  handle: string;
+  sourceHandle?: string | null;
+  name: string;
+  country?: string | null;
+  origin?: string | null;
+  founded?: string | null;
+  founders?: string | null;
+  ownership?: string | null;
+  tier?: string | null;
+  story?: string | null;
+  whyCollectible?: string | null;
+  productionNote?: string | null;
+  website?: string | null;
+  instagramHandle?: string | null;
+  inStoreCollectionId?: string | null;
+  status: 'draft' | 'active' | 'archived';
+  everActive?: boolean | null;
+  shopifyVisibility?: ('live' | 'hidden' | 'unknown') | null;
+  shopifySource?: ('metaobject' | 'theme_file') | null;
+  adsExcluded?: boolean | null;
+  underRetail?: boolean | null;
+  underRetailEvidence?: {
+    retailerName?: string | null;
+    url?: string | null;
+    checkedOn?: string | null;
+    verified?: boolean | null;
+  };
+  excluded?: boolean | null;
+  dataSourceNote?: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "watch-collections".
+ */
+export interface WatchCollection {
+  id: number;
+  brand: number | Brand;
+  name: string;
+  handle: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "watches".
+ */
+export interface Watch {
+  id: number;
+  handle: string;
+  sourceHandle?: string | null;
+  brand: number | Brand;
+  watchCollection?: (number | null) | WatchCollection;
+  title: string;
+  subtitle?: string | null;
+  reference?: string | null;
+  modelKey?: string | null;
+  editionType?: ('regular' | 'limited' | 'unique' | 'discontinued' | 'unknown') | null;
+  productionStatus?: ('in_production' | 'discontinued' | 'unique_or_commission' | 'not_confirmed') | null;
+  audience?: ('men' | 'ladies' | 'unisex' | 'unspecified') | null;
+  lastChecked?: string | null;
+  caseMaterial?: string | null;
+  caseDiameterMm?: number | null;
+  caseDiameterText?: string | null;
+  caseText?: string | null;
+  thicknessMm?: number | null;
+  dialColour?: string | null;
+  strap?: string | null;
+  movement?: string | null;
+  calibre?: string | null;
+  powerReserveH?: number | null;
+  waterResistanceM?: number | null;
+  complications?: string | null;
+  limitedTo?: number | null;
+  yearIntroduced?: number | null;
+  yearDiscontinued?: number | null;
+  yearText?: string | null;
+  description?: string | null;
+  retailPriceUsd?: number | null;
+  retailPriceOriginal?: number | null;
+  retailCurrency?: string | null;
+  retailPriceAsOfText?: string | null;
+  retailSourceUrl?: string | null;
+  sourceUrl?: string | null;
+  importedAt?: string | null;
+  importRunId?: string | null;
+  importHash?: string | null;
+  status: 'draft' | 'active' | 'archived';
+  everActive?: boolean | null;
+  shopifyVisibility?: ('live' | 'hidden' | 'unknown') | null;
+  shopifySource?: ('metaobject' | 'theme_file') | null;
+  holdReasons?: string[] | null;
+  nextMarketRefresh?: string | null;
+  nextRetailRefresh?: string | null;
+  noDataUntil?: string | null;
+  percentClaim?: {
+    percent?: number | null;
+    reference?: string | null;
+    mrp?: number | null;
+    comparedPrice?: number | null;
+    currency?: string | null;
+    mrpUrl?: string | null;
+    comparedUrl?: string | null;
+    checkedOn?: string | null;
+    verified?: boolean | null;
+  };
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "redirects".
+ */
+export interface Redirect {
+  id: number;
+  kind: 'brand' | 'watch';
+  from: string;
+  to: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "images".
+ */
+export interface Image {
+  id: number;
+  watch: number | Watch;
+  brand: number | Brand;
+  url: string;
+  position: number;
+  alt?: string | null;
+  credit?: string | null;
+  sourceUrl?: string | null;
+  permission: 'public_credited' | 'cleared' | 'not_cleared' | 'removed_on_request';
+  fillFrame?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
 export interface PayloadKv {
@@ -172,10 +330,31 @@ export interface PayloadKv {
  */
 export interface PayloadLockedDocument {
   id: number;
-  document?: {
-    relationTo: 'users';
-    value: number | User;
-  } | null;
+  document?:
+    | ({
+        relationTo: 'users';
+        value: number | User;
+      } | null)
+    | ({
+        relationTo: 'brands';
+        value: number | Brand;
+      } | null)
+    | ({
+        relationTo: 'watch-collections';
+        value: number | WatchCollection;
+      } | null)
+    | ({
+        relationTo: 'watches';
+        value: number | Watch;
+      } | null)
+    | ({
+        relationTo: 'redirects';
+        value: number | Redirect;
+      } | null)
+    | ({
+        relationTo: 'images';
+        value: number | Image;
+      } | null);
   globalSlug?: string | null;
   user: {
     relationTo: 'users';
@@ -245,6 +424,153 @@ export interface UsersSelect<T extends boolean = true> {
         createdAt?: T;
         expiresAt?: T;
       };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "brands_select".
+ */
+export interface BrandsSelect<T extends boolean = true> {
+  handle?: T;
+  sourceHandle?: T;
+  name?: T;
+  country?: T;
+  origin?: T;
+  founded?: T;
+  founders?: T;
+  ownership?: T;
+  tier?: T;
+  story?: T;
+  whyCollectible?: T;
+  productionNote?: T;
+  website?: T;
+  instagramHandle?: T;
+  inStoreCollectionId?: T;
+  status?: T;
+  everActive?: T;
+  shopifyVisibility?: T;
+  shopifySource?: T;
+  adsExcluded?: T;
+  underRetail?: T;
+  underRetailEvidence?:
+    | T
+    | {
+        retailerName?: T;
+        url?: T;
+        checkedOn?: T;
+        verified?: T;
+      };
+  excluded?: T;
+  dataSourceNote?: T;
+  seoTitle?: T;
+  seoDescription?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "watch-collections_select".
+ */
+export interface WatchCollectionsSelect<T extends boolean = true> {
+  brand?: T;
+  name?: T;
+  handle?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "watches_select".
+ */
+export interface WatchesSelect<T extends boolean = true> {
+  handle?: T;
+  sourceHandle?: T;
+  brand?: T;
+  watchCollection?: T;
+  title?: T;
+  subtitle?: T;
+  reference?: T;
+  modelKey?: T;
+  editionType?: T;
+  productionStatus?: T;
+  audience?: T;
+  lastChecked?: T;
+  caseMaterial?: T;
+  caseDiameterMm?: T;
+  caseDiameterText?: T;
+  caseText?: T;
+  thicknessMm?: T;
+  dialColour?: T;
+  strap?: T;
+  movement?: T;
+  calibre?: T;
+  powerReserveH?: T;
+  waterResistanceM?: T;
+  complications?: T;
+  limitedTo?: T;
+  yearIntroduced?: T;
+  yearDiscontinued?: T;
+  yearText?: T;
+  description?: T;
+  retailPriceUsd?: T;
+  retailPriceOriginal?: T;
+  retailCurrency?: T;
+  retailPriceAsOfText?: T;
+  retailSourceUrl?: T;
+  sourceUrl?: T;
+  importedAt?: T;
+  importRunId?: T;
+  importHash?: T;
+  status?: T;
+  everActive?: T;
+  shopifyVisibility?: T;
+  shopifySource?: T;
+  holdReasons?: T;
+  nextMarketRefresh?: T;
+  nextRetailRefresh?: T;
+  noDataUntil?: T;
+  percentClaim?:
+    | T
+    | {
+        percent?: T;
+        reference?: T;
+        mrp?: T;
+        comparedPrice?: T;
+        currency?: T;
+        mrpUrl?: T;
+        comparedUrl?: T;
+        checkedOn?: T;
+        verified?: T;
+      };
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "redirects_select".
+ */
+export interface RedirectsSelect<T extends boolean = true> {
+  kind?: T;
+  from?: T;
+  to?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "images_select".
+ */
+export interface ImagesSelect<T extends boolean = true> {
+  watch?: T;
+  brand?: T;
+  url?: T;
+  position?: T;
+  alt?: T;
+  credit?: T;
+  sourceUrl?: T;
+  permission?: T;
+  fillFrame?: T;
+  updatedAt?: T;
+  createdAt?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
