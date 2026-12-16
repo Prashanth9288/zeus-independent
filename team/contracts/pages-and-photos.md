@@ -1,0 +1,128 @@
+# Pages and photos contract (C8 admin components and activation endpoint, C15)
+
+Only writer: Person A. Person B reads it and asks for a change through an issue `[for A] ...`. A change goes through a
+pull request by Person A that Person B reviews, and is announced in the daily sync. Names and props below never
+change. Phase 2 replaces the insides of the stand-ins; in the returned shapes, Phase 2 may only add optional fields (it
+never renames or removes one).
+
+First version: A-1.3 (stand-ins), 2026-12-15. Every signature here is pinned by `tests/unit/pages/stand-ins.test.ts`
+(the `expectTypeOf` pins fail under `pnpm typecheck`, the rest under `pnpm test:unit`).
+
+The guide's contract table (section 6) names these blocks but does not list their props. The props below are the
+smallest that fit Person B's page-data types (`src/server/queries/types.ts`); they are **proposed by A-1.3 and
+fixed when Person B's review of the first pull request that carries this file is merged**. If a prop is wrong for a B
+page, ask through an issue before building against it.
+
+## C15: A's blocks that Person B's pages and screens call
+
+### Money and CurrencySwitcher (`@/features/currency-switcher`)
+
+| Component | Props | Stand-in renders |
+|---|---|---|
+| `Money` | `{ usd: number \| null }` | the amount as `USD 12,345` (whole dollars); nothing at all when `usd` is `null`, negative or not a finite number, so a blank price stays blank |
+| `CurrencySwitcher` | none | one line saying prices are shown in US dollars |
+
+Every price and estimate on a page goes through `Money`, so A-2.9 can change the currency in one place. `usd` is the
+stored value: prices are stored in US dollars only. `CurrencySwitcher` takes no props; its state is read on the client
+(Person B's enquiry blocks read the chosen currency through a hook that B-2.1 adds, see `widgets.md` C7).
+
+Pure pieces, in `@/domain/currency` (no React, Next.js or Payload):
+
+```ts
+export const BASE_CURRENCY = 'USD'
+export type Rate = { currency: string; perUsd: number; date: string; stale: boolean }
+export function formatUsd(amount: number): string // 'USD 12,345'
+```
+
+### getRates() (`@/server/fx`)
+
+```ts
+export async function getRates(): Promise<Rate[]> // one Rate per currency: the latest dated rate and its stale flag
+```
+
+- `perUsd` is how many units of the currency one US dollar buys; `date` is `YYYY-MM-DD` and is never missing (an
+  undated rate is never shown); `stale` is true when the source was down and the last dated rate was kept.
+- **No page calls `getRates()`** (guide section 6.3): only `Money` and `CurrencySwitcher` read the day's rates.
+  `tests/unit/pages/stand-ins.test.ts` fails if any file under `src/app/` mentions `server/fx` or `getRates`.
+- The stand-in returns made-up sample rates dated 2026-12-14, not real ones, and flags every currency but USD as stale.
+  A-2.8 replaces the inside and adds `runFxFetch()` to `src/server/fx/index.ts` (the one function B-3.3's scheduler
+  route calls).
+
+### underRetailLine (`@/features/brand-gallery`)
+
+```ts
+export type UnderRetailWatch = { editionType: EditionType; productionStatus: ProductionStatus }
+export type UnderRetailBrand = { handle: string }
+export function underRetailLine(watch: UnderRetailWatch, brand: UnderRetailBrand): string | null
+```
+
+`underRetailLine` is the one function the brand cards (A-2.4) and the watch page (B-2.6) both call, so they follow the same three
+conditions (rule R4, decision D7): the brand's badge is on with the owner's ticked evidence, `productionStatus` is
+`in_production`, and `editionType` is `regular` or `limited`. A `unique`, `discontinued` or `unknown` edition never shows
+the line. It returns the text of the line, or `null` for none. **The stand-in always returns `null`**: no badge,
+percentage or price claim is shown until A-2.4.
+
+Agreed shape for Person B (see `widgets.md`: "Under-retail inputs: page-data fields added by B-2.3, shape agreed with
+A-1.3"): `WatchCard`, `WatchDetailData`, `BrandSummary` and `BrandPage['brand']` are already accepted as they are
+(pinned by the test). B-2.3 adds the brand's badge switch and its ticked-evidence flag to the page-data brand as
+**optional** fields, using the names it writes in `data-model.md`; A-2.4 then reads them from this same `brand`
+parameter. Nothing in this signature changes.
+
+### Design system
+
+The components in `src/components/ui/` and the tokens in `src/styles/` come with A-2.1. They are imported by Person B's
+pages and never edited by B.
+
+## C8: admin components registered by file path
+
+Each is a React component with **no props**, exported both by name and as the file's default export, in the file
+named below. The path never moves; the real component reads the open record from the admin form.
+
+| Component | File | Registered by | Filled in by |
+|---|---|---|---|
+| `TakeDownButton` | `src/components/admin/TakeDownButton.tsx` | A-1.7, on the Images table | A-1.8 |
+| `PhotoUploader` | `src/components/admin/PhotoUploader.tsx` | A-1.7, on the Images table | A-2.7 |
+| `ActivateBrandButton` | `src/components/admin/ActivateBrandButton.tsx` | B-1.3, on the Brands table | A-1.14 |
+
+`ImportPreview` is Person B's (see `widgets.md`). The stand-ins render one line saying they are not built yet.
+
+The activation endpoint `src/app/api/activation/route.ts` is written by A-1.13; its request and reply are written
+down here by A in that package. **Not yet.**
+
+## Photos table (`Images`, slug `images`)
+
+Stand-in from A-1.3 (`src/collections/Images.ts`), finished by A-1.7. Person B's `Photo` type in
+`src/server/queries/types.ts` reads these fields; B-1.3 may now replace the provisional note on `credit` and
+`sourceUrl`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `watch` | relationship to `watches`, required | |
+| `brand` | relationship to `brands`, required | |
+| `url` | text, required | a `cdn.shopify.com` address (`imageLinkProblem`, A-1.5; checked on save by A-1.7) |
+| `position` | number, required, default 0 | order of the photos of one watch |
+| `alt` | text | |
+| `credit` | text | the line shown under the photo (R9) |
+| `sourceUrl` | text | where the photo came from (R9) |
+| `permission` | select, required, default `not_cleared` | `public_credited`, `cleared`, `not_cleared`, `removed_on_request` (rule `isPhotoVisible`) |
+| `fillFrame` | checkbox, default false | the photo fills its frame instead of fitting inside it |
+
+- **No delete, for anyone.** A take-down sets `permission` to `removed_on_request` and keeps the record. A photo with a
+  removed permission is never returned by a page-data function.
+- Read needs the role action `catalogue:read`, create and update need `catalogue:write` (`src/access/roles.ts`).
+- Pixels are never stored: only the link, the credit and the permission state.
+- `relationTo` is cast once in the file because `payload-types.ts` does not know `watches` and `brands` until B-1.3
+  regenerates it; A-1.7 removes the cast.
+
+## A's lists that Person B's index files join (guide section 4.4)
+
+```ts
+// src/collections/registry-a.ts   (B-1.3's src/collections/index.ts imports it)
+export const collectionsA: CollectionConfig[] // [Images]
+// src/admin-screens-a.ts          (B-1.3's src/admin-screens.ts imports it)
+export type AdminScreenA = { name: string; path: `/${string}`; component: string }
+export const adminScreensA: readonly AdminScreenA[] // empty
+```
+
+The export names `collectionsA` and `adminScreensA` and the `AdminScreenA` shape are proposed by A-1.3 (the guide fixes the
+file names, not the export names). If B-1.3 needs different ones, ask through an issue before building the index files.

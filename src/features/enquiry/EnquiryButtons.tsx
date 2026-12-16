@@ -1,15 +1,16 @@
 import { type EnquiryWatch, enquiryUrl } from '@/domain/whatsapp/links'
 
+import { EnquiryLink } from './EnquiryLink'
 import { QuoteButton } from './QuoteButton'
 
-// B-1.4 stand-in (contract C7): plain links. The enquiry code is exactly ZI-{handle}. B-2.1 fills it in
-// (and fires zi_enquiry); the name and props never change.
+// Contract C7 (PUB-7): "Enquire on WhatsApp" with the code ZI-{handle}, and the quote button. A server component:
+// only the link and two handles reach the browser. A click fires zi_enquiry once. The name and props never change.
 export function EnquiryButtons({ watch }: { watch: EnquiryWatch }) {
   return (
     <div>
-      <a href={enquiryUrl(watch)} target="_blank" rel="noopener noreferrer">
+      <EnquiryLink href={enquiryUrl(watch)} event="zi_enquiry" brand={watch.brandHandle} watch={watch.handle}>
         Enquire on WhatsApp
-      </a>
+      </EnquiryLink>
       <QuoteButton watch={watch} />
     </div>
   )
