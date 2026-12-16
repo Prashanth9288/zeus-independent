@@ -1,8 +1,12 @@
 import { ActivateBrandButton as ActivateBrandButton_2c4ee151f7069517ab855229a556cfba } from '../../../components/admin/ActivateBrandButton'
+import { TakeDownButton as TakeDownButton_fc770c49d62f553bf1622f595b5563c6 } from '../../../components/admin/TakeDownButton'
+import { PhotoUploader as PhotoUploader_dbfbfdc9270b18fa14853d855b5e4a8e } from '../../../components/admin/PhotoUploader'
 import { CollectionCards as CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1 } from '@payloadcms/next/rsc'
 
 /** @type import('payload').ImportMap */
 export const importMap = {
   "/components/admin/ActivateBrandButton#ActivateBrandButton": ActivateBrandButton_2c4ee151f7069517ab855229a556cfba,
+  "/components/admin/TakeDownButton#TakeDownButton": TakeDownButton_fc770c49d62f553bf1622f595b5563c6,
+  "/components/admin/PhotoUploader#PhotoUploader": PhotoUploader_dbfbfdc9270b18fa14853d855b5e4a8e,
   "@payloadcms/next/rsc#CollectionCards": CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1
 }
