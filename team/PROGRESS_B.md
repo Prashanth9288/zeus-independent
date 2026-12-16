@@ -10,3 +10,11 @@ in progress, blocked, done (guide section 7.7). Only Person B edits this file.
 | 2026-12-16 | B-1.3 Catalogue tables and registry | in progress | team/evidence/B/2026-12-16_phase-1_B-1.3_catalogue-tables.md | built, checked (database tests 94/94, typecheck 0 after type generation), review fixes in; push once A-1.3 is merged | Person A's A-1.3 (`collectionsA`, `adminScreensA`, `ActivateBrandButton`) |
 | 2026-12-16 | B-1.5 Evidence and pipeline tables | in progress | team/evidence/B/2026-12-16_phase-1_B-1.5_evidence-and-pipeline-tables.md | built on a local-only branch over B-1.3, checked (184/184), review fixes in; cut `b/1.5-...` from the phase branch after B-1.3 is merged | B-1.3 merged |
 | 2026-12-16 | B-1.6 Save-time rules for brands and watches | in progress | (written with the review) | built on a local-only branch over B-1.3, 39/39 and 11 of 11 deliberate breaks caught; independent review running | B-1.3 merged |
+| 2026-12-16 | B-1.3 Catalogue tables and registry | done | team/evidence/B/2026-12-16_phase-1_B-1.3_catalogue-tables.md | merged (PR #12) after the admin-screen join fix (Person A's list is an array) | nothing |
+| 2026-12-16 | B-2.1 Enquiry buttons and analytics events | done | team/evidence/B/2026-12-15_phase-2_B-2.1_enquiry-buttons.md | merged (PR #10) | nothing |
+| 2026-12-16 | B-5.1 Market-note rules | done | team/evidence/B/2026-12-16_phase-5_B-5.1_market-note-rules.md | merged (PR #11) | AP-34 for the live run |
+| 2026-12-16 | B-1.5 Evidence and pipeline tables | done | team/evidence/B/2026-12-16_phase-1_B-1.5_evidence-and-pipeline-tables.md | merged (PR #16) | nothing |
+| 2026-12-16 | B-1.6 Save-time rules for brands and watches | done | team/evidence/B/2026-12-16_phase-1_B-1.6_save-time-rules.md | merged (PR #17) | nothing |
+| 2026-12-16 | B-2.2 Store enquiry clicks | done | team/evidence/B/2026-12-16_phase-2_B-2.2_store-enquiry-clicks.md | merged (PR #18) | nothing |
+| 2026-12-16 | B-2.12 Lead code lookup | done | team/evidence/B/2026-12-16_phase-2_B-2.12_lead-code-lookup.md | merged (PR #19) | nothing |
+| 2026-12-16 | B-1.7 Audit log on every table | in progress | team/evidence/B/2026-12-16_phase-1_B-1.7_audit-log.md | built, all checks pass, review finding fixed; pull request into the phase branch; then B-1.9 (first migration, local part) | the pull request merge |

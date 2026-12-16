@@ -1,5 +1,6 @@
 import type { CollectionConfig } from 'payload'
 
+import { AuditEvents } from './AuditEvents'
 import { Brands } from './Brands'
 import { Facts } from './Facts'
 import { FxRates } from './FxRates'
@@ -31,4 +32,6 @@ export const collectionsB: CollectionConfig[] = [
   ImportRuns,
   Leads,
   FxRates,
+  // B-1.7: the audit log (only the audit plugin writes it).
+  AuditEvents,
 ]
