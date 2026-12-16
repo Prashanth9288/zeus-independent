@@ -108,6 +108,39 @@ A page's `generateMetadata()` returns the head as it is (`PageHead` is a subset 
   holds the origin and the prefix (for example `https://example.com/apps/zi`). A-2.2's answers decide whether the prefix
   is kept on the links; if one differs, A-2.5 corrects `paths.ts` and `site.ts` the same day.
 
+### Photo writer: `src/server/photos/upload-photo.ts` and `uploadPhoto` (A-2.6)
+
+A-2.6 puts a picture into **Shopify Files** and hands back the link for the photos table; the database never holds pixels.
+The admin upload screen (A-2.7) and the photo copier (A-5.4) call `uploadPhoto` and pass `saveImage`; the command line
+below only prints the record. **Nothing in A-2.6 has touched a real store:** its tests run on a fake Shopify.
+
+- **Which store.** `resolveWriteTarget(request, env)` (`@/server/photos/write-guard`) decides, from the settings and the
+  flags, and refuses with a coded `WriteRefused` (`bad-brand`, `dev-shop-missing`, `bad-dev-shop`, `dev-is-live`,
+  `live-not-allowed`, `bad-allow-list`, `live-shop-missing`, `bad-live-shop`, `token-missing`). By default it can reach the
+  **dev store only** (`SHOPIFY_DEV_SHOP` + `SHOPIFY_DEV_WRITE_TOKEN`). The live store (`SHOPIFY_SHOP` +
+  `SHOPIFY_LIVE_WRITE_TOKEN`) needs the `--live` flag **and** the brand's own entry in `src/server/photos/live-allow-list.ts`
+  (one entry per owner yes, AP-41; empty today; no wildcard). Without `--apply` a run is a dry run: it is guarded the same
+  way, is handed no token and sends nothing.
+- **What goes in.** `uploadPhoto(request, target, deps)` (`@/server/photos/uploader`): a **file** (JPEG, PNG, GIF, WebP or
+  AVIF, judged from its first bytes and matching its extension, plain file name, up to 20 MB) or an **https address** (a
+  plain address of a public site; Shopify fetches it itself, this server never downloads it). Alt text (at most 512), a credit
+  (at most 200) and a source link are required: no credit and no link, no photo. It returns
+  `{ url, alt, credit, sourceUrl, fileId }`; `saveImage` receives only the first four.
+- **What comes back is checked again.** The link Shopify reports must pass the photo-link rule (https, `cdn.shopify.com`),
+  and, when `ZI_SHOP_FILES_PREFIX` is set, must lie inside this shop's own folder. A save failure after a good upload says
+  where the file is, with its link.
+- **The photo-link rule gained a step.** `imageLinkProblem(url, status, contentType, shopPrefix?)` and the save hook
+  `makeCheckImageLink(head, getPrefix?)` take the shop's folder; with it set, a link to another shop's file, or with a dot
+  segment or an encoded dot, slash or backslash in the path, is refused. Unset, behaviour is exactly as before. This step has
+  no example in `tests/vectors/image-link.json` (it needs a setting), so **the Python twin `importers/zi_importers/common/links.py`
+  (A-1.6) must take the same step when A-2.6 and A-1.6 meet.**
+- **Command.** `pnpm tsx src/server/photos/upload-photo.ts --brand <handle> (--file <path> | --address <https address>)
+  --alt "..." --credit "..." --source "https://..." [--apply] [--live]`. Exit 0 done or dry run, 1 refused or failed, 2 the
+  command was not written correctly. It reads `.env` only when run as a command, never when imported, and never prints the
+  token.
+- **Needs from the owner before a real upload:** AP-19 (the dev store and its write token) and, for the live store, AP-41.
+  The Admin API version is `2026-10` and the app needs the `write_files` permission.
+
 ### Design system
 
 The components in `src/components/ui/` and the tokens in `src/styles/` come with A-2.1. They are imported by Person B's

@@ -1,6 +1,9 @@
 import { APIError, type CollectionBeforeChangeHook } from 'payload'
 
 import { imageLinkProblem } from '../domain/rules/image-link'
+import { readShopFilesPrefix } from '../server/photos/shop-prefix'
+
+export { readShopFilesPrefix }
 
 // A-1.7 (PRD ADM-3): a new or changed photo link is saved only if Shopify answers a HEAD request for it with 200 and an
 // image content type. The rules for what a good answer is live in src/domain/rules/image-link.ts (A-1.5).
@@ -35,19 +38,29 @@ export const headRequest: HeadFn = async (url) => {
 }
 
 // With a perfect answer, any complaint can only be about the address itself.
-const addressProblem = (url: string) => imageLinkProblem(url, 200, 'image/jpeg')
+const addressProblem = (url: unknown, shopPrefix: string | undefined) => imageLinkProblem(url, 200, 'image/jpeg', shopPrefix)
 
-/** The save hook. `head` is a parameter so the tests never touch the network; the table uses the real request. */
-export function makeCheckImageLink(head: HeadFn): CollectionBeforeChangeHook {
+/**
+ * The save hook. `head` is a parameter so the tests never touch the network; the table uses the real request.
+ * `getPrefix` gives this shop's own folder on cdn.shopify.com (ZI_SHOP_FILES_PREFIX, A-2.6). When it is set, a link to
+ * another shop's file is refused before any request is made; when it is not, any file on cdn.shopify.com is accepted
+ * as before. It is read on each save of a new or changed link, so an unchanged link (a take-down) never depends on it.
+ */
+export function makeCheckImageLink(
+  head: HeadFn,
+  getPrefix: () => string | undefined = readShopFilesPrefix,
+): CollectionBeforeChangeHook {
   return async ({ data, originalDoc, operation }) => {
     const url: unknown = data?.url
     if (url === undefined) return data
     if (operation === 'update' && url === originalDoc?.url) return data
 
-    const wrongAddress = typeof url === 'string' ? addressProblem(url) : imageLinkProblem(url, 200, 'image/jpeg')
+    const prefix = getPrefix()
+    const wrongAddress = addressProblem(url, prefix)
     if (wrongAddress) throw new APIError(wrongAddress, 400)
 
     const answer = await head(url as string)
+    // The address was judged above (with the shop folder); this judges Shopify's answer.
     const problem = imageLinkProblem(url, answer.status, answer.contentType)
     if (problem) throw new APIError(problem, 400)
     return data
