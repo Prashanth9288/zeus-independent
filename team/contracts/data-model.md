@@ -52,7 +52,7 @@ their own list:
 | `src/collections/registry-a.ts` | A | `collectionsA: CollectionConfig[]` | Person A's collections (Images, ...) |
 | `src/collections/registry-b.ts` | B | `collectionsB: CollectionConfig[]` | Users, Brands, WatchCollections, Watches, Redirects, ... |
 | `src/collections/index.ts` | B | `collections` | both lists joined |
-| `src/admin-screens-a.ts` | A | `adminScreensA: Record<string, AdminViewConfig>` | Person A's custom admin screens (empty at first) |
+| `src/admin-screens-a.ts` | A | `adminScreensA: readonly AdminScreenA[]`, each `{ name, path, component }` (A-1.3, pages-and-photos.md) | Person A's custom admin screens (empty at first); `admin-screens.ts` keys them by `name` |
 | `src/admin-screens-b.ts` | B | `adminScreensB: Record<string, AdminViewConfig>` | Person B's custom admin screens |
 | `src/admin-screens.ts` | B | `adminScreens` | both joined; a name in both lists stops the app |
 | `src/plugins/index.ts` | B | `plugins: Plugin[]` | B-1.7 (audit log) and B-2.3 (cache purge) add to it |
