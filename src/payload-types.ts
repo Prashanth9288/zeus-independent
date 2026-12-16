@@ -80,6 +80,7 @@ export interface Config {
     'import-runs': ImportRun;
     leads: Lead;
     'fx-rates': FxRate;
+    'audit-events': AuditEvent;
     images: Image;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
@@ -101,6 +102,7 @@ export interface Config {
     'import-runs': ImportRunsSelect<false> | ImportRunsSelect<true>;
     leads: LeadsSelect<false> | LeadsSelect<true>;
     'fx-rates': FxRatesSelect<false> | FxRatesSelect<true>;
+    'audit-events': AuditEventsSelect<false> | AuditEventsSelect<true>;
     images: ImagesSelect<false> | ImagesSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
@@ -435,6 +437,30 @@ export interface FxRate {
   createdAt: string;
 }
 /**
+ * Every change to every table: who, when, old value and new value. Written automatically; nobody can edit or delete it.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "audit-events".
+ */
+export interface AuditEvent {
+  id: number;
+  entity: string;
+  entityId: string;
+  action: 'create' | 'update' | 'delete';
+  userEmail?: string | null;
+  changes?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "images".
  */
@@ -527,6 +553,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'fx-rates';
         value: number | FxRate;
+      } | null)
+    | ({
+        relationTo: 'audit-events';
+        value: number | AuditEvent;
       } | null)
     | ({
         relationTo: 'images';
@@ -842,6 +872,19 @@ export interface FxRatesSelect<T extends boolean = true> {
   date?: T;
   perUsd?: T;
   source?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "audit-events_select".
+ */
+export interface AuditEventsSelect<T extends boolean = true> {
+  entity?: T;
+  entityId?: T;
+  action?: T;
+  userEmail?: T;
+  changes?: T;
   updatedAt?: T;
   createdAt?: T;
 }

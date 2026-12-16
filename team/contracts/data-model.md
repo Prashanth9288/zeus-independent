@@ -99,6 +99,25 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
   value is dropped, without an error). `everActive`, `sourceHandle`, `shopifyVisibility` and `shopifySource` are
   read-only in the admin.
 
+## Audit log (B-1.7, PRD ADM-6)
+
+| Slug | Fields |
+|---|---|
+| `audit-events` | `entity` (the table's slug), `entityId` (the record's id, as text), `action` (`create`, `update`, `delete`), `userEmail` (empty for a script with no signed-in person), `changes` (JSON: `{ field: { from, to } }`); when is `createdAt` |
+
+- **Every editable table is audited, Person A's included**, by a plugin (`src/hooks/audit.ts`, registered in
+  `src/plugins/index.ts`): no collection file adds or edits audit hooks, and a new table in `registry-a.ts` or
+  `registry-b.ts` is audited without any change here. Not audited: `audit-events` itself and Payload's own
+  `payload-*` tables.
+- **What a row holds:** only the fields that changed (`diffDocs`), never `id`, `createdAt` or `updatedAt`. A linked
+  record is compared and stored by its id. A create lists each field as `{ from: null, to: value }`, a delete as
+  `{ from: value, to: null }`. A save that changes nothing writes no row. `password`, `hash`, `salt`, `apiKey`,
+  `apiKeyIndex`, `resetPasswordToken` and `sessions` are only ever `[hidden]`.
+- **Same transaction:** the row is written in the save's own request, so a save that fails leaves no row, and a row
+  that cannot be written fails the save.
+- **Who:** only the hook writes. Through the API or the admin nobody, not even the owner, creates, edits or deletes a
+  row. Only the owner reads the log (a change to a lead holds personal data).
+
 ## Document locking (settles the go-live question about lock records)
 
 Payload's document locking stays on; no table sets `lockDocuments: false`. While one user has a record open, a save
