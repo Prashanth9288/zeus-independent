@@ -72,7 +72,8 @@ every event, and B-2.2 stores the country and the page from the server request w
 | Import from | Component | Props | Rendered by |
 |---|---|---|---|
 | `@/features/legal` | `PhotoCredit` | `{ credit: string; sourceUrl: string; watchHandle: string }` | Person A's brand cards and Person B's watch page, under every photo (R9) |
-| `@/features/watch-detail` | `WatchDetail` | `{ page: WatchPage }` (the result of `getWatchPage`) | Person A's watch route |
+| `@/features/watch-detail` | `WatchDetail` | `{ page: WatchPage }` (the result of `getWatchPage`) | Person A's watch route, and inside `WatchSheet` |
+| `@/features/watch-detail` | `WatchSheet` (client) | `{ href: string; title: string; onClose?: () => void; children: ReactNode }` | Person A's brand page (A-2.4), with `<WatchDetail>` as children and `href` from `watchPath` (B-2.6). Either from a client component that holds the open state (pass `onClose`: the sheet adds one history entry and removes it on close), or from a server page reached by navigating to the watch address, for example an intercepting route (leave out `onClose`: closing goes back). The button, Escape and Back close it; Tab stays inside it; focus returns on close |
 | `@/features/compare` | `Compare`, `MAX_COMPARE` (3) | `{ watches: WatchPage[] }` | Person A's compare route |
 | `@/features/instagram-feed` | `InstagramFeed` | none | Person A's hub and brand pages, below the first view |
 
@@ -109,7 +110,13 @@ export function getBrandPage(handle: string, query?: BrandPageQuery): Promise<Br
 export const BRAND_PAGE_SIZE = 24 // cards per brand page; BrandPage.pageSize carries the same number
 
 export function getWatchPage(brandHandle: string, handle: string): Promise<WatchPage | null>
-// WatchPage = { brand: BrandSummary; watch: WatchDetailData; photos: Photo[]; otherVersions: WatchCard[] }
+// WatchPage = { brand: BrandSummary; watch: WatchDetailData; photos: Photo[]; otherVersions: WatchCard[];
+//   marketNote?: MarketNoteView | null; valueHistory?: ValuePoint[] }   (the last two added by B-2.6, optional)
+// MarketNoteView = { lowUsd, highUsd, date (YYYY-MM-DD), basis, sources: string[], position: 'above'|'around'|'below'|null,
+//   scope: 'reference'|'model'|null }: the watch's latest market note by date. ValuePoint = { year, usd }: every stored
+//   yearly price, in year order; the value chart draws exactly these. BrandSummary.stockUrl? (B-2.6): our store's page for
+//   the brand; shown only where mayHaveStockLink allows and only for an https address on zeuskicks.com; none is filled yet
+//   (only the collection's Shopify id is stored, not its address).
 // null unless the watch is active and belongs to that active brand.
 
 export function redirectFor(kind: 'brand' | 'watch', from: string): Promise<RedirectRow | null>
@@ -163,8 +170,9 @@ Written by B-2.3. Names in `src/server/queries/cache-tags.ts`; the purge is the 
 | a collection | `zi:brand:<its brand>` |
 | a watch | `zi:watch:<brand>/<handle>` and `zi:brand:<brand>` (old and new place on a rename or move), `zi:hub`, `zi:sitemap` |
 | a photo (a take-down included) | `zi:watch:<brand>/<handle>` and `zi:brand:<brand>` of its watch |
+| a market note or a yearly price (B-2.6) | `zi:watch:<brand>/<handle>` of its watch (the cards do not show them) |
 | a redirect | `zi:redirects` |
 
 Every cached answer is read again after 300 seconds (`CACHE_SECONDS`) even without a purge, so any change shows within
 5 minutes. A purge runs in the web server; a script outside it (the importer) has no page cache to purge, so its
-changes show within those 5 minutes. Nothing else (leads, notes, audit rows) purges the page cache.
+changes show within those 5 minutes. Nothing else (leads, audit rows) purges the page cache.

@@ -6,9 +6,11 @@ import type {
   BrandSummary,
   CollectionSummary,
   EditionType,
+  MarketNoteView,
   Photo,
   ProductionStatus,
   RedirectRow,
+  ValuePoint,
   WatchDetailData,
 } from './types'
 
@@ -170,6 +172,27 @@ export const SAMPLE_WATCHES: SampleWatch[] = [
     editionType: 'unknown',
   }),
 ]
+
+// B-2.6: one sample watch has a market note and yearly prices, so a watch page on sample data shows the estimate line
+// and the value chart. Made-up numbers; example.com sources.
+export const SAMPLE_MARKET_NOTES: Record<string, MarketNoteView> = {
+  'sample-atelier-001': {
+    lowUsd: 31600,
+    highUsd: 44000,
+    date: '2026-12-02',
+    basis: 'dealer_listings',
+    sources: ['https://example.com/market/sample-atelier-001'],
+    position: 'above',
+    scope: 'model',
+  },
+}
+export const SAMPLE_VALUE_HISTORY: Record<string, ValuePoint[]> = {
+  'sample-atelier-001': [
+    { year: 2021, usd: 21000 },
+    { year: 2023, usd: 26500 },
+    { year: 2025, usd: 33000 },
+  ],
+}
 
 export const SAMPLE_REDIRECTS: RedirectRow[] = [
   { kind: 'brand', from: 'sample-atelier-old', to: 'sample-atelier' },
