@@ -8,10 +8,12 @@ import type {
   BrandPageQuery,
   BrandSummary,
   EditionType,
+  MarketNoteView,
   Hub,
   Photo,
   ProductionStatus,
   SitemapEntries,
+  ValuePoint,
   WatchCard,
   WatchDetailData,
   WatchPage,
@@ -222,7 +224,47 @@ export async function readWatchPage(payload: Payload, brandHandle: string, handl
     otherVersions = await cards(payload, others.docs, b, handles)
   }
 
-  return { brand: summary(b, await activeWatchCount(payload, b.id)), watch, photos, otherVersions }
+  const [marketNote, valueHistory] = await Promise.all([latestMarketNote(payload, w.id), yearlyPrices(payload, w.id)])
+  return { brand: summary(b, await activeWatchCount(payload, b.id)), watch, photos, otherVersions, marketNote, valueHistory }
+}
+
+const BASES = ['brand_list_price', 'auction_results', 'dealer_listings', 'mixed'] as const
+const numberOrNull = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
+
+/** B-2.6: the watch's latest market note (by its date), shaped for the page; null when it has none. */
+async function latestMarketNote(payload: Payload, watchId: Id): Promise<MarketNoteView | null> {
+  const { docs } = await payload.find({
+    collection: 'market-notes',
+    where: { watch: { equals: watchId } },
+    // The latest by its date; of two notes on the same day, the one written last.
+    sort: ['-date', '-createdAt'],
+    limit: 1,
+    pagination: false,
+    ...read,
+  })
+  const note = docs[0]
+  if (!note || !BASES.includes(note.basis as (typeof BASES)[number])) return null
+  return {
+    lowUsd: numberOrNull(note.lowUsd),
+    highUsd: numberOrNull(note.highUsd),
+    date: String(note.date).slice(0, 10),
+    basis: note.basis as MarketNoteView['basis'],
+    sources: (note.sources ?? []).filter((s): s is string => typeof s === 'string'),
+    position: note.position ?? null,
+    scope: note.scope ?? null,
+  }
+}
+
+/** B-2.6: the watch's stored yearly prices, in year order, exactly as stored. */
+async function yearlyPrices(payload: Payload, watchId: Id): Promise<ValuePoint[]> {
+  const { docs } = await payload.find({
+    collection: 'value-history',
+    where: { watch: { equals: watchId } },
+    sort: 'year',
+    pagination: false,
+    ...read,
+  })
+  return docs.map((d) => ({ year: d.year, usd: d.usd }))
 }
 
 const isoDate = (value: unknown): string => new Date(String(value)).toISOString()

@@ -138,6 +138,57 @@ describe('photos (rule R9)', () => {
   })
 })
 
+describe('market note and yearly prices on the watch page (B-2.6)', () => {
+  it('a watch with none has no note and no yearly prices', async () => {
+    const page = await getWatchPage('q-atelier', 'q-two')
+    expect(page?.marketNote ?? null).toBeNull()
+    expect(page?.valueHistory ?? []).toEqual([])
+  })
+
+  it('shows the latest market note, shaped for the page, and exactly the stored yearly prices in year order', async () => {
+    const note = (date: string, low: number) =>
+      payload.create({
+        collection: 'market-notes',
+        data: { watch: ids['q-two'], lowUsd: low, highUsd: low + 1000, date, basis: 'dealer_listings', sources: ['https://example.com/n'], position: 'around', scope: 'model' },
+      })
+    await note('2026-11-01', 5000)
+    await note('2026-12-02', 7000)
+    for (const [year, usd] of [[2025, 900], [2021, 500], [2023, 700]] as const)
+      await payload.create({ collection: 'value-history', data: { watch: ids['q-two'], year, usd, source: 'https://example.com/v' } })
+    const page = await getWatchPage('q-atelier', 'q-two')
+    expect(page?.marketNote).toEqual({
+      lowUsd: 7000,
+      highUsd: 8000,
+      date: '2026-12-02',
+      basis: 'dealer_listings',
+      sources: ['https://example.com/n'],
+      position: 'around',
+      scope: 'model',
+    })
+    expect(page?.valueHistory).toEqual([
+      { year: 2021, usd: 500 },
+      { year: 2023, usd: 700 },
+      { year: 2025, usd: 900 },
+    ])
+  })
+
+  it('a new market note or yearly price purges that watch page', async () => {
+    cache.purged.length = 0
+    await payload.create({
+      collection: 'market-notes',
+      data: { watch: ids['q-two'], lowUsd: 1, highUsd: 2, date: '2026-12-03', basis: 'mixed', sources: ['https://example.com/n2'] },
+    })
+    expect(cache.purged).toContain('zi:watch:q-atelier/q-two')
+    cache.purged.length = 0
+    await payload.create({ collection: 'value-history', data: { watch: ids['q-two'], year: 2026, usd: 950, source: 'https://example.com/v2' } })
+    expect(cache.purged).toContain('zi:watch:q-atelier/q-two')
+  })
+
+  it('no brand has a stock address in the page data yet (the store address of a collection is not defined)', async () => {
+    expect((await getWatchPage('q-atelier', 'q-two'))?.brand.stockUrl ?? null).toBeNull()
+  })
+})
+
 describe('cache tags and purge (contract C13)', () => {
   it('each page-data function is cached under its tags', async () => {
     await getHub()

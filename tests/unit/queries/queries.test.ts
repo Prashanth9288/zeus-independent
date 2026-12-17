@@ -77,6 +77,11 @@ describe('cache tags (contract C13)', () => {
     ])
   })
 
+  it('a market note or yearly price purges only its watch page (B-2.6)', () => {
+    expect(tagsForChange({ table: 'market-notes', watches: [{ brandHandle: 'a', handle: 'w' }] })).toEqual(['zi:watch:a/w'])
+    expect(tagsForChange({ table: 'value-history', watches: [{ brandHandle: 'a', handle: 'w' }] })).toEqual(['zi:watch:a/w'])
+  })
+
   it('a collection edit purges its brand page; a redirect edit purges the redirects', () => {
     expect(tagsForChange({ table: 'watch-collections', brandHandles: ['a'] })).toEqual(['zi:brand:a'])
     expect(tagsForChange({ table: 'redirects' })).toEqual(['zi:redirects'])

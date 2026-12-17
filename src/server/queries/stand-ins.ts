@@ -2,7 +2,15 @@
 // B-2.3 moved them here from index.ts, which now holds the real queries with the same names and shapes. The unit-test
 // project (vitest.config.mts) resolves `@/server/queries` to this file, because unit tests run without a database;
 // the integration tests and the app use the real index.ts.
-import { SAMPLE_BRANDS, SAMPLE_REDIRECTS, SAMPLE_WATCHES, type SampleBrand, type SampleWatch } from './sample-data'
+import {
+  SAMPLE_BRANDS,
+  SAMPLE_MARKET_NOTES,
+  SAMPLE_REDIRECTS,
+  SAMPLE_VALUE_HISTORY,
+  SAMPLE_WATCHES,
+  type SampleBrand,
+  type SampleWatch,
+} from './sample-data'
 import type {
   BrandPage,
   BrandPageQuery,
@@ -97,6 +105,8 @@ export async function getWatchPage(brandHandle: string, handle: string): Promise
           .filter((x) => x.modelKey === w.modelKey && x.handle !== w.handle)
           .map(card)
       : [],
+    marketNote: SAMPLE_MARKET_NOTES[handle] ? { ...SAMPLE_MARKET_NOTES[handle], sources: [...SAMPLE_MARKET_NOTES[handle].sources] } : null,
+    valueHistory: (SAMPLE_VALUE_HISTORY[handle] ?? []).map((p) => ({ ...p })),
   }
 }
 

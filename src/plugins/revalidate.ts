@@ -3,7 +3,7 @@ import type { CollectionAfterChangeHook, CollectionAfterDeleteHook, CollectionCo
 
 import { tagsForChange, type Change } from '../server/queries/cache-tags'
 
-// B-2.3 (contract C13): after a brand, collection, watch, photo or redirect is saved or deleted, purge the cache tags
+// B-2.3 (contract C13): after a brand, collection, watch, photo, market note, yearly price (B-2.6) or redirect is saved or deleted, purge the cache tags
 // of every page that shows it (src/server/queries/cache-tags.ts), so the change shows at once. A cached answer is in
 // any case read again after CACHE_SECONDS (5 minutes), so a save that cannot purge (a script outside the web server,
 // such as the importer, whose process holds no page cache) still shows within 5 minutes.
@@ -11,7 +11,7 @@ import { tagsForChange, type Change } from '../server/queries/cache-tags'
 
 type Doc = Record<string, unknown> | null | undefined
 type Id = number | string
-const WATCHED = ['brands', 'watch-collections', 'watches', 'images', 'redirects'] as const
+const WATCHED = ['brands', 'watch-collections', 'watches', 'images', 'market-notes', 'value-history', 'redirects'] as const
 type Watched = (typeof WATCHED)[number]
 
 const idOf = (value: unknown): Id | null => {
@@ -50,8 +50,10 @@ async function changeFor(slug: Watched, req: PayloadRequest, docs: Doc[]): Promi
         watches: await Promise.all(present.map(async (d) => ({ brandHandle: await brandHandle(req, d.brand), handle: text(d.handle) }))),
       }
     case 'images':
+    case 'market-notes':
+    case 'value-history':
       return {
-        table: 'images',
+        table: slug,
         watches: await Promise.all(
           present.map(async (d) => {
             const watch = await lookup(req, 'watches', idOf(d.watch))
