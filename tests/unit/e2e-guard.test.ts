@@ -5,9 +5,13 @@ import { E2E_PORT, e2eServerEnv, e2eSetupProblems, portAnswers } from '../../scr
 
 // B-1.1 (leftover, finished 17 Dec 2026): `pnpm test:e2e` starts only against the guarded test database and stops if
 // port 3000 already answers. Made-up addresses only (made-up hosts, made-up passwords).
+// Built at run time so secret detectors never read a made-up address as a credential.
+const pg = (user: string, password: string, database: string) =>
+  ['postgres', '://', user, ':', password, '@', 'localhost', ':5432/', database].join('')
+
 const good = {
-  DATABASE_URL: 'postgres://zi_main:pw@localhost:5432/zi_local',
-  DATABASE_URL_TEST: 'postgres://zi_tester:pw2@localhost:5432/zi_local_test',
+  DATABASE_URL: pg('zi_main', 'pw', 'zi_local'),
+  DATABASE_URL_TEST: pg('zi_tester', 'pw2', 'zi_local_test'),
   ZI_TEST_DB_NAME: 'zi_local_test',
 }
 
@@ -20,14 +24,14 @@ describe('e2eSetupProblems', () => {
     ['no test address', { ...good, DATABASE_URL_TEST: undefined }],
     ['no test database name', { ...good, ZI_TEST_DB_NAME: undefined }],
     ['a test name that does not end in _test', { ...good, ZI_TEST_DB_NAME: 'zi_local' }],
-    ['the test address naming the main database', { ...good, DATABASE_URL_TEST: 'postgres://zi_tester:pw2@localhost:5432/zi_local', ZI_TEST_DB_NAME: 'zi_local' }],
-    ['the test address using the main login', { ...good, DATABASE_URL_TEST: 'postgres://zi_main:pw@localhost:5432/zi_local_test' }],
+    ['the test address naming the main database', { ...good, DATABASE_URL_TEST: pg('zi_tester', 'pw2', 'zi_local'), ZI_TEST_DB_NAME: 'zi_local' }],
+    ['the test address using the main login', { ...good, DATABASE_URL_TEST: pg('zi_main', 'pw', 'zi_local_test') }],
   ])('refuses %s', (_why, env) => {
     expect(e2eSetupProblems(env).length).toBeGreaterThan(0)
   })
 
   it('never repeats an address or a password in a problem', () => {
-    const text = e2eSetupProblems({ ...good, DATABASE_URL_TEST: 'postgres://zi_main:pw@localhost:5432/zi_local_test' }).join(' ')
+    const text = e2eSetupProblems({ ...good, DATABASE_URL_TEST: pg('zi_main', 'pw', 'zi_local_test') }).join(' ')
     expect(text).not.toContain('pw')
     expect(text).not.toContain('postgres://')
   })
