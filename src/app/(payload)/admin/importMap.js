@@ -3,6 +3,8 @@ import { ImportPreview as ImportPreview_b9cc7e73606999e08a0e96c067c55675 } from 
 import { TakeDownButton as TakeDownButton_fc770c49d62f553bf1622f595b5563c6 } from '../../../components/admin/TakeDownButton'
 import { PhotoUploader as PhotoUploader_dbfbfdc9270b18fa14853d855b5e4a8e } from '../../../components/admin/PhotoUploader'
 import { LeadLookup as LeadLookup_6488bda0de8fe050509b3c3a9007d658 } from '../../../components/admin/LeadLookup'
+import { TwoFactor as TwoFactor_ec5ad3e68a8d3607f431737845532f4c } from '../../../components/admin/TwoFactor'
+import { TwoFactorSignIn as TwoFactorSignIn_ec5ad3e68a8d3607f431737845532f4c } from '../../../components/admin/TwoFactor'
 import { CollectionCards as CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1 } from '@payloadcms/next/rsc'
 
 /** @type import('payload').ImportMap */
@@ -12,5 +14,7 @@ export const importMap = {
   "/components/admin/TakeDownButton#TakeDownButton": TakeDownButton_fc770c49d62f553bf1622f595b5563c6,
   "/components/admin/PhotoUploader#PhotoUploader": PhotoUploader_dbfbfdc9270b18fa14853d855b5e4a8e,
   "/components/admin/LeadLookup#LeadLookup": LeadLookup_6488bda0de8fe050509b3c3a9007d658,
+  "/components/admin/TwoFactor#TwoFactor": TwoFactor_ec5ad3e68a8d3607f431737845532f4c,
+  "/components/admin/TwoFactor#TwoFactorSignIn": TwoFactorSignIn_ec5ad3e68a8d3607f431737845532f4c,
   "@payloadcms/next/rsc#CollectionCards": CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1
 }

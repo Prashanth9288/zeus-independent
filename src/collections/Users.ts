@@ -12,6 +12,8 @@ import {
 } from 'payload'
 
 import { passwordProblem } from '../access/password-policy'
+import { twoFactorEndpoints } from '../auth/two-factor/endpoints'
+import { twoFactorBeforeLogin, twoFactorBeforeOperation } from '../auth/two-factor/service'
 import { can, ROLES } from '../access/roles'
 
 const LAST_OWNER = 'There must always be at least one owner.'
@@ -19,6 +21,8 @@ const LAST_OWNER = 'There must always be at least one owner.'
 // Only the owner manages people: creating, deleting, unlocking, changing a role, and API keys.
 const ownerOnly: Access = ({ req }) => can(req.user?.role, 'users:manage')
 const ownerOnlyField: FieldAccess = ({ req }) => can(req.user?.role, 'users:manage')
+// B-2.5: fields only server code writes (overrideAccess), never a request.
+const nobodyField: FieldAccess = () => false
 // The owner reaches every account; everyone else only their own; nobody signed in, none.
 const ownerAllOthersOwn: Access = ({ req: { user } }) => {
   if (!user) return false
@@ -133,11 +137,29 @@ export const Users: CollectionConfig = {
       type: 'text',
       access: { create: ownerOnlyField, update: ownerOnlyField },
     },
+    // B-2.5 (decision D4): two-factor login. Only the two-factor endpoints change these (src/auth/two-factor/), never
+    // the API or the admin form; the secret (encrypted) and the recovery-code hashes are hidden fields the API never
+    // returns. Whether it is required at login is the owner's switch, ZI_TWO_FACTOR=on (off while developing).
+    {
+      name: 'twoFactorEnabled',
+      type: 'checkbox',
+      defaultValue: false,
+      access: { create: nobodyField, update: nobodyField },
+      admin: {
+        readOnly: true,
+        description: 'Set at /admin/two-factor by the person themself; the owner can reset it there for a lost phone.',
+      },
+    },
+    { name: 'twoFactorSecret', type: 'text', hidden: true, access: { create: nobodyField, update: nobodyField } },
+    { name: 'twoFactorPendingSecret', type: 'text', hidden: true, access: { create: nobodyField, update: nobodyField } },
+    { name: 'twoFactorLastStep', type: 'number', hidden: true, access: { create: nobodyField, update: nobodyField } },
+    { name: 'twoFactorRecoveryCodes', type: 'json', hidden: true, access: { create: nobodyField, update: nobodyField } },
   ],
+  endpoints: twoFactorEndpoints,
   hooks: {
     beforeDelete: [beforeDelete],
-    beforeLogin: [beforeLogin],
-    beforeOperation: [beforeOperation],
+    beforeLogin: [beforeLogin, twoFactorBeforeLogin],
+    beforeOperation: [beforeOperation, twoFactorBeforeOperation],
     beforeValidate: [beforeValidate],
   },
 }

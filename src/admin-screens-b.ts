@@ -7,4 +7,8 @@ import type { AdminViewConfig } from 'payload'
 export const adminScreensB: Record<string, AdminViewConfig> = {
   // B-2.12 (PRD LEAD-2): /admin/lead-lookup, owner and sales only ('lead:lookup').
   leadLookup: { Component: '/components/admin/LeadLookup#LeadLookup', path: '/lead-lookup' },
+  // B-2.5 (decision D4): /admin/two-factor (set up or switch off; the owner's reset) and /admin/sign-in (the sign-in
+  // page with a code field, for when the owner switches two-factor on: Payload's login page has no code field).
+  twoFactor: { Component: '/components/admin/TwoFactor#TwoFactor', path: '/two-factor' },
+  twoFactorSignIn: { Component: '/components/admin/TwoFactor#TwoFactorSignIn', path: '/sign-in' },
 }
