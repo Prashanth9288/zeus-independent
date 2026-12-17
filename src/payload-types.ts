@@ -153,6 +153,22 @@ export interface User {
    * Owner: everything. Editor: watches, notes, photos and imports. Sales: reads, and looks up a ZI- code. System: the importer, which signs in with its API key only. The first account made on a new system is always the owner.
    */
   role: 'owner' | 'editor' | 'sales' | 'system';
+  /**
+   * Set at /admin/two-factor by the person themself; the owner can reset it there for a lost phone.
+   */
+  twoFactorEnabled?: boolean | null;
+  twoFactorSecret?: string | null;
+  twoFactorPendingSecret?: string | null;
+  twoFactorLastStep?: number | null;
+  twoFactorRecoveryCodes?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   updatedAt: string;
   createdAt: string;
   enableAPIKey?: boolean | null;
@@ -610,6 +626,11 @@ export interface PayloadMigration {
  */
 export interface UsersSelect<T extends boolean = true> {
   role?: T;
+  twoFactorEnabled?: T;
+  twoFactorSecret?: T;
+  twoFactorPendingSecret?: T;
+  twoFactorLastStep?: T;
+  twoFactorRecoveryCodes?: T;
   updatedAt?: T;
   createdAt?: T;
   enableAPIKey?: T;
