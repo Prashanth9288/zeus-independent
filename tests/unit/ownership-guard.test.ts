@@ -778,7 +778,7 @@ describe.concurrent('ownership guard', () => {
       async () => {
         // Built at run time: a remote address with a password never sits in this file as one string.
         const secret = ['not', 'real', 'pw', '7'].join('-')
-        const address = ['postgres://zi_user:', secret, '@db.render.com:5432/zi'].join('')
+        const address = ['postgres', '://zi_user:', secret, '@', 'db.render.com', ':5432/zi'].join('')
         const repo = await branchWith('b/1.1-x', { 'src/lib/x.ts': `export const db = '${address}'\n` })
         const sha = await repo.git('rev-parse', 'HEAD')
         const result = await prePush(repo, [`refs/heads/b/1.1-x ${sha} refs/heads/b/1.1-x ${ZERO}`])

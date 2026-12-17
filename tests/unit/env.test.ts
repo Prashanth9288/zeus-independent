@@ -60,7 +60,7 @@ describe('readEnv: a database on another computer must be encrypted', () => {
     'postgres://u:p@[::1]/zi_local',
     'postgres://u:p@127.0.0.1/zi_local?sslmode=disable',
     // Built at run time (B-1.11): a remote address with a password never sits in a file as one string.
-    ['postgres://user:', 'pw', '@dpg-abc.oregon-postgres.render.com/zi_main?sslmode=require'].join(''),
+    ['postgres', '://user:', 'pw', '@', 'dpg-abc.oregon-postgres.render.com', '/zi_main?sslmode=require'].join(''),
   ])('accepts %s', (url) => {
     expect(start(url).databaseUrl).toBe(url)
   })
