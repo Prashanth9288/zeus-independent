@@ -13,7 +13,7 @@ const watch = (id: number, extra: Partial<WatchDoc> = {}): WatchDoc => ({
   title: `Sample ${id}`,
   reference: `REF-${id}`,
   sourceUrl: 'https://example.com/source',
-  holds: [],
+  holdReasons: [],
   status: 'draft',
   shopifyVisibility: 'live',
   ...extra,

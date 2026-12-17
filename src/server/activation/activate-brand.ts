@@ -6,9 +6,9 @@ import { isBlockedBrand } from '../../domain/rules/brand-policy'
 // owner with access rules on, so the save-time rules (B-1.6) and the audit log (B-1.7) see who did it. A second run
 // activates nothing more, and a run that stopped halfway is finished by pressing the button again.
 //
-// The names of the fields read below (status, excluded, handle on a brand; title, reference, sourceUrl, holds, status,
-// shopifyVisibility on a watch; brand on a watch) are A's reading of the data model until Person B writes
-// team/contracts/data-model.md (B-1.3). Every one is read in toPlannerWatch / readBrand below and nowhere else.
+// The names of the fields read below (status, excluded, handle on a brand; title, reference, sourceUrl, holdReasons,
+// status, shopifyVisibility on a watch; brand on a watch) are the names in team/contracts/data-model.md (B-1.3). Every
+// one is read in toPlannerWatch / readBrand below and nowhere else.
 
 export type ActingUser = { id: number | string; email?: string | null; role?: string | null }
 
@@ -23,14 +23,15 @@ export type WatchDoc = {
   title?: string | null
   reference?: string | null
   sourceUrl?: string | null
-  holds?: string[] | null
+  /** The watch's hold reasons, as Person B's table stores them (data-model.md). Any one keeps the watch draft. */
+  holdReasons?: string[] | null
   status?: string | null
   shopifyVisibility?: string | null
 }
 
 /**
- * The part of Payload's local API this service uses. There is no delete. 'brands' and 'watches' are not in the generated
- * collection list until Person B's tables arrive (B-1.3), so the route casts the real Payload object to this type once.
+ * The part of Payload's local API this service uses. There is no delete. The route casts the real Payload object to this
+ * narrow type once, so the service and its tests depend only on the three calls below.
  */
 export interface ActivationPayload {
   findByID(args: {
@@ -98,7 +99,7 @@ function readBrand(doc: BrandDoc): { id: number | string; handle: string; status
  * still holds the watch; a status nobody knows is left alone; a visibility nobody knows counts as not live.
  */
 function toPlannerWatch(doc: WatchDoc): PlannerWatch {
-  const holds = Array.isArray(doc.holds) ? doc.holds.map((hold) => (typeof hold === 'string' ? hold : '')) : []
+  const holds = Array.isArray(doc.holdReasons) ? doc.holdReasons.map((hold) => (typeof hold === 'string' ? hold : '')) : []
   const status = doc.status == null ? 'draft' : (STATUSES.find((s) => s === doc.status) ?? 'archived')
   const visibility = doc.shopifyVisibility == null ? null : (VISIBILITY.find((v) => v === doc.shopifyVisibility) ?? 'unknown')
   return {
