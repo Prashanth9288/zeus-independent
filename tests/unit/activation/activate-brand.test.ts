@@ -22,7 +22,7 @@ const watchDoc = (id: number, extra: Partial<WatchDoc> = {}): WatchDoc => ({
   title: `Sample ${id}`,
   reference: `REF-${id}`,
   sourceUrl: 'https://example.com/source',
-  holds: [],
+  holdReasons: [],
   status: 'draft',
   shopifyVisibility: 'live',
   ...extra,
@@ -142,7 +142,7 @@ describe('previewBrandActivation', () => {
     const f = fake({
       watches: [
         { id: 1 } as WatchDoc,
-        watchDoc(2, { holds: [null, { reason: 'x' }] as unknown as string[] }),
+        watchDoc(2, { holdReasons: [null, { reason: 'x' }] as unknown as string[] }),
         watchDoc(3, { status: 'sold' as never }),
         watchDoc(4, { shopifyVisibility: 'maybe' as never }),
       ],
@@ -175,7 +175,7 @@ describe('activateBrand', () => {
   })
 
   it('reports the plan counts and the reasons it left watches draft', async () => {
-    const f = fake({ watches: [watchDoc(1), watchDoc(2, { sourceUrl: null }), watchDoc(3, { holds: ['x'] })] })
+    const f = fake({ watches: [watchDoc(1), watchDoc(2, { sourceUrl: null }), watchDoc(3, { holdReasons: ['x'] })] })
     const result = await activateBrand(f.payload, 10, OWNER, {})
     expect(result.ok && result.counts).toEqual({ activate: 1, stayDraft: 2, alreadyActive: 0, archived: 0 })
     expect(result.ok && result.reasons).toEqual({ 'no source link': 1, 'held for review': 1 })

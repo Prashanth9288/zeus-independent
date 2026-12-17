@@ -12,8 +12,7 @@ import { handleActivation } from '@/server/activation/handle-activation'
 export async function POST(request: Request): Promise<Response> {
   const payload = await getPayload({ config })
   return handleActivation(request, {
-    // 'brands' and 'watches' are not in Payload's generated collection list until Person B's tables arrive (B-1.3):
-    // one cast, here.
+    // The service takes a narrow type with only the three calls it makes (ActivationPayload): one cast, here.
     payload: payload as unknown as ActivationPayload,
     authenticate: async (headers) => (await payload.auth({ headers })).user,
   })

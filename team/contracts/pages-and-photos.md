@@ -220,9 +220,8 @@ Reply **200** for `mode: "confirm"`:
   already active or archived is left alone; a draft watch needs `missingForActivation` (Person B's rule) to be empty and,
   unless the box is ticked, must not be known to have been hidden on Shopify.
 
-**Field names read by the service (proposed by A-1.13; Person B confirms or corrects them in
-`team/contracts/data-model.md`):** on a brand `handle`, `status` (`draft`/`active`/`archived`), `excluded`; on a watch
-`brand` (the relationship), `title`, `reference`, `sourceUrl`, `holds` (a list of texts), `status`, `shopifyVisibility`
+**Field names read by the service (the names in Person B's `team/contracts/data-model.md`):** on a brand `handle`, `status` (`draft`/`active`/`archived`), `excluded`; on a watch
+`brand` (the relationship), `title`, `reference`, `sourceUrl`, `holdReasons` (a list of texts), `status`, `shopifyVisibility`
 (`live`/`hidden`/`unknown`, or empty for a watch made by hand). They are read in one place
 (`src/server/activation/activate-brand.ts`), so a different name is a one-line change.
 
