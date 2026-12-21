@@ -159,4 +159,5 @@ and refuses anyone without the screen's action. `tests/unit/admin-screens.test.t
 whose component file does not.
 
 The Activate brand button is wired on `brands` by its path only:
-`/components/admin/ActivateBrandButton#ActivateBrandButton` (Person A's file, a named export).
+`/components/admin/ActivateBrandButton#ActivateBrandButton` (Person A's file, a named export). Since issue #32 it is the first
+field of `brands` (`activateBrand`, a ui field that stores nothing), not in the document-controls row.
