@@ -1,7 +1,7 @@
 'use client'
 
 import { useAuth, useDocumentInfo, useForm, useFormFields } from '@payloadcms/ui'
-import { useEffect, useState } from 'react'
+import { type CSSProperties, useEffect, useState } from 'react'
 
 import { canActivateBrands } from '../../domain/rules/activation-batch'
 
@@ -98,6 +98,18 @@ const REASON_WORDS: Record<string, [string, string]> = {
 }
 const reasonLine = (reason: string, count: number) => `${count} ${(REASON_WORDS[reason] ?? [reason, reason])[count === 1 ? 0 : 1]}`
 
+// The panel sits in Payload's one-line document controls bar (beforeDocumentControls, 44 px high). Stacked paragraphs
+// made it about 85 px high, so it spilled over the "Last Modified" line above (live test, 17 Dec 2026). Everything is
+// laid out in one row of small type instead; a long list of refused watches scrolls inside the row. Measured live: the
+// preview fits from 656 px up and the confirm step overflows the row by at most 13 px, clear of "Last Modified"; on a
+// phone (375 px) the panel is about 200 px wide and still spills over. The full fix is to show the button among the
+// brand's fields (a ui field) instead of in this row, which is Person B's Brands.ts.
+const BAR: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: '0.75rem', rowGap: '0.125rem', fontSize: '12px', lineHeight: 1.3 }
+const ITEM: CSSProperties = { margin: 0 }
+const LIST: CSSProperties = { display: 'flex', flexWrap: 'wrap', columnGap: '0.75rem', margin: 0, padding: 0, listStyle: 'none' }
+const SCROLL_LIST: CSSProperties = { ...LIST, maxHeight: '2.6em', overflowY: 'auto' }
+const GROUP: CSSProperties = { display: 'flex', alignItems: 'center', gap: '0.5rem' }
+
 export type ActivateBrandPanelProps = {
   brandId: number | string | undefined
   role: string | null | undefined
@@ -131,7 +143,7 @@ export function ActivateBrandPanel({ brandId, role, onActivated }: ActivateBrand
 
   // Anyone but the owner sees nothing at all.
   if (!allowed) return null
-  if (brandId === undefined) return <p>Save the brand first. Then its watches can be activated.</p>
+  if (brandId === undefined) return <p style={{ ...ITEM, ...BAR }}>Save the brand first. Then its watches can be activated.</p>
 
   async function confirm(preview: Preview) {
     setView({ kind: 'working', preview })
@@ -143,22 +155,22 @@ export function ActivateBrandPanel({ brandId, role, onActivated }: ActivateBrand
     onActivated?.()
   }
 
-  if (view.kind === 'loading') return <p>Checking which watches can go active…</p>
-  if (view.kind === 'failed') return <p role="alert">{view.message}</p>
+  if (view.kind === 'loading') return <p style={{ ...ITEM, ...BAR }}>Checking which watches can go active…</p>
+  if (view.kind === 'failed') return <p role="alert" style={{ ...ITEM, ...BAR }}>{view.message}</p>
 
   if (view.kind === 'done') {
     const { result } = view
     return (
-      <div>
-        <p role="status">
+      <div style={BAR}>
+        <p role="status" style={ITEM}>
           {result.brandActivated ? 'Brand activated.' : 'The brand was already active.'} {watches(result.activated)} activated.
         </p>
         {result.refused.length > 0 ? (
-          <div>
-            <p>
+          <div style={GROUP}>
+            <p style={ITEM}>
               {watches(result.refused.length)} {result.refused.length === 1 ? 'was' : 'were'} refused by a save rule:
             </p>
-            <ul>
+            <ul style={SCROLL_LIST}>
               {result.refused.map((item) => (
                 <li key={String(item.id)}>
                   Watch {String(item.id)}: {item.message}
@@ -178,17 +190,17 @@ export function ActivateBrandPanel({ brandId, role, onActivated }: ActivateBrand
   const reasonEntries = Object.entries(preview.reasons).filter(([, count]) => count > 0)
 
   return (
-    <div>
-      <p>{`${watches(counts.activate)} will go active.`}</p>
-      <p>{`${watches(counts.stayDraft)} ${counts.stayDraft === 1 ? 'stays' : 'stay'} draft.`}</p>
+    <div style={BAR}>
+      <p style={ITEM}>{`${watches(counts.activate)} will go active.`}</p>
+      <p style={ITEM}>{`${watches(counts.stayDraft)} ${counts.stayDraft === 1 ? 'stays' : 'stay'} draft.`}</p>
       {reasonEntries.length > 0 ? (
-        <ul>
+        <ul style={LIST}>
           {reasonEntries.map(([reason, count]) => (
             <li key={reason}>{reasonLine(reason, count)}</li>
           ))}
         </ul>
       ) : null}
-      <label>
+      <label style={ITEM}>
         <input
           type="checkbox"
           checked={includeNotLive}
@@ -201,17 +213,17 @@ export function ActivateBrandPanel({ brandId, role, onActivated }: ActivateBrand
         include records that were not live on Shopify
       </label>
 
-      {view.kind === 'ready' && view.error ? <p role="alert">{view.error}</p> : null}
+      {view.kind === 'ready' && view.error ? <p role="alert" style={ITEM}>{view.error}</p> : null}
 
-      {nothingLeft ? <p>Nothing left to activate.</p> : null}
+      {nothingLeft ? <p style={ITEM}>Nothing left to activate.</p> : null}
       {!nothingLeft && view.kind === 'ready' ? (
         <button type="button" disabled={stale} onClick={() => setView({ kind: 'confirming', preview })}>
           Activate brand
         </button>
       ) : null}
       {view.kind === 'confirming' ? (
-        <div>
-          <p>
+        <div style={GROUP}>
+          <p style={ITEM}>
             The brand{counts.activate > 0 ? ` and ${watches(counts.activate)}` : ''} will go public on the site. Visitors will be able to
             see them.
           </p>
