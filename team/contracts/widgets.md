@@ -75,15 +75,20 @@ every event, and B-2.2 stores the country and the page from the server request w
 | `@/features/watch-detail` | `WatchDetail` | `{ page: WatchPage }` (the result of `getWatchPage`) | Person A's watch route, and inside `WatchSheet` |
 | `@/features/watch-detail` | `WatchSheet` (client) | `{ href: string; title: string; onClose?: () => void; children: ReactNode }` | Person A's brand page (A-2.4), with `<WatchDetail>` as children and `href` from `watchPath` (B-2.6). Either from a client component that holds the open state (pass `onClose`: the sheet adds one history entry and removes it on close), or from a server page reached by navigating to the watch address, for example an intercepting route (leave out `onClose`: closing goes back). The button, Escape and Back close it; Tab stays inside it; focus returns on close |
 | `@/features/compare` | `Compare`, `MAX_COMPARE` (3) | `{ watches: WatchPage[] }` | Person A's compare route |
-| `@/features/instagram-feed` | `InstagramFeed` | none | Person A's hub and brand pages, below the first view. B-2.7: the server HTML is a heading, the @zeuskickshyd link and reserved space; Instagram's profile embed (`https://www.instagram.com/zeuskickshyd/embed`, sandboxed iframe) loads only when the block comes within 200px of the screen. B-2.4's content security policy must allow `frame-src https://www.instagram.com` |
+| `@/features/instagram-feed` | `InstagramFeed` | none | Person A's hub and brand pages, below the first view. B-2.7: the server HTML is a heading, the @zeuskickshyd link and reserved space; Instagram's profile embed (`https://www.instagram.com/zeuskickshyd/embed`, sandboxed iframe) loads only when the block comes within 200px of the screen. B-2.4's policy names no `frame-src`, so the embed needs no exception |
 
 ### Security headers (`src/lib/security-headers.ts`)
 
 ```ts
 export type SecurityHeader = { key: string; value: string }
-export function isIndexingOn(): boolean        // stand-in: false; the one switch for indexing (AP-31)
-export function securityHeaders(): SecurityHeader[] // stand-in: []; called only by Person B's next.config.ts (B-2.4)
+export function isIndexingOn(): boolean        // false; the one switch for indexing (AP-31)
+export function securityHeaders(): SecurityHeader[] // B-2.4; called only by Person B's next.config.ts, for every path
 ```
+
+Since B-2.4 every response carries `X-Robots-Tag: noindex, nofollow` (only while `isIndexingOn()` is false),
+`X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'`, `X-Content-Type-Options: nosniff`
+and `Referrer-Policy: strict-origin-when-cross-origin`, and no `X-Powered-By`. The policy limits only who may frame
+our pages; it names no `frame-src`, so embeds (the Instagram feed) need nothing added.
 
 ### Page-data functions (`src/server/queries/index.ts`)
 

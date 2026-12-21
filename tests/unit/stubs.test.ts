@@ -72,11 +72,12 @@ describe('C14 track()', () => {
 })
 
 describe('C7 security headers', () => {
-  it('securityHeaders() is an empty list and isIndexingOn() is false until B-2.4 and AP-31', () => {
+  // B-2.4 replaced the stand-in's empty list (its behaviour pin, as noted at the top); the signatures stay pinned.
+  it('securityHeaders() keeps its signature and isIndexingOn() is false until AP-31', () => {
     expectTypeOf(securityHeaders).toEqualTypeOf<() => SecurityHeader[]>()
     expectTypeOf<SecurityHeader>().toEqualTypeOf<{ key: string; value: string }>()
     expectTypeOf(isIndexingOn).toEqualTypeOf<() => boolean>()
-    expect(securityHeaders()).toEqual([])
+    expect(Array.isArray(securityHeaders())).toBe(true)
     expect(isIndexingOn()).toBe(false)
   })
 })
