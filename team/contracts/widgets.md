@@ -92,14 +92,18 @@ our pages; it names no `frame-src`, so embeds (the Instagram feed) need nothing 
 
 ### Request guard (`src/proxy.ts`, `src/server/security/`)
 
-Since B-2.4 every request except the built files (`/_next/static`, `/_next/image`, `/favicon.ico`) passes the guard.
+Since B-2.4 every request passes the guard, which lets the built files (`/_next/static/`, `/_next/image`,
+`/favicon.ico`) through. `next.config.ts` sets `skipProxyUrlNormalize`, so the guard sees the query as Shopify
+signed it (including `_rsc` on in-site navigation).
 In production a page answers only a request that carries a valid Shopify App Proxy signature
 (`verifyAppProxySignature(rawQuery, { current, previous }, nowS)` in `src/server/security/app-proxy-signature.ts`,
 Shopify's published steps, a 90-second timestamp window); anything else gets 403 with noindex and no caching, and a
 missing secret gets 500. `/admin` and `/api` keep their own rules, except that a request that came through the App
 Proxy (it carries `path_prefix` or `signature`) to `/admin` or a private `/api` route gets 403; `/api/enquiry-click`
 and `/api/health` are public. `ZI_PAGE_GUARD=password` (staging) asks for the shared password instead (the browser's
-own password box; ten wrong tries a minute from one address, then a wait); on this computer the guard is off.
+own password box; ten wrong tries a minute from one address or a hundred from all, then a wait). On this computer
+it is off only with `ZI_PAGE_GUARD=off`; anything else means the signature. `SHOPIFY_APP_PROXY_SHOP`, when set, pins
+the signing store.
 Person A's A-3.2 proves it on a live request and builds nothing of its own.
 
 ### Page-data functions (`src/server/queries/index.ts`)

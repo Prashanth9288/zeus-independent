@@ -1,10 +1,11 @@
 import { createHmac } from 'node:crypto'
 
 import { NextRequest } from 'next/server'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { config, proxy } from '@/proxy'
-import { readPageGuardMode } from '@/server/security/page-guard'
+import * as proxyModule from '@/proxy'
+import { proxy } from '@/proxy'
+import { guardRequest, readPageGuardMode } from '@/server/security/page-guard'
 
 // B-2.4: the request guard. Done when: a direct request to a page on the production setting without a valid signature
 // is refused (403) while a signed one is served. Staging swaps in a shared password; local development is open.
@@ -35,15 +36,27 @@ function production(env: Record<string, string> = {}) {
   vi.stubEnv('ZI_STAGING_PASSWORD', '')
   for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v)
 }
-afterEach(() => vi.unstubAllEnvs())
+// The password limits live in the module's memory; each test starts two minutes after the last, so none waits on another.
+let minute = 0
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.UTC(2026, 11, 21) + (minute += 2) * 60_000)
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.useRealTimers()
+})
 
 describe('which guard runs', () => {
-  it('production checks the signature unless told otherwise; development is open', () => {
+  it('checks the signature unless told otherwise, wherever it runs; only an explicit "off" opens this computer', () => {
     expect(readPageGuardMode({ NODE_ENV: 'production' })).toBe('signature')
-    expect(readPageGuardMode({ NODE_ENV: 'development' })).toBe('off')
-    expect(readPageGuardMode({ NODE_ENV: 'test' })).toBe('off')
+    // A host that runs the built app with NODE_ENV=development must not end up open (review finding).
+    expect(readPageGuardMode({ NODE_ENV: 'development' })).toBe('signature')
+    expect(readPageGuardMode({})).toBe('signature')
+    expect(readPageGuardMode({ NODE_ENV: 'development', ZI_PAGE_GUARD: 'off' })).toBe('off')
+    expect(readPageGuardMode({ NODE_ENV: 'test', ZI_PAGE_GUARD: 'off' })).toBe('off')
     expect(readPageGuardMode({ NODE_ENV: 'production', ZI_PAGE_GUARD: 'password' })).toBe('password')
-    expect(readPageGuardMode({ NODE_ENV: 'development', ZI_PAGE_GUARD: 'signature' })).toBe('signature')
+    expect(readPageGuardMode({ NODE_ENV: 'development', ZI_PAGE_GUARD: 'password' })).toBe('password')
   })
 
   it('never opens production: "off" or a misspelling there still checks the signature', () => {
@@ -79,9 +92,32 @@ describe('production (signature)', () => {
     expect((await get(signedQuery('/'))).status).toBe(500)
   })
 
+  it('guards look-alike paths: a prefix, a case change, a doubled slash or an encoded letter is still a page', async () => {
+    production()
+    for (const path of ['/administrator', '/ADMIN', '//admin', '/%61dmin', '/apiX', '/api-docs', '/_next/data/build/brands.json', '/_nextX/static/a.js', '/favicon.icoX']) {
+      expect((await get(`http://origin.test${path}`)).status, path).toBe(403)
+    }
+  })
+
+  it('guards every /_next/ path except the built files and the image optimiser, as the raw path arrives', () => {
+    const env = { NODE_ENV: 'production', SHOPIFY_APP_PROXY_SECRET: SECRET }
+    const at = (pathname: string) => guardRequest({ pathname, rawQuery: '', authorization: null, clientAddress: 'x' }, env, Date.now())
+    expect(at('/_next/data/build/brands.json')).toMatchObject({ pass: false, status: 403 })
+    expect(at('/_next/staticX/a.js')).toMatchObject({ pass: false, status: 403 })
+    expect(at('/_next/static/chunks/a.js')).toEqual({ pass: true })
+    expect(at('/_next/image')).toEqual({ pass: true })
+  })
+
+  it('only accepts our own store once its name is set', async () => {
+    production({ SHOPIFY_APP_PROXY_SHOP: 'zeus-live.myshopify.com' })
+    expect((await get(signedQuery('/'))).status).toBe(403) // signed for zeus-test.myshopify.com
+    production({ SHOPIFY_APP_PROXY_SHOP: 'zeus-test.myshopify.com' })
+    expect(passes(await get(signedQuery('/')))).toBe(true)
+  })
+
   it('leaves the admin, the API, the health check, the click route and static files to their own rules', async () => {
     production()
-    for (const path of ['/admin', '/admin/collections/watches', '/api/users/me', '/api/health', '/api/enquiry-click', '/_next/static/chunks/main.js', '/favicon.ico']) {
+    for (const path of ['/admin', '/admin/collections/watches', '/api/users/me', '/api/health', '/api/enquiry-click', '/_next/static/chunks/main.js', '/_next/image?url=%2Fa.jpg&w=64&q=75', '/favicon.ico']) {
       expect(passes(await get(`http://origin.test${path}`))).toBe(true)
     }
   })
@@ -117,9 +153,36 @@ describe('staging (shared password)', () => {
     expect((await get('http://origin.test/')).status).toBe(500)
   })
 
+  it('accepts the password whatever the case of the word Basic', async () => {
+    production({ ZI_PAGE_GUARD: 'password', ZI_STAGING_PASSWORD: PASSWORD })
+    const lower = basic(PASSWORD).replace('Basic', 'basic')
+    expect(passes(await get('http://origin.test/', { authorization: lower, 'x-real-ip': '198.51.100.9' }))).toBe(true)
+  })
+
+  it('counts the address the host saw, not one the visitor wrote in front of it', async () => {
+    production({ ZI_PAGE_GUARD: 'password', ZI_STAGING_PASSWORD: PASSWORD })
+    let limited = 0
+    for (let i = 0; i < 30; i++) {
+      // A visitor can write anything at the start of X-Forwarded-For; the host appends the real address at the end.
+      const res = await get('http://origin.test/', { 'x-forwarded-for': `10.9.9.${i}, 198.51.100.50`, authorization: basic(`guess-${i}`) })
+      if (res.status === 429) limited++
+    }
+    expect(limited).toBeGreaterThan(0)
+  })
+
+  it('slows a flood spread over many addresses too', async () => {
+    production({ ZI_PAGE_GUARD: 'password', ZI_STAGING_PASSWORD: PASSWORD })
+    let limited = 0
+    for (let i = 0; i < 150; i++) {
+      const res = await get('http://origin.test/', { 'x-real-ip': `192.0.2.${i}`, authorization: basic(`spread-${i}`) })
+      if (res.status === 429) limited++
+    }
+    expect(limited).toBeGreaterThan(0)
+  })
+
   it('slows a password flood from one address', async () => {
     production({ ZI_PAGE_GUARD: 'password', ZI_STAGING_PASSWORD: PASSWORD })
-    const from = { 'x-forwarded-for': '203.0.113.77' }
+    const from = { 'x-real-ip': '203.0.113.77' }
     let limited = 0
     for (let i = 0; i < 30; i++) {
       const res = await get('http://origin.test/', { ...from, authorization: basic(`guess-${i}`) })
@@ -129,20 +192,20 @@ describe('staging (shared password)', () => {
     // While it waits, even the right password from that address is refused, so guessing gains nothing.
     expect((await get('http://origin.test/', { ...from, authorization: basic(PASSWORD) })).status).toBe(429)
     // Another address is not affected.
-    expect(passes(await get('http://origin.test/', { 'x-forwarded-for': '203.0.113.78', authorization: basic(PASSWORD) }))).toBe(true)
+    expect(passes(await get('http://origin.test/', { 'x-real-ip': '203.0.113.78', authorization: basic(PASSWORD) }))).toBe(true)
   })
 })
 
 describe('local development', () => {
-  it('lets every request through', async () => {
+  it('lets every request through once ZI_PAGE_GUARD=off', async () => {
     vi.stubEnv('NODE_ENV', 'development')
-    vi.stubEnv('ZI_PAGE_GUARD', '')
+    vi.stubEnv('ZI_PAGE_GUARD', 'off')
     expect(passes(await get('http://origin.test/'))).toBe(true)
   })
 })
 
-describe('matcher', () => {
-  it('skips the built files and images so they never reach the guard', () => {
-    expect(config.matcher).toEqual(['/((?!_next/static|_next/image|favicon.ico).*)'])
+describe('which requests reach the guard', () => {
+  it('every request: no matcher, so a look-alike path cannot skip the guard (the guard itself lets built files pass)', () => {
+    expect('config' in proxyModule).toBe(false)
   })
 })

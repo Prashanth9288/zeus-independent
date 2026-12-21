@@ -15,6 +15,9 @@ const nextConfig: NextConfig = {
   // B-2.4 (P2-31): every response carries the security headers (src/lib/security-headers.ts), and none names the
   // software it runs on.
   poweredByHeader: false,
+  // The request guard (src/proxy.ts) must see the query exactly as Shopify signed it; without this Next removes its
+  // own parameters (such as _rsc on in-site navigation) first, and every signed navigation would fail the check.
+  skipProxyUrlNormalize: true,
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders() }]
   },

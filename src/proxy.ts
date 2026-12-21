@@ -11,6 +11,15 @@ const MESSAGES: Record<number, string> = {
   500: 'This page is not available right now.',
 }
 
+// The address the host saw: its own X-Real-IP, else the last X-Forwarded-For entry (the one the host appended; a visitor
+// can write anything in front of it).
+function clientAddress(headers: Headers): string {
+  const real = headers.get('x-real-ip')?.trim()
+  if (real) return real
+  const hops = (headers.get('x-forwarded-for') ?? '').split(',').map((hop) => hop.trim()).filter(Boolean)
+  return hops.at(-1) ?? 'unknown'
+}
+
 export function proxy(request: NextRequest): NextResponse {
   const url = request.nextUrl
   const result = guardRequest(
@@ -18,7 +27,7 @@ export function proxy(request: NextRequest): NextResponse {
       pathname: url.pathname,
       rawQuery: request.url.includes('?') ? request.url.slice(request.url.indexOf('?') + 1) : '',
       authorization: request.headers.get('authorization'),
-      clientAddress: request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown',
+      clientAddress: clientAddress(request.headers),
     },
     process.env,
     Date.now(),
@@ -36,7 +45,4 @@ export function proxy(request: NextRequest): NextResponse {
   return new NextResponse(body, { status: result.status, headers })
 }
 
-// Built files and images never reach the guard.
-export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
-}
+// No matcher: every request reaches the guard, so no look-alike path can skip it. The guard lets the built files pass.

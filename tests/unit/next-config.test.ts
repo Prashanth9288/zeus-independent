@@ -20,4 +20,8 @@ describe('next.config.ts headers', () => {
     expect(keys).not.toContain('x-powered-by')
     expect(nextConfig.poweredByHeader).toBe(false)
   })
+
+  it('lets the request guard see the query exactly as Shopify signed it (Next would strip _rsc first)', () => {
+    expect(nextConfig.skipProxyUrlNormalize).toBe(true)
+  })
 })

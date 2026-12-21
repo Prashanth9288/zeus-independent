@@ -54,6 +54,7 @@ export default defineConfig({
     // Never reuse a server already running: it would be on the development database.
     reuseExistingServer: false,
     url: `http://127.0.0.1:${E2E_PORT}`,
-    env: serverEnv,
+    // B-2.4: the page guard is open only when told so; a run may still ask for "signature" or "password".
+    env: { ...serverEnv, ZI_PAGE_GUARD: serverEnv.ZI_PAGE_GUARD || 'off' },
   },
 })
