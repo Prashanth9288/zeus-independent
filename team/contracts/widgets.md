@@ -90,6 +90,18 @@ Since B-2.4 every response carries `X-Robots-Tag: noindex, nofollow` (only while
 and `Referrer-Policy: strict-origin-when-cross-origin`, and no `X-Powered-By`. The policy limits only who may frame
 our pages; it names no `frame-src`, so embeds (the Instagram feed) need nothing added.
 
+### Request guard (`src/proxy.ts`, `src/server/security/`)
+
+Since B-2.4 every request except the built files (`/_next/static`, `/_next/image`, `/favicon.ico`) passes the guard.
+In production a page answers only a request that carries a valid Shopify App Proxy signature
+(`verifyAppProxySignature(rawQuery, { current, previous }, nowS)` in `src/server/security/app-proxy-signature.ts`,
+Shopify's published steps, a 90-second timestamp window); anything else gets 403 with noindex and no caching, and a
+missing secret gets 500. `/admin` and `/api` keep their own rules, except that a request that came through the App
+Proxy (it carries `path_prefix` or `signature`) to `/admin` or a private `/api` route gets 403; `/api/enquiry-click`
+and `/api/health` are public. `ZI_PAGE_GUARD=password` (staging) asks for the shared password instead (the browser's
+own password box; ten wrong tries a minute from one address, then a wait); on this computer the guard is off.
+Person A's A-3.2 proves it on a live request and builds nothing of its own.
+
 ### Page-data functions (`src/server/queries/index.ts`)
 
 Pages read data only through these. **Since B-2.3 they read the database** (`src/server/queries/read.ts`): active
