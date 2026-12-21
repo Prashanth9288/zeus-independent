@@ -18,16 +18,14 @@ export const Brands: CollectionConfig = {
   admin: {
     useAsTitle: 'name',
     defaultColumns: ['name', 'handle', 'status', 'updatedAt'],
-    components: {
-      edit: {
-        // Person A's button (A-1.3 stub, A-1.13 real), wired by its path only (contract C8).
-        beforeDocumentControls: ['/components/admin/ActivateBrandButton#ActivateBrandButton'],
-      },
-    },
   },
   access: { read: catalogueRead, create: catalogueWrite, update: catalogueWrite, delete: never },
   hooks: { beforeChange: [enforceBrandRules, handleLock('brand')], afterChange: [applyRedirects('brand'), cascadeBrandChanges] },
   fields: [
+    // Person A's Activate brand button (A-1.3 stub, A-1.13 real), wired by its path only (contract C8). A ui field
+    // stores nothing; as the form's first field it pushes the fields down at every width. Issue #32: in the
+    // 44 px document-controls row it covered "Last Modified" and the Handle label on a phone.
+    { name: 'activateBrand', type: 'ui', admin: { components: { Field: '/components/admin/ActivateBrandButton#ActivateBrandButton' } } },
     { name: 'handle', type: 'text', required: true, unique: true, index: true },
     // The record's Shopify handle. The import sets it once and finds records by it, so a rename never duplicates.
     { name: 'sourceHandle', type: 'text', unique: true, index: true, access: importerRecorded, admin: { readOnly: true } },
