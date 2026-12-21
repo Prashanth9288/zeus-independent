@@ -3,6 +3,8 @@
 // search-engine code and these headers both read; it stays false until the owner approves public launch (AP-31).
 export type SecurityHeader = { key: string; value: string }
 
+// Next.js reads next.config.ts headers() when it builds, so changing this switch takes effect with the next build, as
+// robots.txt does (src/app/robots.ts). Keep it a constant; a value read at run time would not reach the header.
 export function isIndexingOn(): boolean {
   return false
 }
