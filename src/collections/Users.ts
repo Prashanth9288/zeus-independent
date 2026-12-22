@@ -11,12 +11,20 @@ import {
   type PayloadRequest,
 } from 'payload'
 
+import { sql } from '@payloadcms/db-postgres'
+
 import { passwordProblem } from '../access/password-policy'
 import { twoFactorEndpoints } from '../auth/two-factor/endpoints'
 import { twoFactorBeforeLogin, twoFactorBeforeOperation } from '../auth/two-factor/service'
 import { can, ROLES } from '../access/roles'
+import { authCookieSettings } from '../plugins/auth-hardening'
+import { checkAuthRequest, createAuthLimits } from '../server/security/auth-limits'
+import { clientAddress } from '../server/security/client-address'
 
 const LAST_OWNER = 'There must always be at least one owner.'
+const KEY_SYSTEM_ONLY = 'Only the system account may have an API key.'
+const MIN_API_KEY_LENGTH = 32
+const KEY_TOO_SHORT = `An API key must be at least ${MIN_API_KEY_LENGTH} characters long.`
 
 // Only the owner manages people: creating, deleting, unlocking, changing a role, and API keys.
 const ownerOnly: Access = ({ req }) => can(req.user?.role, 'users:manage')
@@ -27,6 +35,19 @@ const nobodyField: FieldAccess = () => false
 const ownerAllOthersOwn: Access = ({ req: { user } }) => {
   if (!user) return false
   return can(user.role, 'users:manage') ? true : { id: { equals: user.id } }
+}
+
+// B-2.4 go-live item 6: two requests at the same instant could each count the other owner and both go ahead, leaving
+// none. Whoever may remove an owner first takes this lock inside its own transaction, so the second waits until the
+// first has finished and then counts what the first left. The lock ends with the transaction.
+const OWNER_CHANGE_LOCK = 724_001
+type Sessions = { sessions?: Record<string, { db?: { execute(query: unknown): Promise<unknown> } } | undefined> }
+async function lockOwnerChanges(req: PayloadRequest): Promise<void> {
+  const transaction = req.transactionID ? await req.transactionID : undefined
+  const db = transaction ? (req.payload.db as unknown as Sessions).sessions?.[String(transaction)]?.db : undefined
+  // Without its own transaction the lock would end at once and protect nothing, so refuse rather than guess.
+  if (!db) throw new APIError('An owner can only be changed inside a database transaction.', 500)
+  await db.execute(sql`SELECT pg_advisory_xact_lock(${OWNER_CHANGE_LOCK})`)
 }
 
 const ownersOtherThan = async (req: PayloadRequest, id: number | string): Promise<number> =>
@@ -52,21 +73,37 @@ const beforeValidate: CollectionBeforeValidateHook = async ({ data, operation, o
     const { totalDocs } = await req.payload.count({ collection: 'users', overrideAccess: true, req })
     if (totalDocs === 0) return { ...data, role: 'owner' }
   }
-  if (
-    operation === 'update' &&
-    originalDoc?.role === 'owner' &&
-    data.role !== undefined &&
-    data.role !== 'owner' &&
-    (await ownersOtherThan(req, originalDoc.id)) === 0
-  ) {
-    throw new APIError(LAST_OWNER, 400)
+  // B-2.4 go-live item 5: an API key only on the system account, and never a short one.
+  const role = data.role ?? originalDoc?.role
+  const keyOn = data.enableAPIKey ?? originalDoc?.enableAPIKey
+  if (keyOn === true && role !== 'system') throw new APIError(KEY_SYSTEM_ONLY, 400)
+  if (keyOn === true && typeof data.apiKey === 'string' && data.apiKey.length < MIN_API_KEY_LENGTH) {
+    throw new APIError(KEY_TOO_SHORT, 400)
+  }
+
+  if (operation === 'update' && originalDoc?.role === 'owner' && data.role !== undefined && data.role !== 'owner') {
+    await lockOwnerChanges(req)
+    if ((await ownersOtherThan(req, originalDoc.id)) === 0) throw new APIError(LAST_OWNER, 400)
   }
   return data
 }
 
 // The new password of a reset is never passed to beforeValidate (it gets the stored account and no password),
 // so the 12-character rule is applied here, before the reset starts.
-const beforeOperation: CollectionBeforeOperationHook = ({ args, operation }) => {
+// B-2.4 go-live item 2: sign-in attempts and reset requests from outside are limited (src/server/security/auth-limits.ts).
+const authLimits = createAuthLimits()
+
+const beforeOperation: CollectionBeforeOperationHook = ({ args, operation, req }) => {
+  if ((operation === 'login' || operation === 'forgotPassword') && req.payloadAPI !== 'local') {
+    const email = (args as { data?: { email?: unknown } }).data?.email
+    const refused = checkAuthRequest(
+      authLimits,
+      operation,
+      { address: clientAddress(req.headers), email: typeof email === 'string' ? email : '' },
+      Date.now(),
+    )
+    if (refused) throw new APIError(refused.message, refused.status)
+  }
   if (operation !== 'resetPassword') return
   const problem = passwordProblem((args as { data?: { password?: unknown } }).data?.password)
   if (problem) throw new APIError(problem, 400)
@@ -76,7 +113,9 @@ const beforeDelete: CollectionBeforeDeleteHook = async ({ id, req }) => {
   const account = await req.payload.findByID({
     collection: 'users', depth: 0, disableErrors: true, id, overrideAccess: true, req,
   })
-  if (account?.role === 'owner' && (await ownersOtherThan(req, id)) === 0) throw new APIError(LAST_OWNER, 400)
+  if (account?.role !== 'owner') return
+  await lockOwnerChanges(req)
+  if ((await ownersOtherThan(req, id)) === 0) throw new APIError(LAST_OWNER, 400)
 }
 
 // The importer signs in with its API key, never a password. This runs only after the password was right,
@@ -103,6 +142,10 @@ export const Users: CollectionConfig = {
     maxLoginAttempts: 5,
     // For the importer's "system" account only, in practice: the owner switches it on.
     useAPIKey: true,
+    // B-2.4 go-live item 1: the sign-in token travels only in its HttpOnly cookie, never in an answer a page script
+    // can read; SameSite=Lax, and Secure once the admin has an https address (src/plugins/auth-hardening.ts).
+    removeTokenFromResponses: true,
+    cookies: authCookieSettings(process.env),
   },
   access: {
     admin: ({ req }) => can(req.user?.role, 'admin:login'),

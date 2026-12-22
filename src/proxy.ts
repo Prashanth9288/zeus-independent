@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server'
 
+import { clientAddress } from '@/server/security/client-address'
 import { guardRequest } from '@/server/security/page-guard'
 
 // B-2.4: the Next.js request guard (Next 16 renamed middleware to proxy; it runs on Node). The rules are in
@@ -9,15 +10,6 @@ const MESSAGES: Record<number, string> = {
   403: 'This page is not available here.',
   429: 'Too many tries. Please wait a minute.',
   500: 'This page is not available right now.',
-}
-
-// The address the host saw: its own X-Real-IP, else the last X-Forwarded-For entry (the one the host appended; a visitor
-// can write anything in front of it).
-function clientAddress(headers: Headers): string {
-  const real = headers.get('x-real-ip')?.trim()
-  if (real) return real
-  const hops = (headers.get('x-forwarded-for') ?? '').split(',').map((hop) => hop.trim()).filter(Boolean)
-  return hops.at(-1) ?? 'unknown'
 }
 
 export function proxy(request: NextRequest): NextResponse {
