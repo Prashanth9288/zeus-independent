@@ -28,6 +28,8 @@ export const SEND_TIMEOUT_MS = 10_000
 export const MAX_WEBHOOK_BYTES = 64 * 1024
 /** Messages read from one webhook body; Meta sends one or a few, so more is a flood. */
 export const MAX_MESSAGES_PER_BODY = 20
+/** Tries for one message whose card failed for now; after that it is given up (refused) and Meta is answered 200. */
+export const MAX_ATTEMPTS = 5
 /** Cards to one sender in one hour. */
 export const CARDS_PER_SENDER_PER_HOUR = 5
 
@@ -153,6 +155,20 @@ export class SendRefused extends Error {
   }
 }
 
+/** The card certainly did not leave: a check before the send, or a connection that was never made. */
+export class NotSent extends Error {
+  constructor(
+    reason: string,
+    readonly retryable: boolean,
+  ) {
+    super(`The card was not sent: ${reason}`)
+    this.name = 'NotSent'
+  }
+}
+
+// Errors of a connection that never reached Meta, so nothing was sent.
+const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'])
+
 const PHONE = /^\d{6,15}$/
 // A refusal from Meta can repeat the number it was sent to; the error keeps the reason and drops any long digit run.
 const withoutNumbers = (text: string) => text.replace(/\+?\d[\d\s-]{5,}\d/g, '<number>')
@@ -163,7 +179,7 @@ export function createCloudApiTransport(settings: WhatsAppSettings, send: typeof
   return {
     name: 'cloud-api',
     async send({ to, replyTo, card }) {
-      if (!PHONE.test(to)) throw new Error('The card was not sent: the recipient is not a phone number.')
+      if (!PHONE.test(to)) throw new NotSent('the recipient is not a phone number', false)
       const body: Record<string, unknown> = { messaging_product: 'whatsapp', recipient_type: 'individual', to }
       if (replyTo) body.context = { message_id: replyTo }
       if (card.imageUrl) {
@@ -173,12 +189,19 @@ export function createCloudApiTransport(settings: WhatsAppSettings, send: typeof
         body.type = 'text'
         body.text = { body: card.caption, preview_url: true }
       }
-      const response = await send(endpoint, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${settings.accessToken}`, 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-      })
+      let response: Response
+      try {
+        response = await send(endpoint, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${settings.accessToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+        })
+      } catch (error) {
+        const code = (error as { cause?: { code?: unknown } }).cause?.code
+        if (typeof code === 'string' && NEVER_CONNECTED.has(code)) throw new NotSent(`no connection to Meta (${code})`, true)
+        throw error // a timeout or a broken connection: the card may have gone out
+      }
       const answer = (await response.json().catch(() => ({}))) as {
         messages?: { id?: string }[]
         error?: { message?: string }
@@ -198,8 +221,12 @@ export function createCloudApiTransport(settings: WhatsAppSettings, send: typeof
 export interface SentLog {
   /** True the first time a key is seen (the caller sends); false after that. */
   claim(key: string): Promise<boolean>
-  /** Gives a key back after a send Meta refused for now, so the next delivery of the same message can try again. */
-  release(key: string): Promise<void>
+  /**
+   * Gives a key back after a card that failed for now (Meta's 429 or 5xx, no connection, or the watch could not be
+   * read), so the next delivery of the same message can try again. Returns false, and keeps the key, once the key has
+   * been given back MAX_ATTEMPTS times: the message is then given up.
+   */
+  release(key: string): Promise<boolean>
 }
 
 /**
@@ -208,6 +235,7 @@ export interface SentLog {
  */
 export function createMemorySentLog(max = 10_000): SentLog {
   const keys = new Set<string>()
+  const released = new Map<string, number>()
   return {
     async claim(key) {
       if (keys.has(key)) return false
@@ -216,7 +244,12 @@ export function createMemorySentLog(max = 10_000): SentLog {
       return true
     },
     async release(key) {
+      const count = (released.get(key) ?? 0) + 1
+      if (count > MAX_ATTEMPTS) return false
+      released.set(key, count)
+      if (released.size > max) released.delete(released.keys().next().value as string)
       keys.delete(key)
+      return true
     },
   }
 }
@@ -225,9 +258,11 @@ export function createMemorySentLog(max = 10_000): SentLog {
 // Attach the card to one visitor message
 
 export type InboundMessage = { from: string; messageId: string; text: string }
-// failed: Meta refused for now (429 or 5xx), or the watch could not be read; the key is given back and the webhook answers 503, so Meta delivers the
-// message again. refused: a lasting refusal (another 4xx); unconfirmed: a timeout or network error, after which Meta
-// may still have sent the card. In both the key is kept, so a later delivery never sends a second card.
+// failed: the card failed for now (Meta's 429 or 5xx, no connection to Meta, or the watch could not be read); the key
+// is given back and the webhook answers 503, so Meta delivers the message again. refused: a lasting refusal (another
+// 4xx, a bad recipient) or the MAX_ATTEMPTS-th failure. unconfirmed: a timeout or a connection broken during the send,
+// after which Meta may still have sent the card. In refused and unconfirmed the key is kept, so a later delivery never
+// sends a second card.
 export type CardOutcome =
   | 'sent'
   | 'duplicate'
@@ -280,8 +315,7 @@ export async function attachWatchCard(message: InboundMessage, deps: CardDeps): 
     card = buildWatchCard(page, deps.base, code.kind === 'sell' ? `ZI-SELL-${code.handle}` : `ZI-${code.handle}`)
   } catch (error) {
     // Nothing was sent: give the key back, and the webhook answers 503 so Meta delivers the message again.
-    await deps.sentLog.release(key)
-    return done(deps, 'failed', message.messageId, reasonOf(error))
+    return retryLater(deps, key, message.messageId, error)
   }
 
   try {
@@ -289,15 +323,20 @@ export async function attachWatchCard(message: InboundMessage, deps: CardDeps): 
     deps.senderLimit.allow(message.from, Date.now())
     return done(deps, 'sent', message.messageId)
   } catch (error) {
-    if (error instanceof SendRefused) {
+    if (error instanceof SendRefused || error instanceof NotSent) {
       if (!error.retryable) return done(deps, 'refused', message.messageId, reasonOf(error))
-      await deps.sentLog.release(key)
-      return done(deps, 'failed', message.messageId, reasonOf(error))
+      return retryLater(deps, key, message.messageId, error)
     }
     // A timeout or a network error: Meta may have sent the card, so the key is kept and the card counted.
     deps.senderLimit.allow(message.from, Date.now())
     return done(deps, 'unconfirmed', message.messageId, reasonOf(error))
   }
+}
+
+// 'failed' (the key given back, the webhook answers 503), or 'refused' once the message has had MAX_ATTEMPTS tries.
+async function retryLater(deps: CardDeps, key: string, messageId: string, error: unknown): Promise<CardOutcome> {
+  const again = await deps.sentLog.release(key)
+  return done(deps, again ? 'failed' : 'refused', messageId, reasonOf(error))
 }
 
 const reasonOf = (error: unknown): string =>
@@ -391,9 +430,11 @@ async function readLimited(request: Request, max: number): Promise<string | null
 
 /**
  * One webhook POST from Meta: refuse a body over 64 KB (413) or without a valid signature (403), then send a card for
- * every text message to our number in it. Answers 503 when Meta refused a card for now ('failed'), so Meta delivers the
- * body again: the sent log turns the cards that did go out into 'duplicate' then, and the refused one is tried again.
- * Otherwise 200, also after a lasting refusal or a timeout, which a second delivery would not mend.
+ * every text message to our number in it. Answers 503 when a card failed for now ('failed': Meta's 429 or 5xx, no
+ * connection, or the watch could not be read), so Meta delivers the body again: the sent log turns the cards that did
+ * go out into 'duplicate' then, and the failed one is tried again, at most MAX_ATTEMPTS times. Otherwise 200, also
+ * after a lasting refusal or a timeout, which a second delivery would not mend. The sent log lives in this server's
+ * memory, so after a restart a re-delivered body can send a card a second time (the shared table is held).
  */
 export async function handleWebhookPost(request: Request, settings: WhatsAppSettings, deps: CardDeps): Promise<Response> {
   const declared = Number(request.headers.get('content-length') ?? '0')

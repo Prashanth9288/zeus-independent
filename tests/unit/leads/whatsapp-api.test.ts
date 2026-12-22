@@ -11,7 +11,9 @@ import {
   createMemorySentLog,
   createSenderLimiter,
   findCode,
+  MAX_ATTEMPTS,
   MAX_MESSAGES_PER_BODY,
+  NotSent,
   SendRefused,
   handleWebhookPost,
   pageDataFinder,
@@ -204,11 +206,34 @@ describe('attachWatchCard', () => {
     const d = deps()
     for (let i = 0; i < 4; i++) expect(await attachWatchCard({ from: CUSTOMER, messageId: `wamid.R${i}`, text: `ZI-${page.watch.handle}` }, d)).toBe('sent')
     const send = vi.spyOn(d.transport, 'send')
-    for (let i = 0; i < 6; i++) send.mockRejectedValueOnce(new SendRefused(503, 'busy'))
+    for (let i = 0; i < MAX_ATTEMPTS; i++) send.mockRejectedValueOnce(new SendRefused(503, 'busy'))
     const fifth = { from: CUSTOMER, messageId: 'wamid.R4', text: `ZI-${page.watch.handle}` }
-    for (let i = 0; i < 6; i++) expect(await attachWatchCard(fifth, d)).toBe('failed')
+    for (let i = 0; i < MAX_ATTEMPTS; i++) expect(await attachWatchCard(fifth, d)).toBe('failed')
     expect(await attachWatchCard(fifth, d)).toBe('sent')
     expect(await attachWatchCard({ from: CUSTOMER, messageId: 'wamid.R5', text: `ZI-${page.watch.handle}` }, d)).toBe('limited')
+  })
+  it('a send that never started (bad recipient) is refused, not unconfirmed, and nothing was sent', async () => {
+    const page = await samplePage()
+    const d = deps()
+    vi.spyOn(d.transport, 'send').mockRejectedValueOnce(new NotSent('the recipient is not a phone number', false))
+    expect(await attachWatchCard({ from: CUSTOMER, messageId: 'wamid.N1', text: `ZI-${page.watch.handle}` }, d)).toBe('refused')
+  })
+  it('a connection that was never made (retryable NotSent) gives the key back', async () => {
+    const page = await samplePage()
+    const d = deps()
+    vi.spyOn(d.transport, 'send').mockRejectedValueOnce(new NotSent('connection refused', true))
+    const message = { from: CUSTOMER, messageId: 'wamid.N2', text: `ZI-${page.watch.handle}` }
+    expect(await attachWatchCard(message, d)).toBe('failed')
+    expect(await attachWatchCard(message, d)).toBe('sent')
+  })
+  it('gives up on one message after MAX_ATTEMPTS failed tries, so Meta is not answered 503 for days', async () => {
+    const page = await samplePage()
+    const d = deps({ findWatchPage: async () => { throw new Error('broken record') } })
+    const message = { from: CUSTOMER, messageId: 'wamid.G1', text: `ZI-${page.watch.handle}` }
+    const outcomes = []
+    for (let i = 0; i < MAX_ATTEMPTS + 2; i++) outcomes.push(await attachWatchCard(message, d))
+    expect(outcomes.slice(0, MAX_ATTEMPTS)).toEqual(Array(MAX_ATTEMPTS).fill('failed'))
+    expect(outcomes.slice(MAX_ATTEMPTS)).toEqual(['refused', 'duplicate'])
   })
   it('a sell code gets the card with the sell code', async () => {
     const page = await samplePage()
@@ -293,6 +318,17 @@ describe('the real transport (Meta Cloud API, off until AP-40)', () => {
     await createCloudApiTransport(SETTINGS, send as unknown as typeof fetch).send({ to: CUSTOMER, key: 'k', card: { ...card, imageUrl: null } })
     expect(JSON.parse(String(send.mock.calls[0]![1]!.body))).toMatchObject({ type: 'text', text: { body: card.caption, preview_url: true } })
   })
+  it('turns a connection that was never made into a retryable NotSent', async () => {
+    const send = vi.fn(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }) })
+    const error = await createCloudApiTransport(SETTINGS, send as unknown as typeof fetch).send({ to: CUSTOMER, key: 'k', card }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(NotSent)
+    expect((error as NotSent).retryable).toBe(true)
+  })
+  it('leaves a timeout as it is (the card may have gone out)', async () => {
+    const send = vi.fn(async () => { throw new DOMException('timed out', 'TimeoutError') })
+    const error = await createCloudApiTransport(SETTINGS, send as unknown as typeof fetch).send({ to: CUSTOMER, key: 'k', card }).catch((e: unknown) => e)
+    expect(error).not.toBeInstanceOf(NotSent)
+  })
   it('throws on a refusal without the token or the customer number in the message', async () => {
     const send = vi.fn(async () => new Response(JSON.stringify({ error: { message: `bad number ${CUSTOMER}` } }), { status: 400 }))
     const transport = createCloudApiTransport(SETTINGS, send as unknown as typeof fetch)
@@ -304,7 +340,7 @@ describe('the real transport (Meta Cloud API, off until AP-40)', () => {
   it('refuses to send to anything that is not a phone number', async () => {
     const send = vi.fn()
     const transport = createCloudApiTransport(SETTINGS, send as unknown as typeof fetch)
-    await expect(transport.send({ to: '+1 555/../x', key: 'k', card })).rejects.toThrow(/phone number/)
+    await expect(transport.send({ to: '+1 555/../x', key: 'k', card })).rejects.toBeInstanceOf(NotSent)
     expect(send).not.toHaveBeenCalled()
   })
 })
