@@ -131,9 +131,11 @@ below only prints the record. **Nothing in A-2.6 has touched a real store:** its
   where the file is, with its link.
 - **The photo-link rule gained a step.** `imageLinkProblem(url, status, contentType, shopPrefix?)` and the save hook
   `makeCheckImageLink(head, getPrefix?)` take the shop's folder; with it set, a link to another shop's file, or with a dot
-  segment or an encoded dot, slash or backslash in the path, is refused. Unset, behaviour is exactly as before. This step has
-  no example in `tests/vectors/image-link.json` (it needs a setting), so **the Python twin `importers/zi_importers/common/links.py`
-  (A-1.6) must take the same step when A-2.6 and A-1.6 meet.**
+  segment or an encoded dot, slash or backslash in the path, is refused. Unset, behaviour is exactly as before. The Python
+  twin takes the same step: `image_link_problem(url, status, content_type, shop_prefix=None)`, `is_usable_image` and
+  `is_valid_shop_prefix` in `importers/zi_importers/common/links.py`. Both read the `shopCases` and `shopPrefixes` examples
+  in `tests/vectors/image-link.json`. An importer that judges photo links must pass the shop's folder itself: the Python
+  rule does not read the setting.
 - **Command.** `pnpm tsx src/server/photos/upload-photo.ts --brand <handle> (--file <path> | --address <https address>)
   --alt "..." --credit "..." --source "https://..." [--apply] [--live]`. Exit 0 done or dry run, 1 refused or failed, 2 the
   command was not written correctly. It reads `.env` only when run as a command, never when imported, and never prints the

@@ -1,5 +1,5 @@
 {
-  "about": "Shared examples for the photo-link rule (contract C6). A photo link is usable only if it is an https address on cdn.shopify.com, Shopify answered it with status 200, and the answer's content type is an image. Written by A-1.5; read by tests/unit/rules/image-link.test.ts and by the Python test of A-1.6 (importers/tests/test_links.py). Each case: url, status (the HTTP status of the answer, or null for no answer), contentType (the Content-Type header, or null), the expected answer 'usable', and why. Only address text is checked: nothing here is fetched. Hidden characters (zero-width, no-break space, line separators and so on) are tested in the TypeScript file, which builds them from code points, so this file stays plain visible text.",
+  "about": "Shared examples for the photo-link rule (contract C6). A photo link is usable only if it is an https address on cdn.shopify.com, Shopify answered it with status 200, and the answer's content type is an image. Written by A-1.5; read by tests/unit/rules/image-link.test.ts and by the Python test of A-1.6 (importers/tests/test_links.py). Each case: url, status (the HTTP status of the answer, or null for no answer), contentType (the Content-Type header, or null), the expected answer 'usable', and why. Only address text is checked: nothing here is fetched. Hidden characters (zero-width, no-break space, line separators and so on) are tested in the TypeScript file, which builds them from code points, so this file stays plain visible text. A second step is taken when this shop's own folder is known (ZI_SHOP_FILES_PREFIX): 'shopCases' hold url, shopPrefix (null when the setting is not set), usable and why, each judged with status 200 and type image/jpeg; 'shopPrefixes' list settings and whether each names one shop's folder.",
   "cases": [
     { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files/fpj-cb-1.jpg?v=1700000000", "status": 200, "contentType": "image/jpeg", "usable": true, "why": "a normal Shopify file link" },
     { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files/ming-17-03.png", "status": 200, "contentType": "image/png", "usable": true, "why": "a png" },
@@ -58,5 +58,51 @@
     { "url": "https://cdn.shopify.com/s/files/a.jpg", "status": 200, "contentType": "image/png\n", "usable": false, "why": "a line break after the type (Python's $ would let it pass; the rule uses a full match)" },
     { "url": "https://cdn.shopify.com/s/files/a.jpg", "status": 200, "contentType": "", "usable": false, "why": "empty content type" },
     { "url": "https://cdn.shopify.com/s/files/a.jpg", "status": 200, "contentType": null, "usable": false, "why": "no content type" }
+  ],
+  "shopCases": [
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files/a.jpg?v=1700000000", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": true, "why": "a file inside the shop's folder" },
+    { "url": "https://CDN.Shopify.com/s/files/1/0001/2345/6789/files/a.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": true, "why": "capital letters in the host name" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/9999/files/a.jpg", "shopPrefix": null, "usable": true, "why": "no setting: any shop's file, as before" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/9999/files/a.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "another shop" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/67890/files/a.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "a shop whose number starts the same" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/files/a.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "a shorter family folder" },
+    { "url": "https://cdn.shopify.com", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "no path at all" },
+    { "url": "https://cdn.shopify.com/", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "the root" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "the shop folder with no file in it" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/?v=1", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "the shop folder with only a query" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/#a", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "the shop folder with only a hash" },
+    { "url": "https://cdn.shopify.com/other.jpg?x=/s/files/1/0001/2345/6789/files/a.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "the folder only in the query" },
+    { "url": "https://cdn.shopify.com/other.jpg#/s/files/1/0001/2345/6789/files/a.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "the folder only after a hash" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/../9999/files/a.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "dot-dot out of the folder" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/./files/a.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "a single dot segment" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files/..", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "dot-dot at the very end" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/%2e%2e/9999/files/a.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "an encoded dot-dot" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/%2E%2E/9999/files/a.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "an encoded dot-dot in capitals" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files%2F..%2F9999/a.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "an encoded slash" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files%5Ca.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": false, "why": "an encoded backslash" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files/a%20b.jpg", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": true, "why": "an encoded space is an ordinary file name" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files/a.jpg?next=/../x", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": true, "why": "dots and slashes in the query are not part of the path" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files/a.jpg?p=%2e%2e%2f", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": true, "why": "codes in the query are not part of the path" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files/a.jpg#/../", "shopPrefix": "/s/files/1/0001/2345/6789/", "usable": true, "why": "dots after a hash are not part of the path" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files/a.jpg", "shopPrefix": "", "usable": false, "why": "an empty setting is not a folder" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files/a.jpg", "shopPrefix": "/s/files/", "usable": false, "why": "a setting too short to name one shop" },
+    { "url": "https://cdn.shopify.com/s/files/1/0001/2345/6789/files/a.jpg", "shopPrefix": "/s/files/1/0001/2345/6789", "usable": false, "why": "a setting with no closing slash" }
+  ],
+  "shopPrefixes": [
+    { "value": "/s/files/1/0001/2345/6789/", "valid": true },
+    { "value": "/s/files/1/1234/5678/", "valid": true },
+    { "value": "/s/files/1/0001/2345/6789/9999/", "valid": true },
+    { "value": "", "valid": false },
+    { "value": "/s/files/1/0001/", "valid": false },
+    { "value": "/s/files/1/0001/2345/6789", "valid": false },
+    { "value": "s/files/1/0001/2345/6789/", "valid": false },
+    { "value": "/s/files/1/0001/../6789/", "valid": false },
+    { "value": "/s/files/1/0001/2345/abcd/", "valid": false },
+    { "value": "/S/Files/1/0001/2345/6789/", "valid": false },
+    { "value": "/s/files/1/0001/2345/6789 /", "valid": false },
+    { "value": "cdn.shopify.com/s/files/1/0001/2345/6789/", "valid": false },
+    { "value": "/s/files/1/0001/2345/6789/?x=1", "valid": false },
+    { "value": "/s/files/1//0001/2345/6789/", "valid": false },
+    { "value": "/s/files/1/0001/2345/6789/\n", "valid": false }
   ]
 }
