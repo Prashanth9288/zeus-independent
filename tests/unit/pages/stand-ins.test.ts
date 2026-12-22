@@ -144,9 +144,9 @@ describe('C8 the admin components are registered by file path, so the files and 
     ['PhotoUploader', PhotoUploader, PhotoUploaderDefault, 'A-2.7'],
   ] as const
   // A component stops being a stand-in when its package replaces it (A-1.8 for TakeDownButton, A-1.14 for
-  // ActivateBrandButton). The file, both exports and "no props" stay pinned for every one; only a component that is
+  // ActivateBrandButton, A-2.7 for PhotoUploader). The file, both exports and "no props" stay pinned for every one; only a component that is
   // still a stand-in says "not built yet".
-  const replaced: readonly string[] = ['TakeDownButton', 'ActivateBrandButton']
+  const replaced: readonly string[] = ['TakeDownButton', 'ActivateBrandButton', 'PhotoUploader']
   it.each(components)('%s is a file in src/components/admin with a named and a default export, and no props', (name, named, other, later) => {
     expect(existsSync(join(root, 'src', 'components', 'admin', `${name}.tsx`))).toBe(true)
     expect(other).toBe(named)
@@ -175,7 +175,7 @@ describe('the Images table stand-in (A-1.7 finishes it)', () => {
 
   it('is the photos table, with exactly these fields in this order', () => {
     expect(Images.slug).toBe('images')
-    expect(names).toEqual(['watch', 'brand', 'url', 'position', 'alt', 'credit', 'sourceUrl', 'permission', 'fillFrame'])
+    expect(names).toEqual(['watch', 'brand', 'url', 'position', 'alt', 'credit', 'sourceUrl', 'photoUploader', 'permission', 'fillFrame'])
   })
   it('points at the watch and the brand, and keeps the link and the permission state, never the pixels', () => {
     expect(field('watch')).toMatchObject({ type: 'relationship', relationTo: 'watches', required: true })
