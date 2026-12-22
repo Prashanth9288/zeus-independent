@@ -64,7 +64,8 @@ export async function recordQuoteLead(
     attemptLimiter = defaultAttemptLimiter,
     now = Date.now,
   }: {
-    /** The database, or a way to open it: it is opened only for a request that passed every other check. */
+    /** The database, or a way to open it: opened only after the body checks; the stored-request limits are charged
+     * after the watch lookup. */
     payload: Payload | (() => Promise<Payload>)
     enabled: boolean
     wording: string
@@ -119,6 +120,10 @@ export async function recordQuoteLead(
   if (!watch) return reply(400, 'unknown watch')
   const brand = typeof watch.brand === 'object' && watch.brand !== null ? (watch.brand as { id: unknown }).id : watch.brand
 
+  // Looked at again first: posts in a burst may all have passed the first look, and a visitor must not lose a slot to
+  // a request that is then refused for everybody. Nothing waits between this look and the two charges.
+  const everybodyWaits = floodLimiter.waitS(EVERYBODY, at)
+  if (everybodyWaits > 0) return tooMany(everybodyWaits)
   const mine = limiter.allow(visitor, at)
   if (!mine.allowed) return tooMany(mine.retryAfterS)
   const everybody = floodLimiter.allow(EVERYBODY, at)

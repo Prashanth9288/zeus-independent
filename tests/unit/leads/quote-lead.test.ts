@@ -143,7 +143,7 @@ describe('recordQuoteLead', () => {
     expect([first.response.status, second.response.status]).toEqual([201, 429])
   })
 
-  it('does not lock out a visitor who corrects a mistake: only a stored request counts against the limits', async () => {
+  it('does not lock out a visitor who corrects a mistake: only a stored request counts against the stored-request limits', async () => {
     const limiter = createRateLimiter({ limit: 1, windowMs: 60_000 })
     const floodLimiter = createRateLimiter({ limit: 1, windowMs: 60_000, maxVisitors: 1 })
     const fake = fakePayload()
@@ -157,6 +157,19 @@ describe('recordQuoteLead', () => {
     for (let i = 0; i < 5; i++) expect((await send('{junk', { floodLimiter: flood }, { 'x-forwarded-for': `198.51.100.${i}` })).response.status).toBe(400)
     expect((await send(valid, { floodLimiter: flood })).response.status).toBe(201)
     expect((await send(valid, { floodLimiter: flood }, { 'x-forwarded-for': '198.51.100.99' })).response.status).toBe(429)
+  })
+
+  it('charges the visitor nothing when the limit for everybody refuses at the last moment', async () => {
+    // A burst of posts can all pass the first look while everybody's last slot is taken by another one.
+    let looks = 0
+    const floodLimiter = {
+      waitS: () => (looks++ === 0 ? 0 : 30),
+      allow: () => ({ allowed: false, retryAfterS: 30 }),
+      size: () => 1,
+    }
+    const limiter = createRateLimiter({ limit: 1, windowMs: 60_000 })
+    expect((await send(valid, { limiter, floodLimiter })).response.status).toBe(429)
+    expect((await send(valid, { limiter })).response.status).toBe(201)
   })
 
   it('still stops a flood of refused posts from one visitor', async () => {
@@ -174,7 +187,8 @@ describe('recordQuoteLead', () => {
     try {
       const { response } = await send(valid, {}, {}, fakePayload({ failCreate: true }))
       expect(response.status).toBe(500)
-      const text = await response.text() + JSON.stringify(errors.mock.calls)
+      // String() keeps an Error's message, which JSON.stringify would drop.
+      const text = (await response.text()) + errors.mock.calls.flat().map(String).join(' ')
       for (const secret of ['Test Visitor', '+15550100123', 'visitor@example.test']) expect(text).not.toContain(secret)
       expect(errors).toHaveBeenCalled()
     } finally {
@@ -225,7 +239,7 @@ describe('recordQuoteLead', () => {
     }
   })
 
-  it('accepts a post from the storefront through the App Proxy', async () => {
+  it('accepts a post whose Origin is the storefront (zeuskicks.com)', async () => {
     expect((await send(valid, {}, { origin: 'https://zeuskicks.com' })).response.status).toBe(201)
   })
 
