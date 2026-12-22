@@ -22,8 +22,9 @@ export const Images: CollectionConfig = {
     defaultColumns: ['url', 'watch', 'brand', 'position', 'permission'],
     components: {
       edit: {
-        // Registered by file path; A-1.8 and A-2.7 replace what is inside these files and never move them (C8).
-        beforeDocumentControls: ['/components/admin/TakeDownButton#TakeDownButton', '/components/admin/PhotoUploader#PhotoUploader'],
+        // Registered by file path; A-1.8 replaced what is inside this file and never moved it (C8). The upload panel is
+        // a field in the form (below): it is far taller than the 44 px row these controls sit in.
+        beforeDocumentControls: ['/components/admin/TakeDownButton#TakeDownButton'],
       },
     },
   },
@@ -40,6 +41,12 @@ export const Images: CollectionConfig = {
     // R9: a photo is shown only with permission, a credit line and a source link (src/domain/rules/image-rights.ts).
     { name: 'credit', type: 'text' },
     { name: 'sourceUrl', type: 'text' },
+    // A-2.7: the upload panel. A 'ui' field stores nothing (no column, no migration). It sits after the fields it reads.
+    {
+      name: 'photoUploader',
+      type: 'ui',
+      admin: { disableListColumn: true, components: { Field: '/components/admin/PhotoUploader#PhotoUploader' } },
+    },
     {
       name: 'permission',
       type: 'select',

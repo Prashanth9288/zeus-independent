@@ -26,7 +26,11 @@ describe('the photos table', () => {
   })
 
   describe('admin components, registered by file path', () => {
-    const registered = Images.admin?.components?.edit?.beforeDocumentControls ?? []
+    // The Take down button sits in the control row. The upload panel is a field in the form since A-2.7: it is far taller
+    // than that 44 px row (the overlap A-1.14 found with the Activate button).
+    const controls = Images.admin?.components?.edit?.beforeDocumentControls ?? []
+    const upload = Images.fields.find((field) => 'name' in field && field.name === 'photoUploader')
+    const registered = [...controls, upload?.type === 'ui' ? upload.admin?.components?.Field : undefined]
 
     it.each(['TakeDownButton', 'PhotoUploader'])('%s is registered as a path inside src/, naming its export', (name) => {
       const path = `/components/admin/${name}#${name}`
@@ -39,7 +43,12 @@ describe('the photos table', () => {
     })
 
     it('registers nothing else', () => {
-      expect(registered).toHaveLength(2)
+      expect(controls).toEqual(['/components/admin/TakeDownButton#TakeDownButton'])
+      expect(Images.fields.filter((field) => field.type === 'ui')).toHaveLength(1)
+    })
+
+    it('draws the upload panel in the form, with no column of its own in the list', () => {
+      expect(upload).toMatchObject({ type: 'ui', admin: { disableListColumn: true } })
     })
   })
 })
