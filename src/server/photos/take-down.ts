@@ -11,8 +11,8 @@ export type PhotoDoc = { id: number | string; permission?: string | null; [field
 export type Caller = { id: number | string; email?: string | null; role?: Role | null }
 
 /**
- * The part of Payload's local API this service uses. It has no delete on purpose. 'images' is not in the generated
- * collection list until Person B's tables arrive (B-1.3), so the route casts the real Payload object to this type once.
+ * The part of Payload's local API this service uses. It has no delete on purpose. The route casts the real Payload
+ * object to this narrow type once.
  */
 export interface PhotosPayload {
   findByID(args: {

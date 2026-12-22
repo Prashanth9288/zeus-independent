@@ -96,8 +96,8 @@ export function imageLinkProblem(
   }
 
   // A-2.6: when this shop's folder is known, the file must be inside it. Without it (undefined) any shop's file on
-  // cdn.shopify.com is accepted, as before. This step needs a runtime setting, so it has no shared example in
-  // tests/vectors/image-link.json; the Python twin takes it when it meets this change.
+  // cdn.shopify.com is accepted, as before. The Python twin takes the same step, and the shared examples for it are
+  // 'shopCases' and 'shopPrefixes' in tests/vectors/image-link.json.
   if (shopPrefix !== undefined) {
     const shopProblem = shopFolderProblem(hostEnd === -1 ? '' : rest.slice(hostEnd), shopPrefix)
     if (shopProblem) return shopProblem

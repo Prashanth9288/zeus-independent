@@ -2,9 +2,10 @@
 // includes another shop's files. With the shop's prefix (ZI_SHOP_FILES_PREFIX, for example /s/files/1/0001/2345/6789/)
 // a link must lie inside that shop's own folder, so another shop's address is refused before any request is made.
 //
-// This is a step the TypeScript rule takes with a runtime setting; the shared examples in tests/vectors/image-link.json
-// are unchanged and still agree with the Python twin (importers/zi_importers/common/links.py, A-1.6), which takes the
-// no-prefix steps. The Python twin gets the same prefix step when it meets this change (written in the evidence file).
+// The Python twin (importers/zi_importers/common/links.py, A-1.6) takes the same step; both read the 'shopCases' and
+// 'shopPrefixes' examples in tests/vectors/image-link.json.
+import { readFileSync } from 'node:fs'
+
 import { describe, expect, it, vi } from 'vitest'
 
 import { imageLinkProblem, isValidShopPrefix } from '@/domain/rules/image-link'
@@ -183,5 +184,26 @@ describe('the save hook with a shop prefix', () => {
       run(makeCheckImageLink(head, () => PREFIX), { data, originalDoc: { url: other }, operation: 'update' }),
     ).resolves.toBe(data)
     expect(head).not.toHaveBeenCalled()
+  })
+})
+
+// Contract C6: the shop-folder examples are read by the Python test as well (importers/tests/test_links.py).
+describe('the shared shop-folder examples (contract C6)', () => {
+  const vectors = JSON.parse(readFileSync(new URL('../../vectors/image-link.json', import.meta.url), 'utf8')) as {
+    shopCases: { url: string; shopPrefix: string | null; usable: boolean; why: string }[]
+    shopPrefixes: { value: string; valid: boolean }[]
+  }
+
+  it('holds both answers for links and for settings', () => {
+    expect(new Set(vectors.shopCases.map((c) => c.usable))).toEqual(new Set([true, false]))
+    expect(new Set(vectors.shopPrefixes.map((c) => c.valid))).toEqual(new Set([true, false]))
+  })
+
+  it.each(vectors.shopCases)('$why', ({ url, shopPrefix, usable }) => {
+    expect(imageLinkProblem(url, 200, 'image/jpeg', shopPrefix ?? undefined) === undefined).toBe(usable)
+  })
+
+  it.each(vectors.shopPrefixes)('the setting $value', ({ value, valid }) => {
+    expect(isValidShopPrefix(value)).toBe(valid)
   })
 })

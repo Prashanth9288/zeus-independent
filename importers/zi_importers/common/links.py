@@ -4,6 +4,7 @@ They are the Python twins of two TypeScript rules and are checked against the sa
 
 - ``is_web_link``     <-> src/domain/rules/web-link.ts   (B-1.2),  tests/vectors/web-link.json
 - ``image_link_problem`` / ``is_usable_image`` <-> src/domain/rules/image-link.ts (A-1.5), tests/vectors/image-link.json
+- ``is_valid_shop_prefix`` <-> ``isValidShopPrefix`` in the same file (A-2.6), the same example file
 
 ``importers/tests/test_links.py`` reads both example files, so a change to one side that is not made to the other fails
 a test. Neither function fetches anything: they judge text only. Standard library only.
@@ -27,7 +28,7 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["image_link_problem", "is_usable_image", "is_web_link"]
+__all__ = ["image_link_problem", "is_usable_image", "is_valid_shop_prefix", "is_web_link"]
 
 # --- web links ---------------------------------------------------------------------------------------------------
 
@@ -123,13 +124,41 @@ _REQUIRED_HOST = "cdn.shopify.com"
 # One image type: "image/" and then a token (the characters RFC 9110 allows in a media subtype, minus the quote and
 # bracket characters). Tested after the type is lower-cased, with fullmatch.
 _IMAGE_MEDIA_TYPE = re.compile(r"image/[a-z0-9][a-z0-9!#$&^_.+-]*")
+# A-2.6: one shop's own folder on cdn.shopify.com, such as /s/files/1/0001/2345/6789/ (a slash at both ends, and at
+# least three groups of digits after "files", so it names one shop and not a whole family of them). Used with fullmatch.
+_SHOP_PREFIX = re.compile(r"/s/files/[0-9]+(?:/[0-9]+){2,4}/")
+# A dot, a slash or a backslash written as a percent code. The letters are spelled out: no IGNORECASE in this file.
+_HIDDEN_STEP = re.compile(r"%2[eEfF]|%5[cC]")
 
 
-def image_link_problem(url: object, status: object, content_type: object) -> str | None:
+def is_valid_shop_prefix(value: object) -> bool:
+    """True when the value is the folder of one shop on cdn.shopify.com (the setting ZI_SHOP_FILES_PREFIX)."""
+    return isinstance(value, str) and _SHOP_PREFIX.fullmatch(value) is not None
+
+
+def _shop_folder_problem(location: str, shop_prefix: str) -> str | None:
+    """What is wrong with where a link points inside cdn.shopify.com. ``location`` is everything after the host.
+
+    Only the path counts (the query and the hash are cut off, so the folder cannot hide in them); it must start with the
+    shop's folder and name a file in it, and it must not climb out with a dot segment or a percent code.
+    """
+    if not is_valid_shop_prefix(shop_prefix):
+        return "The setting for this shop's photo folder is not valid, so no photo link can be accepted."
+    path = re.split(r"[?#]", location, maxsplit=1)[0]
+    if not path.startswith(shop_prefix) or len(path) == len(shop_prefix):
+        return "The photo link must be a file in this shop's own Shopify Files."
+    if _HIDDEN_STEP.search(path) or any(part in (".", "..") for part in path.split("/")):
+        return "The photo link has a path that is not plain, so it cannot be checked against this shop's folder."
+    return None
+
+
+def image_link_problem(url: object, status: object, content_type: object, shop_prefix: str | None = None) -> str | None:
     """What is wrong with a photo link, or None if it is usable. Same steps and same words as ``imageLinkProblem``.
 
     A photo link is usable only if it is an https address on cdn.shopify.com, Shopify answered it with status exactly 200,
     and the answer's content type is an image. Checked in that order. The messages never repeat the link.
+    With ``shop_prefix`` (this shop's folder, ZI_SHOP_FILES_PREFIX) the file must also be inside that folder, judged
+    after the address and before the answer; without it any shop's file on cdn.shopify.com is accepted.
     """
     if not isinstance(url, str) or url == "":
         return "The photo link is missing."
@@ -146,6 +175,11 @@ def image_link_problem(url: object, status: object, content_type: object) -> str
     if _ascii_lower(host) != _REQUIRED_HOST:
         return "The photo link must be an address on cdn.shopify.com (Shopify Files)."
 
+    if shop_prefix is not None:
+        problem = _shop_folder_problem("" if end is None else rest[end.start() :], shop_prefix)
+        if problem is not None:
+            return problem
+
     # True == 1 and 200.0 == 200 in Python; a bool is not a status, and 200.0 is the same number as 200 in JavaScript.
     if isinstance(status, bool) or not isinstance(status, (int, float)) or status != 200:
         return "Shopify did not answer the photo link with 200 (OK), so the photo cannot be used."
@@ -160,6 +194,6 @@ def image_link_problem(url: object, status: object, content_type: object) -> str
     return None
 
 
-def is_usable_image(url: object, status: object, content_type: object) -> bool:
+def is_usable_image(url: object, status: object, content_type: object, shop_prefix: str | None = None) -> bool:
     """True when ``image_link_problem`` finds nothing wrong."""
-    return image_link_problem(url, status, content_type) is None
+    return image_link_problem(url, status, content_type, shop_prefix) is None
