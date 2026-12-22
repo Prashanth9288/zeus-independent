@@ -225,7 +225,7 @@ export function createMemorySentLog(max = 10_000): SentLog {
 // Attach the card to one visitor message
 
 export type InboundMessage = { from: string; messageId: string; text: string }
-// failed: Meta refused for now (429 or 5xx); the key is given back and the webhook answers 503, so Meta delivers the
+// failed: Meta refused for now (429 or 5xx), or the watch could not be read; the key is given back and the webhook answers 503, so Meta delivers the
 // message again. refused: a lasting refusal (another 4xx); unconfirmed: a timeout or network error, after which Meta
 // may still have sent the card. In both the key is kept, so a later delivery never sends a second card.
 export type CardOutcome =
@@ -268,23 +268,40 @@ export async function attachWatchCard(message: InboundMessage, deps: CardDeps): 
 
   const key = `card:${message.messageId}`
   if (!(await deps.sentLog.claim(key))) return done(deps, 'duplicate', message.messageId)
-  if (!deps.senderLimit.allow(message.from, Date.now()).allowed) return done(deps, 'limited', message.messageId)
+  // The limit is read here and counted only once a card may have gone out (sent or unconfirmed), so Meta's
+  // re-deliveries of a refused card never use it up. Two messages of one sender at the same moment can both pass;
+  // the limit is a flood brake, not an exact count.
+  if (deps.senderLimit.waitS(message.from, Date.now()) > 0) return done(deps, 'limited', message.messageId)
+
+  let card: WatchCardMessage
   try {
     const page = await deps.findWatchPage(code.handle)
     if (!page) return done(deps, 'unknown-watch', message.messageId)
-    const text = code.kind === 'sell' ? `ZI-SELL-${code.handle}` : `ZI-${code.handle}`
-    await deps.transport.send({ to: message.from, replyTo: message.messageId, key, card: buildWatchCard(page, deps.base, text) })
+    card = buildWatchCard(page, deps.base, code.kind === 'sell' ? `ZI-SELL-${code.handle}` : `ZI-${code.handle}`)
+  } catch (error) {
+    // Nothing was sent: give the key back, and the webhook answers 503 so Meta delivers the message again.
+    await deps.sentLog.release(key)
+    return done(deps, 'failed', message.messageId, reasonOf(error))
+  }
+
+  try {
+    await deps.transport.send({ to: message.from, replyTo: message.messageId, key, card })
+    deps.senderLimit.allow(message.from, Date.now())
     return done(deps, 'sent', message.messageId)
   } catch (error) {
-    const reason = error instanceof Error ? withoutNumbers(`${error.name}: ${error.message}`) : 'unknown error'
     if (error instanceof SendRefused) {
-      if (!error.retryable) return done(deps, 'refused', message.messageId, reason)
+      if (!error.retryable) return done(deps, 'refused', message.messageId, reasonOf(error))
       await deps.sentLog.release(key)
-      return done(deps, 'failed', message.messageId, reason)
+      return done(deps, 'failed', message.messageId, reasonOf(error))
     }
-    return done(deps, 'unconfirmed', message.messageId, reason)
+    // A timeout or a network error: Meta may have sent the card, so the key is kept and the card counted.
+    deps.senderLimit.allow(message.from, Date.now())
+    return done(deps, 'unconfirmed', message.messageId, reasonOf(error))
   }
 }
+
+const reasonOf = (error: unknown): string =>
+  error instanceof Error ? withoutNumbers(`${error.name}: ${error.message}`) : 'unknown error'
 
 // Meta's message id (wamid.) is base64 that holds the sender's number, so the log keeps only a short hash of it: enough
 // to match the lines of one message, never the number. The id ends in a random part, so the hash cannot be reversed.

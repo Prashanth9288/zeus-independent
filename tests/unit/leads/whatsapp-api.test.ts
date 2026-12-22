@@ -190,6 +190,26 @@ describe('attachWatchCard', () => {
     expect(await attachWatchCard(message, d)).toBe('duplicate')
     expect(send).toHaveBeenCalledTimes(1)
   })
+  it('gives the key back when the watch could not be read (a database error), so the next delivery sends the card', async () => {
+    const page = await samplePage()
+    const finder = vi.fn().mockRejectedValueOnce(new Error('database down')).mockResolvedValue(page)
+    const d = deps({ findWatchPage: finder })
+    const message = { from: CUSTOMER, messageId: 'wamid.DB1', text: `(ZI-${page.watch.handle})` }
+    expect(await attachWatchCard(message, d)).toBe('failed')
+    expect(await attachWatchCard(message, d)).toBe('sent')
+    expect(d.transport.sent).toHaveLength(1)
+  })
+  it('counts only cards that may have gone out against the sender limit, so retries never use it up', async () => {
+    const page = await samplePage()
+    const d = deps()
+    for (let i = 0; i < 4; i++) expect(await attachWatchCard({ from: CUSTOMER, messageId: `wamid.R${i}`, text: `ZI-${page.watch.handle}` }, d)).toBe('sent')
+    const send = vi.spyOn(d.transport, 'send')
+    for (let i = 0; i < 6; i++) send.mockRejectedValueOnce(new SendRefused(503, 'busy'))
+    const fifth = { from: CUSTOMER, messageId: 'wamid.R4', text: `ZI-${page.watch.handle}` }
+    for (let i = 0; i < 6; i++) expect(await attachWatchCard(fifth, d)).toBe('failed')
+    expect(await attachWatchCard(fifth, d)).toBe('sent')
+    expect(await attachWatchCard({ from: CUSTOMER, messageId: 'wamid.R5', text: `ZI-${page.watch.handle}` }, d)).toBe('limited')
+  })
   it('a sell code gets the card with the sell code', async () => {
     const page = await samplePage()
     const d = deps()
