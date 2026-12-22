@@ -1,5 +1,7 @@
 import type { Config, Plugin } from 'payload'
 
+import { readEmailSettings, resendAdapter } from '../lib/email'
+
 // B-2.4, go-live item 1 (Task 7 evidence, list B). The accounts table (src/collections/Users.ts) keeps the token out
 // of every answer and sets the cookie flags below; this plugin sets the two config-wide parts, so payload.config.ts
 // stays frozen:
@@ -18,8 +20,19 @@ export function authCookieSettings(env: Env): { secure: boolean; sameSite: 'Lax'
   return { secure: https || env.NODE_ENV === 'production', sameSite: 'Lax' }
 }
 
-export const authHardeningPlugin: Plugin = (config: Config): Config => ({
-  ...config,
-  cookiePrefix: COOKIE_PREFIX,
-  auth: { ...config.auth, jwtOrder: ['cookie'] },
-})
+/**
+ * The config-wide part: the cookie prefix, the cookie-only token order and (go-live item 3) the email service, which
+ * is Resend once RESEND_API_KEY is set (src/lib/email.ts) and otherwise left to Payload's console stand-in.
+ */
+export function hardenConfig(config: Config, env: Env): Config {
+  const email = readEmailSettings(env)
+  return {
+    ...config,
+    cookiePrefix: COOKIE_PREFIX,
+    auth: { ...config.auth, jwtOrder: ['cookie'] },
+    ...(email ? { email: resendAdapter(email) } : {}),
+  }
+}
+
+// The environment is read when Payload builds the config, after Next.js (or a script's dotenv) has loaded it.
+export const authHardeningPlugin: Plugin = (config: Config): Config => hardenConfig(config, process.env)

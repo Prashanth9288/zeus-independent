@@ -23,7 +23,8 @@ const { DATABASE_URL, DATABASE_URL_TEST, ZI_TEST_DB_NAME } = process.env
 dropPostgresClientSettings(process.env)
 // ZI_SERVER_URL is the public admin address of a hosted copy. The tests always run as on this computer, whatever
 // .env says, so the sign-in allowlist they check is the local one.
-for (const name of ['DATABASE_URL', 'POSTGRES_URL', 'ZI_DB_PUSH', 'PAYLOAD_DROP_DATABASE', 'PAYLOAD_FORCE_DRIZZLE_PUSH', 'ZI_SERVER_URL']) {
+// RESEND_API_KEY (B-2.4): with it, a test's password reset would send a real email through Resend.
+for (const name of ['DATABASE_URL', 'POSTGRES_URL', 'ZI_DB_PUSH', 'PAYLOAD_DROP_DATABASE', 'PAYLOAD_FORCE_DRIZZLE_PUSH', 'ZI_SERVER_URL', 'RESEND_API_KEY']) {
   delete process.env[name]
 }
 
