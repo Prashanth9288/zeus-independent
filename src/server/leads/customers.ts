@@ -310,7 +310,7 @@ export function createShopifyCustomerStore({
       if (Number.isNaN(createdBefore.getTime())) throw new CustomerStoreError('The cut-off is not a date.')
       if (after !== undefined && (after === '' || after.length > 1000)) throw new CustomerStoreError('The page cursor is not one Shopify gave.')
       // Buyers are left out by the search too (orders_count:0); the job checks every answer again anyway.
-      const query = `tag:'${tag}' AND orders_count:0 AND created_at:<'${createdBefore.toISOString()}'`
+      const query = `tag:'${tag}' AND orders_count:0 AND customer_date:<'${createdBefore.toISOString()}'`
       const data = await admin(LIST, after === undefined ? { first, query } : { first, after, query })
       const list = isRecord(data.customers) ? data.customers : undefined
       const nodes = list?.nodes

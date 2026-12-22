@@ -133,6 +133,22 @@ describe('runCustomerRetention', () => {
     expect(deletes(calls)).toHaveLength(1)
   })
 
+  it('still logs its counts and fails the run when reading a later page fails', async () => {
+    const { store, calls } = createFakeCustomerStore([customer(1, 400), customer(2, 400), customer(3, 400)], { pageSize: 1 })
+    const list = store.listTagged.bind(store)
+    let reads = 0
+    store.listTagged = async (tag, options) => {
+      reads++
+      if (reads === 2) throw new CustomerStoreError('Shopify could not be reached.')
+      return list(tag, options)
+    }
+    const { lines, log } = logger()
+    const report = await runCustomerRetention({ store, now: () => NOW, periodDays: 365, apply: true, maxPerRun: 50, log })
+    expect(report).toMatchObject({ deleted: 1, failed: 1, stopped: true })
+    expect(deletes(calls)).toHaveLength(1)
+    expect(lines.join('\n')).toMatch(/deleted 1/)
+  })
+
   it('refuses a period or a maximum it cannot trust, before reading anything', async () => {
     const { store, calls } = createFakeCustomerStore([customer(1, 400)])
     const run = (periodDays: number, maxPerRun: number) => runCustomerRetention({ store, now: () => NOW, periodDays, apply: true, maxPerRun, log: quiet })
@@ -198,6 +214,13 @@ describe('readRetentionSettings', () => {
     const settings = readRetentionSettings({ ...withoutToken, SHOPIFY_LEADS_CUSTOMER_TOKEN: 'intake-token-not-real', ZI_LEADS_SHOPIFY: 'dev' })
     expect(settings).toEqual({ on: false, reason: 'ZI_LEAD_RETENTION_TOKEN is missing' })
     expect(readRetentionSettings({ ...env, ZI_LEADS_SHOPIFY: 'off' })).toMatchObject({ on: true })
+  })
+
+  it('refuses the intake token as its own, so the website never holds a token that deletes customers', () => {
+    const same = { ...env, SHOPIFY_LEADS_CUSTOMER_TOKEN: env.ZI_LEAD_RETENTION_TOKEN }
+    const settings = readRetentionSettings(same)
+    expect(settings).toMatchObject({ on: false })
+    expect(JSON.stringify(settings)).not.toContain(env.ZI_LEAD_RETENTION_TOKEN as string)
   })
 
   it('in dev mode reaches only the dev store, and fails closed when the stores are not named', () => {

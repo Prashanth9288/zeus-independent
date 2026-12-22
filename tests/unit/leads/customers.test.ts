@@ -35,6 +35,9 @@ describe('parseLead', () => {
 
   it('accepts only real country codes and plausible email addresses', () => {
     for (const country of ['XX', 'UK', 'EU']) expect(parseLead({ ...lead, country })).toEqual({ ok: false, error: 'country must be a two-letter country code' })
+    // Shopify's own CountryCode list (API 2026-10): a US territory is sent as US, and Kosovo has its own code.
+    for (const country of ['AS', 'PR', 'VI', 'AQ', 'ZZ']) expect(parseLead({ ...lead, country })).toMatchObject({ ok: false })
+    for (const country of ['XK', 'AC', 'TA', 'US', 'IN', 'GB']) expect(parseLead({ ...lead, country })).toMatchObject({ ok: true })
     for (const email of ['.a@example.test', 'a.@example.test', 'a..b@example.test', 'a@-x.test'])
       expect(parseLead({ ...lead, email })).toEqual({ ok: false, error: 'email is not an email address' })
     expect(parseLead({ ...lead, email: 'visitor@example.xn--p1ai' })).toMatchObject({ ok: true })
@@ -253,7 +256,7 @@ describe('createShopifyCustomerStore', () => {
     })
     expect(JSON.parse(sent[0].init.body).variables).toEqual({
       first: 25,
-      query: "tag:'zi-lead' AND orders_count:0 AND created_at:<'2027-03-01T10:00:00.000Z'",
+      query: "tag:'zi-lead' AND orders_count:0 AND customer_date:<'2027-03-01T10:00:00.000Z'",
     })
     await expect(store.listTagged(LEAD_TAG, { createdBefore: NOW, first: 25, after: 'cursor-2' })).resolves.toEqual({ customers: [], nextCursor: null })
     expect(JSON.parse(sent[1].init.body).variables.after).toBe('cursor-2')

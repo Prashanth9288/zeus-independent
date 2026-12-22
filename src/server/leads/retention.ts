@@ -16,7 +16,7 @@
 // Run: pnpm exec tsx src/server/leads/retention.ts [--apply]
 import { pathToFileURL } from 'node:url'
 
-import { LEAD_TAG, createShopifyCustomerStore, readShopTarget, type CustomerFetch, type CustomerStore } from './customers'
+import { LEAD_TAG, createShopifyCustomerStore, readShopTarget, type CustomerFetch, type CustomerPage, type CustomerStore } from './customers'
 
 /** No setting can raise the number of customers one run deletes above this. */
 export const RETENTION_HARD_MAX = 200
@@ -91,7 +91,16 @@ export async function runCustomerRetention({
 
   let after: string | undefined
   pages: for (let page = 0; page < RETENTION_MAX_PAGES; page++) {
-    const { customers, nextCursor } = await store.listTagged(LEAD_TAG, { createdBefore: cutoff, first: maxPerRun, after })
+    let listed: CustomerPage
+    try {
+      listed = await store.listTagged(LEAD_TAG, { createdBefore: cutoff, first: maxPerRun, after })
+    } catch {
+      // Counted like a failed delete, so the counts of what this run already did are still logged.
+      report.failed++
+      report.stopped = true
+      break
+    }
+    const { customers, nextCursor } = listed
     for (const customer of customers) {
       report.listed++
       if (!hasLeadTag(customer.tags)) {
@@ -176,6 +185,8 @@ export function readRetentionSettings(env: Record<string, string | undefined> = 
     'the retention job is switched off (ZI_LEAD_RETENTION)',
   )
   if (!target.on) return target
+  if (target.token === (env.SHOPIFY_LEADS_CUSTOMER_TOKEN ?? '').trim())
+    return { on: false, reason: 'ZI_LEAD_RETENTION_TOKEN must not be the token that saves leads (SHOPIFY_LEADS_CUSTOMER_TOKEN)' }
   const numbers = readPeriodAndMax(env, { days: 'ZI_LEAD_RETENTION_DAYS', max: 'ZI_LEAD_RETENTION_MAX' })
   if (!numbers.ok) return { on: false, reason: numbers.reason }
   return { on: true, periodDays: numbers.periodDays, maxPerRun: numbers.maxPerRun, shop: target.shop, token: target.token }
