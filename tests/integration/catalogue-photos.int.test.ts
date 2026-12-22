@@ -1,0 +1,170 @@
+import config from '@payload-config'
+import { getPayload } from 'payload'
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+
+import type { Brand, User, Watch } from '@/payload-types'
+import { activateBrand, type ActivationPayload } from '@/server/activation/activate-brand'
+import { takeDownPhoto, type PhotosPayload } from '@/server/photos/take-down'
+import { readWatchPage } from '@/server/queries/read'
+
+// A-1.7 (PRD ADM-3, rule R9; guide "Done when": a take-down hides the photo and keeps the record): the photos table,
+// its link-check hook and the take-down service against the real tables, the audit log (B-1.7) and the watch page's
+// own query (B-2.3), on the test database. Shopify is faked: the one HEAD request the hook makes is answered here and
+// recorded, so no test touches the network. The tests run in order and share records. Test values only.
+const PASSWORD = 'long-enough-password-1'
+const SHOP_FOLDER = '/s/files/1/0001/2345/6789/'
+const link = (name: string) => `https://cdn.shopify.com${SHOP_FOLDER}files/${name}`
+const GOOD = link('a17-front.jpg')
+const GONE = link('a17-gone.jpg')
+const NOT_A_PICTURE = link('a17-page.jpg')
+
+const answers = new Map([
+  [GOOD, { status: 200, type: 'image/jpeg' }],
+  [GONE, { status: 404, type: 'text/html' }],
+  [NOT_A_PICTURE, { status: 200, type: 'text/html' }],
+])
+/** Every HEAD request the hook made, in order. */
+const asked: string[] = []
+const fakeShopify = async (input: unknown, init?: RequestInit): Promise<Response> => {
+  if (init?.method !== 'HEAD') throw new Error('a test must not make any other request')
+  const address = String(input)
+  asked.push(address)
+  const answer = answers.get(address)
+  if (!answer) throw new Error('a test must not ask about an unknown address')
+  return new Response(null, { status: answer.status, headers: { 'content-type': answer.type } })
+}
+
+const payload = await getPayload({ config })
+const service = payload as unknown as PhotosPayload
+
+type Actor = User & { collection: 'users' }
+let owner: Actor
+let editor: Actor
+let sales: Actor
+let system: Actor
+let brandId: number
+let watchId: number
+let photoId: number
+
+const add = (url: string, user: Actor) =>
+  payload.create({
+    collection: 'images',
+    data: {
+      watch: watchId,
+      brand: brandId,
+      url,
+      position: 0,
+      permission: 'not_cleared',
+      alt: 'Sample watch, front',
+      credit: 'Example photographer',
+      sourceUrl: 'https://example.com/photo',
+    },
+    user,
+    overrideAccess: false,
+  })
+const stored = () => payload.findByID({ collection: 'images', id: photoId })
+const page = async () => (await readWatchPage(payload, 'a17-atelier', 'a17-piece'))!
+const photoEvents = async () =>
+  (
+    await payload.find({
+      collection: 'audit-events',
+      where: { entity: { equals: 'images' }, entityId: { equals: String(photoId) } },
+      limit: 100,
+    })
+  ).docs
+
+beforeAll(async () => {
+  vi.stubGlobal('fetch', fakeShopify)
+  const make = async (role: 'owner' | 'editor' | 'sales' | 'system') => {
+    const made = await payload.create({ collection: 'users', data: { email: `${role}-a17@example.test`, password: PASSWORD, role } })
+    return { ...(await payload.findByID({ collection: 'users', id: made.id })), collection: 'users' as const }
+  }
+  owner = await make('owner')
+  editor = await make('editor')
+  sales = await make('sales')
+  system = await make('system')
+  brandId = (await payload.create({ collection: 'brands', data: { handle: 'a17-atelier', name: 'A17 Atelier' } as Brand })).id
+  watchId = (
+    await payload.create({
+      collection: 'watches',
+      data: { handle: 'a17-piece', brand: brandId, title: 'Sample piece', reference: 'REF-1', sourceUrl: 'https://example.com/w' } as Watch,
+    })
+  ).id
+  expect(await activateBrand(payload as unknown as ActivationPayload, brandId, owner)).toMatchObject({ ok: true, activated: [watchId] })
+})
+
+beforeEach(() => {
+  asked.length = 0
+  // A shop folder set on this computer must not change what these tests see.
+  vi.stubEnv('ZI_SHOP_FILES_PREFIX', '')
+})
+
+afterAll(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
+
+it('1. an editor adds a photo: the link is asked about once, and an uncleared photo is not on the watch page', async () => {
+  const photo = await add(GOOD, editor)
+  photoId = photo.id
+  expect(asked).toEqual([GOOD])
+  expect(photo.permission).toBe('not_cleared')
+  expect((await page()).photos).toEqual([])
+})
+
+it('2. a link to another site, a dead link and a link that is not a picture are refused, and nothing is saved', async () => {
+  for (const [url, why, requests] of [
+    ['https://example.com/a.jpg', /cdn\.shopify\.com/, []],
+    [GONE, /200/, [GONE]],
+    [NOT_A_PICTURE, /not an image/, [NOT_A_PICTURE]],
+  ] as const) {
+    asked.length = 0
+    await expect(add(url, editor)).rejects.toThrow(why)
+    expect(asked).toEqual(requests)
+  }
+  expect((await payload.count({ collection: 'images' })).totalDocs).toBe(1)
+})
+
+it("3. with this shop's folder set, another shop's file is refused before any request", async () => {
+  vi.stubEnv('ZI_SHOP_FILES_PREFIX', SHOP_FOLDER)
+  await expect(add('https://cdn.shopify.com/s/files/1/0001/2345/9999/files/a.jpg', editor)).rejects.toThrow(/own Shopify Files/)
+  expect(asked).toEqual([])
+  expect((await payload.count({ collection: 'images' })).totalDocs).toBe(1)
+})
+
+it('4. a cleared photo with a credit and a source is on the watch page, and its unchanged link is not asked again', async () => {
+  await payload.update({ collection: 'images', id: photoId, data: { permission: 'cleared' }, user: owner, overrideAccess: false })
+  expect(asked).toEqual([])
+  const shown = await page()
+  expect(shown.photos.map((photo) => photo.url)).toEqual([GOOD])
+  expect(shown.watch.photo?.url).toBe(GOOD)
+})
+
+it('5. sales and the system account cannot take it down, and nobody can delete it', async () => {
+  for (const user of [sales, system]) {
+    expect(await takeDownPhoto(service, photoId, user)).toEqual({ ok: false, reason: 'forbidden' })
+  }
+  await expect(
+    payload.update({ collection: 'images', id: photoId, data: { permission: 'removed_on_request' }, user: sales, overrideAccess: false }),
+  ).rejects.toThrow()
+  await expect(payload.delete({ collection: 'images', id: photoId, user: owner, overrideAccess: false })).rejects.toThrow()
+  expect((await stored()).permission).toBe('cleared')
+})
+
+it('6. a take-down hides the photo and keeps the record, even after its link has died', async () => {
+  answers.set(GOOD, { status: 404, type: 'text/html' })
+  expect(await takeDownPhoto(service, photoId, editor)).toEqual({ ok: true, status: 'removed' })
+  expect(asked).toEqual([])
+  expect(await stored()).toMatchObject({ url: GOOD, permission: 'removed_on_request', credit: 'Example photographer' })
+  const hidden = await page()
+  expect(hidden.photos).toEqual([])
+  expect(hidden.watch.photo).toBeNull()
+})
+
+it('7. the take-down is in the audit log once, and a repeat or an unknown photo adds nothing', async () => {
+  const before = await photoEvents()
+  expect(before.filter((event) => event.action === 'update' && event.userEmail === editor.email)).toHaveLength(1)
+  expect(await takeDownPhoto(service, photoId, editor)).toEqual({ ok: true, status: 'already_removed' })
+  expect(await takeDownPhoto(service, 999_999, editor)).toEqual({ ok: false, reason: 'not_found' })
+  expect(await photoEvents()).toHaveLength(before.length)
+})
