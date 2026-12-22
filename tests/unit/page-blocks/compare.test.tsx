@@ -170,7 +170,8 @@ describe('CompareToggle and CompareTray', () => {
 
   it('is a real button, reachable by keyboard, that says whether the watch is chosen', () => {
     render(<CompareToggle watch={watch(a1, 'Heritage No. 1')} />)
-    const button = screen.getByRole('button', { name: /add to compare/i })
+    // One name in both states (WAI-ARIA toggle button): aria-pressed alone says whether the watch is chosen.
+    const button = screen.getByRole('button', { name: 'Compare Heritage No. 1' })
     expect(button.tagName).toBe('BUTTON')
     expect(button.getAttribute('type')).toBe('button')
     expect(button.getAttribute('tabindex')).toBeNull()
@@ -180,7 +181,7 @@ describe('CompareToggle and CompareTray', () => {
     expect(document.activeElement).toBe(button)
     fireEvent.click(button)
     expect(button.getAttribute('aria-pressed')).toBe('true')
-    expect(button.textContent).toMatch(/remove from compare/i)
+    expect(button.getAttribute('aria-label')).toBe('Compare Heritage No. 1')
     expect(document.activeElement).toBe(button)
     fireEvent.click(button)
     expect(button.getAttribute('aria-pressed')).toBe('false')

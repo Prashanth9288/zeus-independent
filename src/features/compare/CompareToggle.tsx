@@ -8,7 +8,8 @@ import { COMPARE_FULL_MESSAGE } from './copy'
 import { addToCompare, removeFromCompare, useCompareSelection } from './store'
 
 // B-6.9 (PRD PUB-14, contract C7): "Add to compare" for one watch, for Person A's brand cards and Person B's watch
-// page. A native button (Tab, Enter and Space work), aria-pressed says whether the watch is chosen. A fourth watch is
+// page. A native button (Tab, Enter and Space work) with one name in both states; aria-pressed says whether the watch
+// is chosen (the visible "(chosen)" is hidden from screen readers, which hear "pressed"). A fourth watch is
 // refused: the button stays unpressed and a status line says why (read out by screen readers).
 
 export function CompareToggle({ watch }: { watch: { brandHandle: string; handle: string; title: string } }) {
@@ -16,7 +17,6 @@ export function CompareToggle({ watch }: { watch: { brandHandle: string; handle:
   const pick = { brandHandle: watch.brandHandle, handle: watch.handle }
   const chosen = hasPick(selection, pick)
   const [refused, setRefused] = useState(false)
-  const label = chosen ? 'Remove from compare' : 'Add to compare'
 
   function toggle() {
     if (chosen) {
@@ -29,8 +29,8 @@ export function CompareToggle({ watch }: { watch: { brandHandle: string; handle:
 
   return (
     <span>
-      <button type="button" aria-pressed={chosen} aria-label={`${label}: ${watch.title}`} onClick={toggle}>
-        {label}
+      <button type="button" aria-pressed={chosen} aria-label={`Compare ${watch.title}`} onClick={toggle}>
+        Compare<span aria-hidden="true">{chosen ? ' (chosen)' : ''}</span>
       </button>
       <span role="status">{refused && !chosen && selection.length >= MAX_COMPARE ? COMPARE_FULL_MESSAGE : ''}</span>
     </span>

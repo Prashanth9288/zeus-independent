@@ -64,17 +64,32 @@ describe('getCompareWatches', () => {
     expect(handles(pages)).toEqual(['c-one', 'c-two', 'c-three'])
   })
 
-  it('only active watches of active brands: a draft, an archived watch, a hidden brand and an unknown watch are skipped', async () => {
+  it('only active watches: a draft, an archived watch and a draft watch of a draft brand are skipped', async () => {
+    const pages = await getCompareWatches([
+      pick('c-draft'),
+      pick('c-archived'),
+      pick('c-hidden', 'c-quiet'),
+      pick('c-four', 'c-maison'),
+      pick('c-one'),
+    ])
+    expect(handles(pages)).toEqual(['c-four', 'c-one'])
+  })
+
+  it('an unknown watch and a watch asked for under the wrong brand are skipped', async () => {
+    const pages = await getCompareWatches([pick('no-such-watch'), pick('c-two', 'c-maison'), pick('c-three', 'c-maison')])
+    expect(handles(pages)).toEqual(['c-three'])
+  })
+
+  it('reads at most five picks: a good sixth after five that load nothing is not read', async () => {
     const pages = await getCompareWatches([
       pick('c-draft'),
       pick('c-archived'),
       pick('c-hidden', 'c-quiet'),
       pick('no-such-watch'),
       pick('c-two', 'c-maison'),
-      pick('c-four', 'c-maison'),
       pick('c-one'),
     ])
-    expect(handles(pages)).toEqual(['c-four', 'c-one'])
+    expect(pages).toEqual([])
   })
 
   it('an invalid pick and a repeated pick are ignored', async () => {
