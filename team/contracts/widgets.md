@@ -74,7 +74,10 @@ every event, and B-2.2 stores the country and the page from the server request w
 | `@/features/legal` | `PhotoCredit` | `{ credit: string; sourceUrl: string; watchHandle: string }` | Person A's brand cards and Person B's watch page, under every photo (R9) |
 | `@/features/watch-detail` | `WatchDetail` | `{ page: WatchPage }` (the result of `getWatchPage`) | Person A's watch route, and inside `WatchSheet` |
 | `@/features/watch-detail` | `WatchSheet` (client) | `{ href: string; title: string; onClose?: () => void; children: ReactNode }` | Person A's brand page (A-2.4), with `<WatchDetail>` as children and `href` from `watchPath` (B-2.6). Either from a client component that holds the open state (pass `onClose`: the sheet adds one history entry and removes it on close), or from a server page reached by navigating to the watch address, for example an intercepting route (leave out `onClose`: closing goes back). The button, Escape and Back close it; Tab stays inside it; focus returns on close |
-| `@/features/compare` | `Compare`, `MAX_COMPARE` (3) | `{ watches: WatchPage[] }` | Person A's compare route |
+| `@/features/compare` | `Compare`, `MAX_COMPARE` (3) | `{ watches: WatchPage[] }` | Person A's compare route (`src/app/(frontend)/compare/page.tsx`, asked of Person A by issue), with `getCompareWatches(parseComparePicks(searchParams.w))`. B-6.9: a server-rendered table of specs side by side (one column per watch, linked to its page; first photo with `PhotoCredit`; "Not stated" where a watch lacks a spec; a remove link per column). The first three only; more are left out with a note. No price, estimate, market chip or "under retail" line. On the page, the address decides what the browser's choice holds |
+| `@/features/compare` | `CompareToggle` (client) | `{ watch: { brandHandle: string; handle: string; title: string } }` (a `WatchCard` fits) | Person A's brand cards; the watch page. B-6.9: a native button with `aria-pressed`; the choice is kept in this browser only (localStorage `zi-compare`, never sent anywhere); a fourth watch is refused and a `role="status"` line says why |
+| `@/features/compare` | `CompareTray` (client) | none | Person A's brand page, once. B-6.9: "n of 3 watches chosen", a link to the compare page and a clear button; draws nothing while nothing is chosen |
+| `@/features/compare` | `parseComparePicks(value)`, `compareHref(picks)`, `COMPARE_PATH`, type `ComparePick` | `ComparePick = { brandHandle: string; handle: string }` | The compare route. B-6.9 (`src/domain/rules/compare.ts`): the address value is `?w=brand/handle,brand/handle`; parsing keeps valid handles only, each once, reads at most 400 characters and 5 candidates; `COMPARE_PATH` is `/compare` until `comparePath()` exists in `src/lib/seo/paths.ts` |
 | `@/features/instagram-feed` | `InstagramFeed` | none | Person A's hub and brand pages, below the first view. B-2.7: the server HTML is a heading, the @zeuskickshyd link and reserved space; Instagram's profile embed (`https://www.instagram.com/zeuskickshyd/embed`, sandboxed iframe) loads only when the block comes within 200px of the screen. B-2.4's policy names no `frame-src`, so the embed needs no exception |
 
 ### Security headers (`src/lib/security-headers.ts`)
@@ -129,6 +132,11 @@ export function getBrandPage(handle: string, query?: BrandPageQuery): Promise<Br
 // The search runs over every reference of the brand, never only the loaded cards; page starts at 1 (a page that is
 // not a finite number, such as NaN, gives page 1); null for an unknown or inactive brand.
 export const BRAND_PAGE_SIZE = 24 // cards per brand page; BrandPage.pageSize carries the same number
+
+export function getCompareWatches(picks: readonly ComparePick[]): Promise<WatchPage[]>
+// B-6.9 (PUB-14): at most three watch pages (MAX_COMPARE), in the order chosen, each loaded with getWatchPage (so
+// active watches of active brands only, with its cache tags). A pick that is invalid, repeated or not an active
+// watch is skipped and the next one fills its place; [] for no picks. Never more than three.
 
 export function getWatchPage(brandHandle: string, handle: string): Promise<WatchPage | null>
 // WatchPage = { brand: BrandSummary; watch: WatchDetailData; photos: Photo[]; otherVersions: WatchCard[];

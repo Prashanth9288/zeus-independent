@@ -2,6 +2,7 @@
 // B-2.3 moved them here from index.ts, which now holds the real queries with the same names and shapes. The unit-test
 // project (vitest.config.mts) resolves `@/server/queries` to this file, because unit tests run without a database;
 // the integration tests and the app use the real index.ts.
+import { type ComparePick, loadCompare } from '../../domain/rules/compare'
 import {
   SAMPLE_BRANDS,
   SAMPLE_MARKET_NOTES,
@@ -123,4 +124,9 @@ export async function getSitemapEntries(): Promise<SitemapEntries> {
       activeWatchesOf(b.handle).map(({ brandHandle, handle, updatedAt }) => ({ brandHandle, handle, updatedAt })),
     ),
   }
+}
+
+/** B-6.9 (PUB-14): up to three watch pages for the compare table, in pick order (loadCompare, domain rules). */
+export async function getCompareWatches(picks: readonly ComparePick[]): Promise<WatchPage[]> {
+  return loadCompare(picks, getWatchPage)
 }
