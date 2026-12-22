@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from zi_importers.common.links import image_link_problem, is_usable_image, is_web_link
+from zi_importers.common.links import image_link_problem, is_usable_image, is_valid_shop_prefix, is_web_link
 
 VECTORS = Path(__file__).resolve().parents[2] / "tests" / "vectors"
 GOOD_URL = "https://cdn.shopify.com/s/files/1/0001/a.jpg"
@@ -215,4 +215,64 @@ def test_the_messages_are_the_ones_the_typescript_rule_gives():
         image_link_problem(GOOD_URL, 200, None),
         image_link_problem(GOOD_URL, 200, "text/html"),
     ):
+        assert message is not None and message in ts, message
+
+
+# --- the shop folder (A-2.6): the step taken when ZI_SHOP_FILES_PREFIX is known ----------------------------------
+
+OWN_FOLDER = "/s/files/1/0001/2345/6789/"
+
+
+def load_all(name: str) -> dict:
+    return json.loads((VECTORS / name).read_text(encoding="utf-8"))
+
+
+SHOP_CASES = load_all("image-link.json")["shopCases"]
+SHOP_PREFIXES = load_all("image-link.json")["shopPrefixes"]
+
+
+def test_the_shop_examples_hold_both_answers():
+    assert {c["usable"] for c in SHOP_CASES} == {True, False}
+    assert {c["valid"] for c in SHOP_PREFIXES} == {True, False}
+
+
+@pytest.mark.parametrize("case", SHOP_CASES, ids=lambda c: c["why"])
+def test_shop_folder_examples_shared_with_typescript(case):
+    url, prefix = case["url"], case["shopPrefix"]
+    assert is_usable_image(url, 200, "image/jpeg", prefix) is case["usable"], case["why"]
+    assert (image_link_problem(url, 200, "image/jpeg", prefix) is None) is case["usable"]
+
+
+@pytest.mark.parametrize("case", SHOP_PREFIXES, ids=lambda c: repr(c["value"]))
+def test_shop_folder_settings_shared_with_typescript(case):
+    assert is_valid_shop_prefix(case["value"]) is case["valid"]
+
+
+@pytest.mark.parametrize("value", [None, 42, b"/s/files/1/0001/2345/6789/", ["/s/files/1/0001/2345/6789/"]])
+def test_a_setting_that_is_not_text_is_not_a_folder(value):
+    assert is_valid_shop_prefix(value) is False
+
+
+def test_the_folder_is_judged_after_the_address_and_before_the_answer():
+    other = "https://cdn.shopify.com/s/files/1/0001/2345/9999/files/secret-name.jpg"
+    refused = image_link_problem(other, 404, "text/html", OWN_FOLDER)
+    assert "shop" in refused
+    assert "secret-name" not in refused and "9999" not in refused and "6789" not in refused
+    assert "https" in image_link_problem("http://cdn.shopify.com/a.jpg", 200, "image/jpeg", OWN_FOLDER)
+    own = f"https://cdn.shopify.com{OWN_FOLDER}files/a.jpg"
+    assert "200" in image_link_problem(own, 404, "image/jpeg", OWN_FOLDER)
+    assert "image" in image_link_problem(own, 200, "text/html", OWN_FOLDER)
+
+
+def test_the_shop_folder_messages_are_the_ones_the_typescript_rule_gives():
+    source = Path(__file__).resolve().parents[2] / "src" / "domain" / "rules" / "image-link.ts"
+    ts = source.read_text(encoding="utf-8").replace("\\'", "'")  # the file writes shop\'s inside its quotes
+    own = f"https://cdn.shopify.com{OWN_FOLDER}"
+    messages = [
+        image_link_problem(f"{own}files/a.jpg", 200, "image/jpeg", ""),
+        image_link_problem("https://cdn.shopify.com/a.jpg", 200, "image/jpeg", OWN_FOLDER),
+        image_link_problem(f"{own}%2e%2e/a.jpg", 200, "image/jpeg", OWN_FOLDER),
+    ]
+    assert len(set(messages)) == 3
+    for message in messages:
         assert message is not None and message in ts, message

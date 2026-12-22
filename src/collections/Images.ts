@@ -1,4 +1,4 @@
-import type { Access, CollectionConfig, CollectionSlug } from 'payload'
+import type { Access, CollectionConfig } from 'payload'
 
 import { can } from '../access/roles'
 import { checkImageLink } from '../hooks/check-image-link'
@@ -7,12 +7,7 @@ import { checkImageLink } from '../hooks/check-image-link'
 // components made by A-1.3 are registered on it by file path (contract C8). The field names never change. Pixels are
 // never stored: only the link, the credit and the permission state.
 //
-// 'watches' and 'brands' are Person B's tables (B-1.3). Until B-1.3 regenerates src/payload-types.ts, Payload's
-// CollectionSlug type does not know them, so the two names are cast once here (A-1.7 cannot remove the cast before
-// that). This table is not part of payload.config.ts yet: B-1.3's src/collections/index.ts joins registry-a.ts with
-// B's list; after that, `pnpm generate:importmap` adds the two components below to the import map.
-const WATCHES = 'watches' as unknown as CollectionSlug
-const BRANDS = 'brands' as unknown as CollectionSlug
+// 'watches' and 'brands' are Person B's tables (B-1.3); src/collections/index.ts joins registry-a.ts with B's list.
 
 const readers: Access = ({ req }) => can(req.user?.role, 'catalogue:read')
 const writers: Access = ({ req }) => can(req.user?.role, 'catalogue:write')
@@ -36,8 +31,8 @@ export const Images: CollectionConfig = {
   // A new or changed link is saved only if Shopify answers it with an image; an unchanged link is not asked again.
   hooks: { beforeChange: [checkImageLink] },
   fields: [
-    { name: 'watch', type: 'relationship', relationTo: WATCHES, required: true },
-    { name: 'brand', type: 'relationship', relationTo: BRANDS, required: true },
+    { name: 'watch', type: 'relationship', relationTo: 'watches', required: true },
+    { name: 'brand', type: 'relationship', relationTo: 'brands', required: true },
     // A cdn.shopify.com address (rule image-link.ts, checked on save by A-1.7).
     { name: 'url', type: 'text', required: true },
     { name: 'position', type: 'number', required: true, defaultValue: 0, min: 0 },

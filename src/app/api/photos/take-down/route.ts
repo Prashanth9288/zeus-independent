@@ -11,7 +11,7 @@ import type { PhotosPayload } from '@/server/photos/take-down'
 export async function POST(request: Request): Promise<Response> {
   const payload = await getPayload({ config })
   return handleTakeDown(request, {
-    // 'images' is not in Payload's generated collection list until Person B's tables arrive (B-1.3): one cast, here.
+    // The service takes only the narrow part of Payload it uses (PhotosPayload, no delete): one cast, here.
     payload: payload as unknown as PhotosPayload,
     authenticate: async (headers) => (await payload.auth({ headers })).user,
   })
