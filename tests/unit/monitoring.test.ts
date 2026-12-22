@@ -32,6 +32,20 @@ describe('the structured log line', () => {
     expect(Date.now() - started).toBeLessThan(500)
     expect(out.length).toBeLessThanOrEqual(2_100)
   })
+  it('keeps every line of a long alert: each line is cut on its own, not the whole text', () => {
+    const lines = Array.from({ length: 20 }, (_, i) => `https://cdn.shopify.com/s/files/1/0001/2345/6789/${'p'.repeat(120)}-${i}.jpg (HTTP 404; watch sample-watch-${i})`)
+    const out = redact([...lines, '... and 5 more'].join('\n'))
+    expect(out).toContain('sample-watch-19')
+    expect(out).toContain('... and 5 more')
+  })
+  it('leaves watch reference numbers and decimals alone; only a free-standing phone number is replaced', () => {
+    const text = 'https://cdn.shopify.com/s/files/1/0001/2345/6789/116500-0001.jpg (watch omega-310-30-42-50-01-001), baseline 18.57; call +91 90000 00000'
+    const out = redact(text)
+    expect(out).toContain('116500-0001.jpg')
+    expect(out).toContain('omega-310-30-42-50-01-001')
+    expect(out).toContain('18.57')
+    expect(out).not.toMatch(/90000/)
+  })
   it('cannot have its time, level or event overwritten by a field', () => {
     const parsed = JSON.parse(formatLogLine('info', 'real', { event: 'fake', level: 'error', time: 'x' }, NOW))
     expect(parsed).toMatchObject({ event: 'real', level: 'info', time: NOW.toISOString() })
@@ -205,6 +219,12 @@ describe('enquiry clicks below the baseline', () => {
     expect(await clickDropCheck({ baselinePerDay: 20, countClicks: async () => 10, now: () => NOW }).run()).toEqual([])
     expect(await clickDropCheck({ baselinePerDay: 20, countClicks: async () => 25, now: () => NOW }).run()).toEqual([])
   })
+  it('rounds the baseline it names, so the alert reads as a number', async () => {
+    const alerts = await clickDropCheck({ baselinePerDay: 18.571428571428573, countClicks: async () => 2, now: () => NOW }).run()
+    expect(alerts[0]!.detail).toContain('18.57 a day')
+    expect(alerts[0]!.detail).not.toContain('18.5714')
+    expect(redact(alerts[0]!.detail)).not.toContain('<number>')
+  })
   it('takes its threshold as an input', async () => {
     expect(await clickDropCheck({ baselinePerDay: 20, threshold: 0.8, countClicks: async () => 15, now: () => NOW }).run()).toHaveLength(1)
   })
@@ -312,8 +332,22 @@ describe('sendAlert: the one sender', () => {
     await send(alert)
     await send(alert)
     const events = lines.map((l) => JSON.parse(l))
+    expect(events.filter((e) => e.event === 'monitoring_settings_invalid')).toHaveLength(1)
     expect(events.filter((e) => e.check === 'monitoring-settings')).toHaveLength(1)
+    expect(events.filter((e) => e.event === 'monitoring_alert' && e.check === 'photo-addresses')).toHaveLength(2)
     expect(events.every((e) => e.channel === undefined || e.channel === 'log')).toBe(true)
+  })
+  it('a bad alert setting is logged as soon as the sender is made, even when no alert follows', () => {
+    const lines: string[] = []
+    alertSender({ ZI_ALERTS: 'email', ZI_ALERT_EMAIL_TO: 'not an address' }, { sendEmail: async () => ({ id: 'x' }) } as never, (l) => lines.push(l))
+    expect(lines.map((l) => JSON.parse(l))).toEqual([expect.objectContaining({ level: 'error', event: 'monitoring_settings_invalid', reason: expect.stringMatching(/ZI_ALERT_EMAIL_TO/) })])
+  })
+  it('the email keeps every named address of a long photo alert', async () => {
+    const sendEmail = vi.fn(async (_m: { text: string }) => ({ id: 'made-up-id' }))
+    const lines = Array.from({ length: 20 }, (_, i) => `https://cdn.shopify.com/s/files/1/0001/2345/6789/${'p'.repeat(120)}-${i}.jpg (HTTP 404; watch w-${i})`)
+    await emailNotifier({ sendEmail } as never, 'alerts@example.com').notify({ ...alert, detail: [...lines, '... and 5 more'].join('\n') })
+    expect(sendEmail.mock.calls[0]![0].text).toContain('w-19')
+    expect(sendEmail.mock.calls[0]![0].text).toContain('... and 5 more')
   })
   it('the log channel sends nothing', async () => {
     await expect(logNotifier.notify(alert)).resolves.toBeUndefined()
@@ -366,13 +400,15 @@ describe('runChecks: the daily run', () => {
     expect(JSON.parse(lines.at(-1)!)).toMatchObject({ event: 'monitoring_run', level: 'error', failedChecks: 1 })
   })
   it(`sends at most MAX_ALERTS_PER_RUN alerts and folds the rest into one`, async () => {
-    const many: Alert[] = Array.from({ length: 25 }, (_, i) => ({ check: 'many', severity: 'warning', title: `T${i}`, detail: 'd' }))
+    const many: Alert[] = Array.from({ length: 25 }, (_, i) => ({ check: 'many', severity: i === 20 ? 'critical' : 'warning', title: `T${i}`, detail: 'd' }))
     const sent: Alert[] = []
     const summary = await runChecks([{ name: 'many', run: async () => many }], async (a) => void sent.push(a), () => {})
     expect(MAX_ALERTS_PER_RUN).toBe(10)
     expect(sent).toHaveLength(11)
     expect(sent.at(-1)).toMatchObject({ check: 'monitoring', title: '15 more alerts were found in this run' })
     expect(sent.at(-1)!.detail).toContain('T10')
+    expect(sent.at(-1)!.severity).toBe('critical')
+    expect(sent.slice(0, 10).every((a) => a.severity === 'warning')).toBe(true)
     expect(summary.alerts).toBe(25)
   })
 })

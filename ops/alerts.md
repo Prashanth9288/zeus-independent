@@ -32,8 +32,8 @@ yes for the email key (AP-20) and for the production host (AP-28); then the owne
 - An email counts as sent only when the email service gives back its id. A refused or unconfirmed send never stops
   the run; it is logged as `monitoring_alert_not_sent`.
 - A bad alert setting (for example `ZI_ALERTS=email` without an address, or without the email service) never stops
-  the run either: the alerts go to the log, and one critical alert `monitoring-settings` names the setting (never its
-  value).
+  the run either: it is logged at once as `monitoring_settings_invalid`, the alerts go to the log, and the first alert
+  of the run is preceded by one critical alert `monitoring-settings` that names the setting (never its value).
 - At most 10 alerts are sent one by one in a run; the rest are folded into one alert that names them, so a noisy check
   cannot use up the email quota that password resets share.
 - A paid monitoring tool is not used; it needs the owner's yes inside the written monthly limit (AP-10, AP-28; rule R12).
@@ -47,9 +47,11 @@ One JSON line per event, time, level and event first (a field can never overwrit
 ```
 
 Events: `monitoring_alert` (with the detail), `monitoring_alert_not_sent`, `monitoring_check_failed` (the reason, at
-most 500 characters), `monitoring_run` (checks, alerts, failedChecks; level `error` when a check could not run).
-Every text is cut to 2,000 characters, and an email address or a phone number in it is replaced by `<address>` or
-`<number>` (a photo address holding an `@` is replaced too). No line holds a password or key.
+most 500 characters), `monitoring_settings_invalid`, `monitoring_run` (checks, alerts, failedChecks; level `error` when
+a check could not run). Every text keeps at most 50 lines, each cut to 2,000 characters; an email address in it is
+replaced by `<address>` (a photo address holding an `@` is replaced too) and a free-standing phone number by
+`<number>` (digits inside a file name, an address or a watch reference stay). The same cleaning is applied to the
+alert email. No line holds a password or key.
 
 ## What to do when an alert arrives
 

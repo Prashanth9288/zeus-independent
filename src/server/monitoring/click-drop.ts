@@ -48,12 +48,13 @@ export function clickDropCheck(deps: {
       const threshold = deps.threshold ?? DEFAULT_THRESHOLD
       const floor = deps.baselinePerDay * threshold
       if (count >= floor) return []
+      const shown = (n: number) => Math.round(n * 100) / 100
       return [
         {
           check: 'enquiry-clicks',
           severity: 'critical',
           title: `Enquiry clicks dropped to ${count} yesterday`,
-          detail: `${count} enquiry clicks on ${from.slice(0, 10)} (UTC), below ${Math.round(threshold * 100)}% of the baseline of ${deps.baselinePerDay} a day (alert under ${floor}).`,
+          detail: `${count} enquiry clicks on ${from.slice(0, 10)} (UTC), below ${Math.round(threshold * 100)}% of the baseline of ${shown(deps.baselinePerDay)} a day (alert under ${shown(floor)}).`,
         },
       ]
     },

@@ -82,7 +82,8 @@ export async function sendAlert(alert: Alert, notifier: Notifier = logNotifier, 
 
 /**
  * The sender the daily run passes to runChecks(): sendAlert() on the channel the settings name. A bad alert setting
- * never stops the run: the alerts go to the log, and one critical alert names the setting (never its value).
+ * never stops the run: it is logged at once (monitoring_settings_invalid), the alerts go to the log, and the first
+ * alert of the run is preceded by one critical alert that names the setting (never its value).
  */
 export function alertSender(env: Env, payload: EmailSender, log: LogSink = consoleSink): (alert: Alert) => Promise<void> {
   let notifier: Notifier = logNotifier
@@ -91,6 +92,7 @@ export function alertSender(env: Env, payload: EmailSender, log: LogSink = conso
     notifier = selectNotifier(readAlertChannel(env), payload)
   } catch (error) {
     settingProblem = error instanceof Error ? error.message : 'unknown error'
+    log(formatLogLine('error', 'monitoring_settings_invalid', { reason: settingProblem }))
   }
   return async (alert) => {
     if (settingProblem !== null) {
