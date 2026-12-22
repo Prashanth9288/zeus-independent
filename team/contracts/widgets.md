@@ -154,10 +154,33 @@ passes `isWebLink` (`src/domain/rules/web-link.ts`); otherwise it shows the cred
 'discontinued' | 'unique_or_commission' | 'not_confirmed'`; `EditionType = 'regular' | 'limited' | 'unique' |
 'discontinued' | 'unknown'`.
 
+### Alerts (`src/server/monitoring/`, B-3.4)
+
+The daily run calls every check listed in `src/server/monitoring/checks.ts`; `sendAlert()` is the one function that
+sends. Person A's A-5.7 (Phase 5) exports `importerChecks: Check[]` in this shape from `src/server/importer-alerts/`;
+B-5.7 adds the one import line in `checks.ts` that registers it.
+
+```ts
+// src/server/monitoring/checks.ts
+export type AlertSeverity = 'warning' | 'critical'
+export type Alert = { check: string; severity: AlertSeverity; title: string; detail: string }
+export type Check = { name: string; run(): Promise<Alert[]> }   // a check returns the alerts it found; it never sends
+
+// src/server/monitoring/notify.ts
+export function sendAlert(alert: Alert, notifier?: Notifier, log?: LogSink): Promise<void>
+// Always writes one structured log line (with the detail, cleaned), then the notifier's channel; with no notifier,
+// the log only. It never throws.
+export function alertSender(env: Record<string, string | undefined>, payload: Pick<Payload, 'sendEmail'>, log?: LogSink): (alert: Alert) => Promise<void>
+// sendAlert() on the channel the settings name (ZI_ALERTS: the log only while switched off, or email through
+// B-2.4's email service). This is what the daily run, runChecks(checks, send) in ./run.ts, is given.
+```
+
+`title` is one line (the email subject); `detail` names what was found and never holds a password, a key or a
+person's contact details (the email and the log clean both anyway). A check that throws is turned into a `critical`
+alert by the daily run, so it is never silent; the error's own text goes only to the log.
+
 ### Not yet in the stand-ins
 
-- Alert interface (C7, B-3.4): not yet. The check shape `{ name, run() }` and `sendAlert()` in
-  `src/server/monitoring/` are written by B-3.4.
 - Under-retail inputs (C15 `underRetailLine`): added by B-2.3 as optional `BrandSummary` fields: `underRetail`
   (the brand's badge switch) and `underRetailVerified` (the owner ticked the evidence, `underRetailEvidence.verified`).
   Missing means off (the stand-ins leave them out).

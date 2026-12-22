@@ -1,0 +1,74 @@
+# Logs and alerts (B-3.4)
+
+Owner of this file: Person B. Code: `src/server/monitoring/`. Tests: `tests/unit/monitoring.test.ts`.
+
+## What is checked
+
+| Check (`name`) | Raises | Severity | Input |
+|---|---|---|---|
+| `photo-addresses` | ONE alert per run when any stored photo address stops answering: not https, not on cdn.shopify.com (or outside the shop's folder when `ZI_SHOP_FILES_PREFIX` is set), no answer within 10 seconds, a redirect, an answer other than exactly 200, or an answer that is not an image (the photo-link rule of A-1.5). The alert names up to 20 addresses (without any query or login part) with their watches and counts the rest. | warning | the photos the pages may show; each address is asked once (HEAD, GET when HEAD is refused), six at a time; an address outside cdn.shopify.com is never fetched |
+| `photo-addresses`, time budget reached | the same alert also counts the addresses not checked: no new address is asked after 120 seconds, so a slow CDN cannot hold the run past the host's time limit | warning | none |
+| `enquiry-clicks` | ONE alert when yesterday's stored enquiry clicks (B-2.2, a whole UTC day) are below half of the daily baseline | critical | `ZI_CLICK_BASELINE_PER_DAY`: the daily average of the seven baseline days of B-3.1 (`ops/checks/baseline-enquiry-clicks.md`) |
+| `enquiry-clicks` without a baseline | ONE warning every run until the baseline is set, so the check is never silently off | warning | none |
+| any check that throws | ONE alert naming the check and the kind of error; the error's text (it can hold a database host or a query) goes only to the log line `monitoring_check_failed`; the other checks still run | critical | none |
+
+Phase 5: Person A's A-5.7 adds `importerChecks` (importer and quota alerts) in the same shape; B-5.7 adds the one
+import line in `src/server/monitoring/checks.ts`.
+
+## How an alert is sent
+
+`sendAlert(alert)` in `src/server/monitoring/notify.ts` is the one sender (contract C7). The daily run gets it as
+`alertSender(process.env, payload)`, which picks the channel from the settings. Every alert is always written to the
+log as one line, then sent to the channel:
+
+| Setting | Channel |
+|---|---|
+| `ZI_ALERTS` empty or anything but `email` (now: switched off until AP-20 and AP-28) | the host's log only |
+| `ZI_ALERTS=email`, `ZI_ALERT_EMAIL_TO=<one address>`, and the email service of B-2.4 set up (`RESEND_API_KEY`, `ZI_EMAIL_FROM_ADDRESS`) | also an email through that service; subject `[Zeus Independent alert] <title>`, one line of at most 150 characters |
+
+The guide names email through the service of B-2.4 as the default channel. It stays switched off until the owner's
+yes for the email key (AP-20) and for the production host (AP-28); then the owner sets the three names above.
+
+- An email counts as sent only when the email service gives back its id. A refused or unconfirmed send never stops
+  the run; it is logged as `monitoring_alert_not_sent`.
+- A bad alert setting (for example `ZI_ALERTS=email` without an address, or without the email service) never stops
+  the run either: the alerts go to the log, and one critical alert `monitoring-settings` names the setting (never its
+  value).
+- At most 10 alerts are sent one by one in a run; the rest are folded into one alert that names them, so a noisy check
+  cannot use up the email quota that password resets share.
+- A paid monitoring tool is not used; it needs the owner's yes inside the written monthly limit (AP-10, AP-28; rule R12).
+
+## The log format
+
+One JSON line per event, time, level and event first (a field can never overwrite them):
+
+```json
+{"time":"2026-12-23T06:00:00.000Z","level":"warn","event":"monitoring_alert","check":"photo-addresses","severity":"warning","title":"1 photo address stopped answering","detail":"https://cdn.shopify.com/s/files/1/0001/2345/6789/gone.jpg (HTTP 404; watch sample-watch)","channel":"log"}
+```
+
+Events: `monitoring_alert` (with the detail), `monitoring_alert_not_sent`, `monitoring_check_failed` (the reason, at
+most 500 characters), `monitoring_run` (checks, alerts, failedChecks; level `error` when a check could not run).
+Every text is cut to 2,000 characters, and an email address or a phone number in it is replaced by `<address>` or
+`<number>` (a photo address holding an `@` is replaced too). No line holds a password or key.
+
+## What to do when an alert arrives
+
+- **photo-addresses:** open each named address. A photo removed at its source is taken down in the admin (the photo
+  take-down, rule R9) until a new permitted photo is found; a passing fault (the host was down) needs nothing.
+  Addresses "not checked (time budget reached)" mean the CDN was slow: check again the next day.
+- **enquiry-clicks:** open the site, press an Enquire button and check the click is stored (`/admin`, leads table);
+  check the GA4 event `zi_enquiry`; compare with B-3.9's seven-day watch after go-live.
+- **no baseline:** finish B-3.1 and set `ZI_CLICK_BASELINE_PER_DAY` in the host's settings.
+- **a check could not run:** read the `monitoring_check_failed` line of that run in the host's log; most often the
+  database was unreachable at that moment.
+- **monitoring-settings:** correct the named setting in the host's settings.
+
+## Held (not switched on)
+
+| Item | Approval |
+|---|---|
+| The daily schedule: one row in `ops/schedules.md` (B-3.3), a cron entry calling a route that accepts only the standing credential the owner enters in the host's settings, and that route itself | AP-28 |
+| Wiring the checks to production: `listPhotos` (every photo the pages may show, not one page of a find), `countClicks` from the leads table, `shopPrefix` from `readShopFilesPrefix()`, and `readClickBaseline()` read so that a bad value becomes an alert, not a stopped run | B-3.3, AP-28 |
+| The baseline value | B-3.1 (AP-3, AP-21) |
+| `ZI_ALERTS=email` and `ZI_ALERT_EMAIL_TO` in the host's settings, and the email key | AP-20, AP-28 |
+| Done-when: a broken photo link and a simulated drop in clicks each produce one alert to the chosen channel, on the production host | AP-28 |
