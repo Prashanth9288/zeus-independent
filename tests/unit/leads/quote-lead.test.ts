@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { parseQuote, recordQuoteLead } from '@/server/leads/quote-lead'
 import { createRateLimiter } from '@/server/leads/rate-limit'
@@ -11,16 +11,30 @@ import { guardRequest } from '@/server/security/page-guard'
 // Made-up test contacts only.
 const valid = { name: 'Test Visitor', country: 'AE', whatsapp: '+15550100123', email: 'visitor@example.test', consent: true, watch: 'fpj-cb' }
 
-function fakePayload() {
+// The watches the stand-in knows: one live, one still a draft (not on any public page).
+const WATCHES = [
+  { id: 7, handle: 'fpj-cb', status: 'active', brand: { id: 3 } },
+  { id: 8, handle: 'draft-one', status: 'draft', brand: { id: 3 } },
+] as const
+type Condition = Record<string, { equals: unknown }>
+
+function fakePayload({ failCreate = false }: { failCreate?: boolean } = {}) {
   const created: Record<string, unknown>[] = []
   let opened = 0
   const db = {
-    async find(args: { collection: string; where: { handle: { equals: string } } }) {
+    async find(args: { collection: string; where: Condition | { and: Condition[] } }) {
       if (args.collection !== 'watches') throw new Error('unexpected table')
-      return { docs: args.where.handle.equals === 'fpj-cb' ? [{ id: 7, brand: { id: 3 } }] : [] }
+      const conditions = 'and' in args.where ? (args.where.and as Condition[]) : [args.where as Condition]
+      const docs = WATCHES.filter((watch) =>
+        conditions.every((condition) =>
+          Object.entries(condition).every(([key, test]) => (watch as Record<string, unknown>)[key] === test.equals),
+        ),
+      )
+      return { docs }
     },
     async create(args: { collection: string; data: Record<string, unknown> }) {
       if (args.collection !== 'leads') throw new Error('unexpected table')
+      if (failCreate) throw new Error(`insert into leads failed: ${JSON.stringify(args.data)}`)
       created.push(args.data)
       return { id: created.length, ...args.data }
     },
@@ -56,6 +70,7 @@ async function send(
     wording: 'placeholder-v0',
     limiter: roomy(),
     floodLimiter: roomy(),
+    attemptLimiter: roomy(),
     now: () => AT,
     ...options,
   })
@@ -100,6 +115,73 @@ describe('recordQuoteLead', () => {
     }
   })
 
+  it('refuses a watch that is not a handle before the database is opened', async () => {
+    for (const watch of ['../admin', undefined, 42, 'UPPER']) {
+      const { response, fake } = await send({ ...valid, watch })
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ error: 'watch must be a handle' })
+      expect(fake.opened()).toBe(0)
+    }
+  })
+
+  it('treats a watch that is not live (a draft) as unknown', async () => {
+    const { response, fake } = await send({ ...valid, watch: 'draft-one' })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'unknown watch' })
+    expect(fake.created).toEqual([])
+  })
+
+  it('counts a visitor by the address the host saw, so a made-up first hop does not escape the limit', async () => {
+    const limiter = createRateLimiter({ limit: 2, windowMs: 60_000 })
+    const statuses: number[] = []
+    for (let i = 0; i < 3; i++)
+      statuses.push((await send({ ...valid, email: `hop${i}@example.test` }, { limiter }, { 'x-forwarded-for': `198.51.100.${i}, 203.0.113.40` })).response.status)
+    expect(statuses).toEqual([201, 201, 429])
+    const byRealIp = createRateLimiter({ limit: 1, windowMs: 60_000 })
+    const first = await send(valid, { limiter: byRealIp }, { 'x-real-ip': '192.0.2.9', 'x-forwarded-for': '198.51.100.1' })
+    const second = await send(valid, { limiter: byRealIp }, { 'x-real-ip': '192.0.2.9', 'x-forwarded-for': '198.51.100.2' })
+    expect([first.response.status, second.response.status]).toEqual([201, 429])
+  })
+
+  it('does not lock out a visitor who corrects a mistake: only a stored request counts against the limits', async () => {
+    const limiter = createRateLimiter({ limit: 1, windowMs: 60_000 })
+    const floodLimiter = createRateLimiter({ limit: 1, windowMs: 60_000, maxVisitors: 1 })
+    const fake = fakePayload()
+    const statuses: number[] = []
+    for (const body of [{ ...valid, whatsapp: '00971 50 123 4567', email: undefined }, { ...valid, consent: false }, '{oops', { ...valid, watch: 'no-such-watch' }])
+      statuses.push((await send(body, { limiter, floodLimiter }, {}, fake)).response.status)
+    statuses.push((await send({ ...valid, email: 'fixed@example.test' }, { limiter, floodLimiter }, {}, fake)).response.status)
+    expect(statuses).toEqual([400, 400, 400, 400, 201])
+    // Junk from many other addresses does not use up what everybody shares either.
+    const flood = createRateLimiter({ limit: 1, windowMs: 60_000, maxVisitors: 1 })
+    for (let i = 0; i < 5; i++) expect((await send('{junk', { floodLimiter: flood }, { 'x-forwarded-for': `198.51.100.${i}` })).response.status).toBe(400)
+    expect((await send(valid, { floodLimiter: flood })).response.status).toBe(201)
+    expect((await send(valid, { floodLimiter: flood }, { 'x-forwarded-for': '198.51.100.99' })).response.status).toBe(429)
+  })
+
+  it('still stops a flood of refused posts from one visitor', async () => {
+    const attemptLimiter = createRateLimiter({ limit: 2, windowMs: 60_000 })
+    const fake = fakePayload()
+    const statuses: number[] = []
+    for (let i = 0; i < 3; i++) statuses.push((await send('{junk', { attemptLimiter }, {}, fake)).response.status)
+    expect(statuses).toEqual([400, 400, 429])
+    expect((await send(valid, { attemptLimiter }, {}, fake)).response.status).toBe(429)
+    expect(fake.created).toEqual([])
+  })
+
+  it('answers 500 when the database fails, and puts no visitor detail in the answer or the server log', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { response } = await send(valid, {}, {}, fakePayload({ failCreate: true }))
+      expect(response.status).toBe(500)
+      const text = await response.text() + JSON.stringify(errors.mock.calls)
+      for (const secret of ['Test Visitor', '+15550100123', 'visitor@example.test']) expect(text).not.toContain(secret)
+      expect(errors).toHaveBeenCalled()
+    } finally {
+      errors.mockRestore()
+    }
+  })
+
   it('needs a name, a WhatsApp number or an email, and a known watch', async () => {
     expect((await send({ ...valid, name: '' })).response.status).toBe(400)
     expect((await send({ ...valid, whatsapp: undefined, email: undefined })).response.status).toBe(400)
@@ -117,6 +199,8 @@ describe('recordQuoteLead', () => {
     for (let i = 0; i < 4; i++) statuses.push((await send({ ...valid, email: `flood${i}@example.test` }, { limiter }, {}, fake)).response.status)
     expect(statuses).toEqual([201, 201, 429, 429])
     expect(fake.created).toHaveLength(2)
+    // A visitor who must wait is answered before the body is read or the database is opened.
+    expect(fake.opened()).toBe(2)
 
     const floodLimiter = createRateLimiter({ limit: 1, windowMs: 60_000, maxVisitors: 1 })
     const first = await send(valid, { floodLimiter }, { 'x-forwarded-for': '198.51.100.1' })

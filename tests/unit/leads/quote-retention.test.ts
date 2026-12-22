@@ -12,7 +12,10 @@ const ago = (days: number) => new Date(NOW.getTime() - days * DAY).toISOString()
 type Row = { id: number; type: string; createdAt: string; name: string | null; whatsapp: string | null; email: string | null; contact: string | null; country?: string }
 
 /** A stand-in for the three Payload calls the job makes. `honest: false` answers like a wrong query: every row. */
-function fakePayload(rows: Row[], { honest = true, failOn = new Set<number>() }: { honest?: boolean; failOn?: Set<number> } = {}) {
+function fakePayload(
+  rows: Row[],
+  { honest = true, failOn = new Set<number>(), ignoreLimit = false }: { honest?: boolean; failOn?: Set<number>; ignoreLimit?: boolean } = {},
+) {
   const table = new Map(rows.map((row) => [row.id, { ...row }]))
   const calls: { method: string; argument: unknown }[] = []
   const payload = {
@@ -21,7 +24,7 @@ function fakePayload(rows: Row[], { honest = true, failOn = new Set<number>() }:
       const cutoff = JSON.stringify(args.where).match(/"less_than":"([^"]+)"/)?.[1] ?? ''
       const docs = [...table.values()]
         .filter((row) => !honest || (row.type === 'quote' && row.createdAt < cutoff && holdsDetails(row)))
-        .slice(0, args.limit)
+        .slice(0, ignoreLimit ? undefined : args.limit)
       return { docs }
     },
     async delete(args: { id: number }) {
@@ -116,6 +119,13 @@ describe('runQuoteRetention', () => {
     expect(table.get(1)).toMatchObject({ email: null })
     const again = await runQuoteRetention({ payload, now: () => NOW, periodDays: 365, apply: true, action: 'anonymise', maxPerRun: 50, log: quiet })
     expect(again).toMatchObject({ listed: 0, due: 0, done: 0 })
+  })
+
+  it('never handles more than the maximum, even when the database answers with more rows', async () => {
+    const { payload, table } = fakePayload(Array.from({ length: 9 }, (_, i) => quote(i + 1, 400)), { ignoreLimit: true })
+    const report = await runQuoteRetention({ payload, now: () => NOW, periodDays: 365, apply: true, action: 'delete', maxPerRun: 3, log: quiet })
+    expect(report).toMatchObject({ listed: 3, done: 3, reachedMax: true })
+    expect(table.size).toBe(6)
   })
 
   it('stops at the first error instead of trying every other row, and fails the run', async () => {

@@ -7,8 +7,8 @@
 //    and sell clicks (which hold no contact details and are kept) are never touched.
 //  - It is a dry run unless --apply is given, and handles at most a fixed number of rows per run.
 //  - It logs counts only: never an id, a name, a number or an email.
-//  - It is switched on only after the owner's written yes to the period and the schedule (AP-25): ZI_QUOTE_RETENTION=on
-//    and ZI_QUOTE_RETENTION_DAYS in the host's own settings. Its schedule is its row in ops/schedules.md (B-3.3).
+//  - It is switched on only after the owner's written yes to the period, the action and the schedule (AP-25):
+//    ZI_QUOTE_RETENTION=on, ZI_QUOTE_RETENTION_DAYS and ZI_QUOTE_RETENTION_ACTION in the host's own settings. Its schedule is its row in ops/schedules.md (B-3.3).
 //
 // Run: pnpm exec tsx src/server/leads/quote-retention.ts [--apply]
 import { pathToFileURL } from 'node:url'

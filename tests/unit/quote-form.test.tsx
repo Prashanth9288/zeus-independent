@@ -75,6 +75,28 @@ describe('QuoteForm', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('asks for a WhatsApp number in the international form, starting with +', async () => {
+    render(<QuoteForm watch="fpj-cb" />)
+    expect(screen.getByLabelText(/^whatsapp/i).closest('form')).toBeTruthy()
+    expect(screen.getByText(/starting with \+/i)).toBeTruthy()
+    fill(/^name/i, 'Test Visitor')
+    fill(/^whatsapp/i, '00971 50 123 4567')
+    fireEvent.click(screen.getByRole('checkbox'))
+    send()
+    expect(await screen.findByText(/start the whatsapp number with \+/i)).toBeTruthy()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('moves the keyboard focus to the thank-you once the request is sent', async () => {
+    render(<QuoteForm watch="fpj-cb" />)
+    fill(/^name/i, 'Test Visitor')
+    fill(/^email/i, 'visitor@example.test')
+    fireEvent.click(screen.getByRole('checkbox'))
+    send()
+    const thanks = await screen.findByText(/thank you/i)
+    await waitFor(() => expect(document.activeElement).toBe(thanks))
+  })
+
   it('needs a WhatsApp number or an email', async () => {
     render(<QuoteForm watch="fpj-cb" />)
     fill(/^name/i, 'Test Visitor')

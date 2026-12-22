@@ -1,6 +1,6 @@
 'use client'
 
-import { type FormEvent, useId, useMemo, useState } from 'react'
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import { CONSENT_TEXT } from './consent'
 import { COUNTRY_CODES } from '../../domain/rules/country-codes'
@@ -45,6 +45,11 @@ export function QuoteForm({ watch, id }: { watch: string; id?: string }) {
   const field = (name: string) => `${base}-${name}`
   const countries = useMemo(() => countryOptions(), [])
   const [status, setStatus] = useState<Status>({ kind: 'idle' })
+  const thanks = useRef<HTMLParagraphElement>(null)
+  // The form (and the button that had the focus) is replaced by the thank-you, so the focus moves there.
+  useEffect(() => {
+    if (status.kind === 'sent') thanks.current?.focus()
+  }, [status.kind])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -62,6 +67,8 @@ export function QuoteForm({ watch, id }: { watch: string; id?: string }) {
     if (body.name === '') return setStatus({ kind: 'error', message: 'Please enter your name.' })
     if (body.whatsapp === '' && body.email === '')
       return setStatus({ kind: 'error', message: 'Please enter a WhatsApp number or an email so we can answer.' })
+    if (body.whatsapp !== '' && !body.whatsapp.startsWith('+'))
+      return setStatus({ kind: 'error', message: 'Please start the WhatsApp number with + and its country code, such as +971.' })
 
     setStatus({ kind: 'sending' })
     try {
@@ -84,7 +91,7 @@ export function QuoteForm({ watch, id }: { watch: string; id?: string }) {
 
   if (status.kind === 'sent')
     return (
-      <p id={id} className="zi-text" role="status">
+      <p id={id} ref={thanks} tabIndex={-1} className="zi-text" role="status">
         Thank you. We have your request and will answer you soon.
       </p>
     )
@@ -109,7 +116,7 @@ export function QuoteForm({ watch, id }: { watch: string; id?: string }) {
       </select>
 
       <label htmlFor={field('whatsapp')} className="zi-text">
-        WhatsApp number, with country code
+        WhatsApp number, starting with + and the country code
       </label>
       <input id={field('whatsapp')} name="whatsapp" type="tel" autoComplete="tel" inputMode="tel" maxLength={40} />
 

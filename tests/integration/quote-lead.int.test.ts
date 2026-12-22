@@ -2,7 +2,7 @@ import config from '@payload-config'
 import { getPayload } from 'payload'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import type { Brand, Lead, Watch } from '@/payload-types'
+import type { Brand, Lead } from '@/payload-types'
 import { recordQuoteLead } from '@/server/leads/quote-lead'
 import { runQuoteRetention } from '@/server/leads/quote-retention'
 import { createRateLimiter } from '@/server/leads/rate-limit'
@@ -16,8 +16,11 @@ const payload = await getPayload({ config })
 let watchId: number
 let brandId: number
 beforeAll(async () => {
-  brandId = (await payload.create({ collection: 'brands', data: { handle: 'quote-brand', name: 'Quote Brand' } as Brand })).id
-  watchId = (await payload.create({ collection: 'watches', data: { handle: 'quote-watch-1', brand: brandId, title: 'Quote One' } as Watch })).id
+  brandId = (await payload.create({ collection: 'brands', data: { handle: 'quote-brand', name: 'Quote Brand', status: 'active' } as Brand })).id
+  // Straight into the table, as brand-search does: a live watch (the form is only on live pages) and a draft.
+  const watch = (data: Record<string, unknown>) => payload.db.create({ collection: 'watches', data: { brand: brandId, sourceUrl: 'https://example.com/w', ...data } })
+  watchId = (await watch({ handle: 'quote-watch-1', title: 'Quote One', status: 'active' })).id as number
+  await watch({ handle: 'quote-draft-1', title: 'Quote Draft', status: 'draft' })
 })
 
 const valid = { name: 'Test Visitor', country: 'AE', whatsapp: '+15550100123', email: 'visitor@example.test', consent: true, watch: 'quote-watch-1' }
@@ -29,7 +32,7 @@ const request = (body: unknown, headers: Record<string, string> = {}) =>
   })
 const roomy = () => createRateLimiter({ limit: 1_000, windowMs: 60_000 })
 const send = (body: unknown, options: Partial<Parameters<typeof recordQuoteLead>[1]> = {}, headers: Record<string, string> = {}) =>
-  recordQuoteLead(request(body, headers), { payload, enabled: true, wording: 'placeholder-v0', limiter: roomy(), floodLimiter: roomy(), ...options })
+  recordQuoteLead(request(body, headers), { payload, enabled: true, wording: 'placeholder-v0', limiter: roomy(), floodLimiter: roomy(), attemptLimiter: roomy(), ...options })
 const quotes = async () =>
   (await payload.find({ collection: 'leads', where: { type: { equals: 'quote' } }, depth: 0, limit: 100, overrideAccess: true })).docs as Lead[]
 
@@ -92,6 +95,7 @@ describe('POST /api/quote-lead', () => {
     expect((await send(valid, {}, { origin: 'https://evil.example' })).status).toBe(403)
     expect((await send(valid, {}, { 'content-type': 'text/plain' })).status).toBe(415)
     expect((await send({ ...valid, watch: 'no-such-watch' })).status).toBe(400)
+    expect((await send({ ...valid, watch: 'quote-draft-1' })).status).toBe(400)
     expect((await send('x'.repeat(5_000))).status).toBe(413)
   })
 
