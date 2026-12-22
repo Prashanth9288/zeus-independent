@@ -6,6 +6,8 @@ import { GET } from '@/app/api/lead-lookup/route'
 import type { Brand, Lead, Watch } from '@/payload-types'
 import { leadLookupResponse, MAX_CLICKS } from '@/server/leads/lookup'
 
+import { signInToken } from './sign-in'
+
 // B-2.12 (PRD LEAD-2): GET /api/lead-lookup?code=ZI-... against a real database. A sales user signed in with the
 // admin cookie finds the watch, its brand and the clicks stored with exactly that code, newest first, at most 50;
 // a lead's name and contact never leave the server; editor, the importer's API key and signed-out callers are
@@ -17,16 +19,13 @@ const payload = await getPayload({ config })
 let watchId: number
 const tokens = {} as Record<'owner' | 'editor' | 'sales', string>
 
-const login = async (email: string) => {
-  const { token } = await payload.login({ collection: 'users', data: { email, password: PASSWORD } })
-  if (!token) throw new Error(`no token for ${email}`)
-  return token
-}
+// B-2.4: the token now arrives only in the zi-token cookie.
+const login = (email: string) => signInToken(email, PASSWORD)
 const lookup = (code: string, headers: Record<string, string> = {}) =>
   new Request(`http://localhost/api/lead-lookup?code=${encodeURIComponent(code)}`, { headers })
 // A browser's fetch from the admin screen sends Sec-Fetch-Site; Payload's CSRF check accepts the cookie only then.
 const sameSite = { 'sec-fetch-site': 'same-origin' }
-const asSales = () => ({ cookie: `payload-token=${tokens.sales}`, ...sameSite })
+const asSales = () => ({ cookie: `zi-token=${tokens.sales}`, ...sameSite })
 const click = (data: Partial<Lead> & { code: string }) =>
   payload.create({ collection: 'leads', data: { type: 'enquiry', ...data } as Lead })
 
@@ -75,17 +74,21 @@ describe('LEAD-2: who may look up a code', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
   })
 
-  it('the owner, signed in with a JWT header, gets 200', async () => {
-    const response = await leadLookupResponse(payload, lookup('ZI-halios-1', { authorization: `JWT ${tokens.owner}` }))
-    expect(response.status).toBe(200)
+  // B-2.4 go-live item 1 (cookie-only token order): this test used to sign the owner in with a JWT header. Only the
+  // cookie signs a request in now, so the owner's cookie gets 200 and the same token in a header is refused.
+  it('the owner, signed in with the cookie, gets 200; the same token in a JWT header is refused (401)', async () => {
+    const withCookie = await leadLookupResponse(payload, lookup('ZI-halios-1', { cookie: `zi-token=${tokens.owner}`, ...sameSite }))
+    expect(withCookie.status).toBe(200)
+    const withHeader = await leadLookupResponse(payload, lookup('ZI-halios-1', { authorization: `JWT ${tokens.owner}` }))
+    expect(withHeader.status).toBe(401)
   })
 
   it.each([
     ['signed out', () => ({}), 401],
-    ['editor', () => ({ cookie: `payload-token=${tokens.editor}`, ...sameSite }), 403],
-    ['the sales cookie sent from another site', () => ({ cookie: `payload-token=${tokens.sales}`, 'sec-fetch-site': 'cross-site' }), 401],
+    ['editor', () => ({ cookie: `zi-token=${tokens.editor}`, ...sameSite }), 403],
+    ['the sales cookie sent from another site', () => ({ cookie: `zi-token=${tokens.sales}`, 'sec-fetch-site': 'cross-site' }), 401],
     ['the importer with its API key', () => ({ authorization: `users API-Key ${API_KEY}` }), 403],
-    ['a made-up token', () => ({ cookie: 'payload-token=not-a-real-token', ...sameSite }), 401],
+    ['a made-up token', () => ({ cookie: 'zi-token=not-a-real-token', ...sameSite }), 401],
   ] as const)('%s is refused', async (_who, headers, status) => {
     // Headers are built when the test runs: the tokens exist only after beforeAll.
     const response = await leadLookupResponse(payload, lookup('ZI-halios-1', headers()))

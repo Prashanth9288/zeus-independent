@@ -194,6 +194,15 @@ describe('staging (shared password)', () => {
     // Another address is not affected.
     expect(passes(await get('http://origin.test/', { 'x-real-ip': '203.0.113.78', authorization: basic(PASSWORD) }))).toBe(true)
   })
+
+  it('counts IPv6 per /64, so changing the last part of the address does not reset the count', async () => {
+    production({ ZI_PAGE_GUARD: 'password', ZI_STAGING_PASSWORD: PASSWORD })
+    for (let i = 0; i < 30; i++) {
+      await get('http://origin.test/', { 'x-real-ip': `2001:db8:77:1::${i.toString(16)}`, authorization: basic(`v6-${i}`) })
+    }
+    expect((await get('http://origin.test/', { 'x-real-ip': '2001:db8:77:1::ffff', authorization: basic(PASSWORD) })).status).toBe(429)
+    expect(passes(await get('http://origin.test/', { 'x-real-ip': '2001:db8:77:2::1', authorization: basic(PASSWORD) }))).toBe(true)
+  })
 })
 
 describe('local development', () => {
