@@ -2,5 +2,5 @@
 // Person A's brand page opens WatchSheet (with WatchDetail inside) over itself. Names and props never change.
 export { BASIS_WORDS, MODEL_SCOPE_LABEL } from './copy'
 export { ValueChart, valueChartPoints } from './ValueChart'
-export { stockLinkFor, WatchDetail } from './WatchDetail'
+export { type Spec, specRows, stockLinkFor, WatchDetail } from './WatchDetail'
 export { WatchSheet } from './WatchSheet'
