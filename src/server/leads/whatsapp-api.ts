@@ -1,9 +1,10 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 
 import type { Payload } from 'payload'
 
 import { isValidHandle } from '@/domain/rules/handle'
 import { watchName } from '@/domain/whatsapp/links'
+import { createRateLimiter, type RateLimiter } from '@/lib/rate-limit'
 import { watchPath } from '@/lib/seo/paths'
 import { getWatchPage, type WatchPage } from '@/server/queries'
 
@@ -25,6 +26,10 @@ export const WHATSAPP_GRAPH_ORIGIN = 'https://graph.facebook.com'
 const DEFAULT_API_VERSION = 'v21.0'
 export const SEND_TIMEOUT_MS = 10_000
 export const MAX_WEBHOOK_BYTES = 64 * 1024
+/** Messages read from one webhook body; Meta sends one or a few, so more is a flood. */
+export const MAX_MESSAGES_PER_BODY = 20
+/** Cards to one sender in one hour. */
+export const CARDS_PER_SENDER_PER_HOUR = 5
 
 type Env = Record<string, string | undefined>
 
@@ -93,8 +98,9 @@ export function buildWatchCard(page: WatchPage, base: string, code: string): Wat
   return { code, caption: lines.join('\n'), link, imageUrl: first && isHttps(first.url) ? first.url : null }
 }
 
-// The code is written by the links as "(ZI-...)" at the end; a visitor may also type it anywhere.
-const CODE_IN_TEXT = /\bZI-[A-Za-z0-9_-]{1,100}/i
+// The code is written by the links as "(ZI-...)" at the end; a visitor may also type it anywhere. The match is
+// open-ended so a long handle is read whole; parseLeadCode() refuses one that is too long.
+const CODE_IN_TEXT = /\bZI-[A-Za-z0-9_-]+/i
 
 /** The first enquiry code in a message, read with the code lookup's own parser (B-2.12); null for none. */
 export function findCode(text: string): ParsedLeadCode | null {
@@ -133,6 +139,20 @@ export function createFakeTransport(): WhatsAppTransport & { sent: OutboundCard[
   }
 }
 
+/** Meta answered the send with an HTTP error. A 429 or 5xx is for now (try again); any other is lasting. */
+export class SendRefused extends Error {
+  constructor(
+    readonly status: number,
+    reason: string,
+  ) {
+    super(`Meta refused the card (HTTP ${status}): ${reason}`)
+    this.name = 'SendRefused'
+  }
+  get retryable(): boolean {
+    return this.status === 429 || this.status >= 500
+  }
+}
+
 const PHONE = /^\d{6,15}$/
 // A refusal from Meta can repeat the number it was sent to; the error keeps the reason and drops any long digit run.
 const withoutNumbers = (text: string) => text.replace(/\+?\d[\d\s-]{5,}\d/g, '<number>')
@@ -164,9 +184,7 @@ export function createCloudApiTransport(settings: WhatsAppSettings, send: typeof
         error?: { message?: string }
       }
       if (!response.ok) {
-        throw new Error(
-          `Meta refused the card (HTTP ${response.status}): ${withoutNumbers(answer.error?.message ?? 'no reason given')}`,
-        )
+        throw new SendRefused(response.status, withoutNumbers(answer.error?.message ?? 'no reason given'))
       }
       return { id: String(answer.messages?.[0]?.id ?? '') }
     },
@@ -180,7 +198,7 @@ export function createCloudApiTransport(settings: WhatsAppSettings, send: typeof
 export interface SentLog {
   /** True the first time a key is seen (the caller sends); false after that. */
   claim(key: string): Promise<boolean>
-  /** Gives a key back after a failed send, so the next delivery of the same message can try again. */
+  /** Gives a key back after a send Meta refused for now, so the next delivery of the same message can try again. */
   release(key: string): Promise<void>
 }
 
@@ -207,11 +225,30 @@ export function createMemorySentLog(max = 10_000): SentLog {
 // Attach the card to one visitor message
 
 export type InboundMessage = { from: string; messageId: string; text: string }
-export type CardOutcome = 'sent' | 'duplicate' | 'no-code' | 'no-card' | 'unknown-watch' | 'failed'
+// failed: Meta refused for now (429 or 5xx); the key is given back and the webhook answers 503, so Meta delivers the
+// message again. refused: a lasting refusal (another 4xx); unconfirmed: a timeout or network error, after which Meta
+// may still have sent the card. In both the key is kept, so a later delivery never sends a second card.
+export type CardOutcome =
+  | 'sent'
+  | 'duplicate'
+  | 'no-code'
+  | 'no-card'
+  | 'unknown-watch'
+  | 'limited'
+  | 'failed'
+  | 'refused'
+  | 'unconfirmed'
+
+/** The per-sender limit the webhook route passes in CardDeps. */
+export function createSenderLimiter(): RateLimiter {
+  return createRateLimiter({ limit: CARDS_PER_SENDER_PER_HOUR, windowMs: 60 * 60 * 1000 })
+}
 
 export type CardDeps = {
   transport: WhatsAppTransport
   sentLog: SentLog
+  /** At most CARDS_PER_SENDER_PER_HOUR cards to one sender (createSenderLimiter()). */
+  senderLimit: RateLimiter
   /** The public address the card links to (readPublicBase()). */
   base: string
   /** The watch page for a watch handle, from the page-data functions (pageDataFinder()). */
@@ -231,6 +268,7 @@ export async function attachWatchCard(message: InboundMessage, deps: CardDeps): 
 
   const key = `card:${message.messageId}`
   if (!(await deps.sentLog.claim(key))) return done(deps, 'duplicate', message.messageId)
+  if (!deps.senderLimit.allow(message.from, Date.now()).allowed) return done(deps, 'limited', message.messageId)
   try {
     const page = await deps.findWatchPage(code.handle)
     if (!page) return done(deps, 'unknown-watch', message.messageId)
@@ -238,15 +276,23 @@ export async function attachWatchCard(message: InboundMessage, deps: CardDeps): 
     await deps.transport.send({ to: message.from, replyTo: message.messageId, key, card: buildWatchCard(page, deps.base, text) })
     return done(deps, 'sent', message.messageId)
   } catch (error) {
-    await deps.sentLog.release(key)
-    const reason = error instanceof Error ? withoutNumbers(error.message) : 'unknown error'
-    return done(deps, 'failed', message.messageId, reason)
+    const reason = error instanceof Error ? withoutNumbers(`${error.name}: ${error.message}`) : 'unknown error'
+    if (error instanceof SendRefused) {
+      if (!error.retryable) return done(deps, 'refused', message.messageId, reason)
+      await deps.sentLog.release(key)
+      return done(deps, 'failed', message.messageId, reason)
+    }
+    return done(deps, 'unconfirmed', message.messageId, reason)
   }
 }
 
+// Meta's message id (wamid.) is base64 that holds the sender's number, so the log keeps only a short hash of it: enough
+// to match the lines of one message, never the number. The id ends in a random part, so the hash cannot be reversed.
+const messageTag = (messageId: string): string => createHash('sha256').update(messageId).digest('hex').slice(0, 16)
+
 function done(deps: CardDeps, outcome: CardOutcome, messageId: string, reason?: string): CardOutcome {
-  // Structured, one line: the outcome and Meta's message id only (never the number or the text).
-  deps.log(JSON.stringify({ event: 'whatsapp_card', outcome, messageId: messageId.slice(0, 200), ...(reason ? { reason } : {}) }))
+  // Structured, one line: the outcome and the message's hash only (never the number, the id or the text).
+  deps.log(JSON.stringify({ event: 'whatsapp_card', outcome, message: messageTag(messageId), ...(reason ? { reason } : {}) }))
   return outcome
 }
 
@@ -265,11 +311,9 @@ export function verifyWebhookSignature(rawBody: string, header: string | null, a
 const plain = (status: number, body: string | null = null) =>
   new Response(body, { status, headers: { 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' } })
 
-const same = (a: string, b: string): boolean => {
-  const x = Buffer.from(a)
-  const y = Buffer.from(b)
-  return x.length === y.length && timingSafeEqual(x, y)
-}
+// Digests of equal length, so the time taken never tells the token's length.
+const same = (a: string, b: string): boolean =>
+  timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest())
 
 /** Meta's subscription check (GET): echo hub.challenge only for our verify token. */
 export function verifyChallenge(url: URL, verifyToken: string): Response {
@@ -288,11 +332,16 @@ const items = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
  * The visitors' text messages in one webhook body. Delivery statuses (sent, delivered, read) and other kinds of
  * message are ignored: B-6.1 tracks no delivery status (Ruling in the evidence file).
  */
-export function readInboundMessages(body: unknown): InboundMessage[] {
+export function readInboundMessages(body: unknown, ourNumberId?: string): InboundMessage[] {
   const found: InboundMessage[] = []
   for (const entry of items(record(body)?.entry)) {
     for (const change of items(record(entry)?.changes)) {
-      for (const m of items(record(record(change)?.value)?.messages)) {
+      const value = record(record(change)?.value)
+      // An app can serve several numbers; a message to another number is not ours to answer.
+      const to = record(value?.metadata)?.phone_number_id
+      if (ourNumberId !== undefined && to !== undefined && to !== ourNumberId) continue
+      for (const m of items(value?.messages)) {
+        if (found.length >= MAX_MESSAGES_PER_BODY) return found
         const msg = record(m)
         const text = record(msg?.text)?.body
         if (msg?.type === 'text' && typeof msg.id === 'string' && typeof msg.from === 'string' && typeof text === 'string') {
@@ -304,16 +353,36 @@ export function readInboundMessages(body: unknown): InboundMessage[] {
   return found
 }
 
+/** The body as text, or null once it passes `max` bytes (it stops reading there, with or without a declared length). */
+async function readLimited(request: Request, max: number): Promise<string | null> {
+  if (!request.body) return ''
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done: finished, value } = await reader.read()
+    if (finished) break
+    size += value.byteLength
+    if (size > max) {
+      await reader.cancel().catch(() => {})
+      return null
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
 /**
  * One webhook POST from Meta: refuse a body over 64 KB (413) or without a valid signature (403), then send a card for
- * every text message in it. Answers 200 once the body is read, even when a card fails: Meta re-delivers on any other
- * answer, and the sent log already lets a failed card go out on that next delivery.
+ * every text message to our number in it. Answers 503 when Meta refused a card for now ('failed'), so Meta delivers the
+ * body again: the sent log turns the cards that did go out into 'duplicate' then, and the refused one is tried again.
+ * Otherwise 200, also after a lasting refusal or a timeout, which a second delivery would not mend.
  */
 export async function handleWebhookPost(request: Request, settings: WhatsAppSettings, deps: CardDeps): Promise<Response> {
   const declared = Number(request.headers.get('content-length') ?? '0')
-  if (declared > MAX_WEBHOOK_BYTES) return plain(413)
-  const raw = await request.text()
-  if (Buffer.byteLength(raw, 'utf8') > MAX_WEBHOOK_BYTES) return plain(413)
+  if (!(declared <= MAX_WEBHOOK_BYTES)) return plain(413)
+  const raw = await readLimited(request, MAX_WEBHOOK_BYTES)
+  if (raw === null) return plain(413)
   if (!verifyWebhookSignature(raw, request.headers.get('x-hub-signature-256'), settings.appSecret)) return plain(403)
   let body: unknown
   try {
@@ -321,8 +390,11 @@ export async function handleWebhookPost(request: Request, settings: WhatsAppSett
   } catch {
     return plain(400)
   }
-  for (const message of readInboundMessages(body)) await attachWatchCard(message, deps)
-  return plain(200)
+  let retry = false
+  for (const message of readInboundMessages(body, settings.phoneNumberId)) {
+    if ((await attachWatchCard(message, deps)) === 'failed') retry = true
+  }
+  return plain(retry ? 503 : 200)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -341,6 +413,8 @@ export function pageDataFinder(payload: FindPayload): (handle: string) => Promis
     const { docs } = await payload.find({
       collection: 'watches',
       where: { and: [{ handle: { equals: handle } }, { status: { equals: 'active' } }] },
+      select: { brand: true },
+      populate: { brands: { handle: true } },
       depth: 1,
       limit: 1,
       pagination: false,

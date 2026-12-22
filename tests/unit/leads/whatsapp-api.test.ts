@@ -9,7 +9,10 @@ import {
   createCloudApiTransport,
   createFakeTransport,
   createMemorySentLog,
+  createSenderLimiter,
   findCode,
+  MAX_MESSAGES_PER_BODY,
+  SendRefused,
   handleWebhookPost,
   pageDataFinder,
   readInboundMessages,
@@ -52,6 +55,7 @@ function deps(over: Partial<CardDeps> = {}): CardDeps & { transport: ReturnType<
   return {
     transport,
     sentLog: createMemorySentLog(),
+    senderLimit: createSenderLimiter(),
     base: BASE,
     findWatchPage: async (handle) => {
       const page = await samplePage()
@@ -76,12 +80,15 @@ describe('the switch (AP-40)', () => {
     for (const name of ['WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN']) {
       expect(() => readWhatsAppSettings({ ...ON_ENV, [name]: '  ' })).toThrow(new RegExp(name))
     }
+    let message = ''
     try {
       readWhatsAppSettings({ ...ON_ENV, WHATSAPP_PHONE_NUMBER_ID: 'abc', WHATSAPP_ACCESS_TOKEN: '' })
     } catch (error) {
-      expect(String(error)).not.toContain(SETTINGS.appSecret)
-      expect(String(error)).not.toContain('abc')
+      message = String(error)
     }
+    expect(message).toMatch(/WHATSAPP_ACCESS_TOKEN/)
+    expect(message).not.toContain(SETTINGS.appSecret)
+    expect(message).not.toContain('abc')
   })
   it('refuses a phone number id that is not digits', () => {
     expect(() => readWhatsAppSettings({ ...ON_ENV, WHATSAPP_PHONE_NUMBER_ID: '123/../me' })).toThrow(/WHATSAPP_PHONE_NUMBER_ID/)
@@ -127,6 +134,10 @@ describe('finding the code in a message', () => {
     expect(findCode("Hi Zeus Kicks, I'm interested in F.P. Journe CB (ZI-fpj-cb)")).toEqual({ kind: 'enquiry', handle: 'fpj-cb' })
     expect(findCode("I'd like to sell or trade my F.P. Journe CB (ZI-SELL-fpj-cb)")).toEqual({ kind: 'sell', handle: 'fpj-cb' })
   })
+  it('reads a long handle whole, never a shorter prefix of it', () => {
+    const handle = 'a'.repeat(110)
+    expect(findCode(`(ZI-${handle})`)).toEqual({ kind: 'enquiry', handle })
+  })
   it('returns null for a message with no code', () => {
     expect(findCode('hello, are you open today?')).toBeNull()
     expect(findCode('')).toBeNull()
@@ -152,14 +163,47 @@ describe('attachWatchCard', () => {
     expect(await Promise.all([attachWatchCard(message, d), attachWatchCard(message, d)])).toEqual(['duplicate', 'duplicate'])
     expect(d.transport.sent).toHaveLength(1)
   })
-  it('lets a delivery that failed be sent again on the next delivery of the same message', async () => {
+  it('lets a card Meta refused be sent again on a later delivery of the same message', async () => {
     const page = await samplePage()
     const d = deps()
-    const send = vi.spyOn(d.transport, 'send').mockRejectedValueOnce(new Error('network down'))
+    const send = vi.spyOn(d.transport, 'send').mockRejectedValueOnce(new SendRefused(503, 'busy'))
     const message = { from: CUSTOMER, messageId: 'wamid.TEST3', text: `(ZI-${page.watch.handle})` }
     expect(await attachWatchCard(message, d)).toBe('failed')
     expect(await attachWatchCard(message, d)).toBe('sent')
     expect(send).toHaveBeenCalledTimes(2)
+  })
+  it('keeps the key after a timeout or network error (Meta may have sent it), so no second card goes out', async () => {
+    const page = await samplePage()
+    const d = deps()
+    const send = vi.spyOn(d.transport, 'send').mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'))
+    const message = { from: CUSTOMER, messageId: 'wamid.TEST3b', text: `(ZI-${page.watch.handle})` }
+    expect(await attachWatchCard(message, d)).toBe('unconfirmed')
+    expect(await attachWatchCard(message, d)).toBe('duplicate')
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+  it('does not try again after a lasting refusal (a 4xx such as a bad number)', async () => {
+    const page = await samplePage()
+    const d = deps()
+    const send = vi.spyOn(d.transport, 'send').mockRejectedValueOnce(new SendRefused(400, 'bad number'))
+    const message = { from: CUSTOMER, messageId: 'wamid.TEST3c', text: `(ZI-${page.watch.handle})` }
+    expect(await attachWatchCard(message, d)).toBe('refused')
+    expect(await attachWatchCard(message, d)).toBe('duplicate')
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+  it('a sell code gets the card with the sell code', async () => {
+    const page = await samplePage()
+    const d = deps()
+    expect(await attachWatchCard({ from: CUSTOMER, messageId: 'wamid.S1', text: `(ZI-SELL-${page.watch.handle})` }, d)).toBe('sent')
+    expect(d.transport.sent[0]!.card.caption).toContain(`Code: ZI-SELL-${page.watch.handle}`)
+  })
+  it('sends at most a few cards to one sender in an hour', async () => {
+    const page = await samplePage()
+    const d = deps()
+    const outcomes = []
+    for (let i = 0; i < 8; i++) outcomes.push(await attachWatchCard({ from: CUSTOMER, messageId: `wamid.L${i}`, text: `ZI-${page.watch.handle}` }, d))
+    expect(outcomes.filter((o) => o === 'sent')).toHaveLength(5)
+    expect(outcomes.slice(5)).toEqual(['limited', 'limited', 'limited'])
+    expect(await attachWatchCard({ from: '15550000002', messageId: 'wamid.L9', text: `ZI-${page.watch.handle}` }, d)).toBe('sent')
   })
   it('sends nothing for a message without a code, a photo-removal code, ZI-SELL or an unknown watch', async () => {
     const d = deps()
@@ -179,6 +223,15 @@ describe('attachWatchCard', () => {
     expect(lines.length).toBeGreaterThan(0)
     expect(lines.join('\n')).not.toContain(CUSTOMER)
     expect(lines.join('\n')).not.toContain('secret words')
+  })
+  it('never logs Meta\'s message id either (a wamid carries the sender\'s number), only a short hash of it', async () => {
+    const page = await samplePage()
+    const lines: string[] = []
+    const wamid = 'wamid.HBgLMTU1NTAwMDAwMDEVAgASGBQzQUVCNTRDRjk2NTlBRkI5RTlGNgA='
+    await attachWatchCard({ from: CUSTOMER, messageId: wamid, text: `ZI-${page.watch.handle}` }, deps({ log: (line) => lines.push(line) }))
+    expect(lines.join('\n')).not.toContain(wamid)
+    expect(lines.join('\n')).not.toContain('HBgL')
+    expect(JSON.parse(lines[0]!).message).toMatch(/^[0-9a-f]{16}$/)
   })
 })
 
@@ -257,6 +310,8 @@ describe('the webhook (handler only; the route is held until AP-40)', () => {
     expect(ok.status).toBe(200)
     const wrong = verifyChallenge(new URL('https://x.test/w?hub.mode=subscribe&hub.verify_token=nope&hub.challenge=12345'), SETTINGS.verifyToken)
     expect(wrong.status).toBe(403)
+    const sameLength = 'x'.repeat(SETTINGS.verifyToken.length)
+    expect(verifyChallenge(new URL(`https://x.test/w?hub.mode=subscribe&hub.verify_token=${sameLength}&hub.challenge=1`), SETTINGS.verifyToken).status).toBe(403)
   })
   it('reads text messages and ignores delivery statuses and other kinds', () => {
     const body = {
@@ -267,6 +322,16 @@ describe('the webhook (handler only; the route is held until AP-40)', () => {
     }
     expect(readInboundMessages(body)).toEqual([{ messageId: 'm1', from: CUSTOMER, text: 'ZI-a' }])
     expect(readInboundMessages(null)).toEqual([])
+    expect(readInboundMessages({ entry: 'x' })).toEqual([])
+  })
+  it('reads only messages to our own number when the app has more than one', () => {
+    const change = (id: string, msgId: string) => ({ changes: [{ value: { metadata: { phone_number_id: id }, messages: [{ id: msgId, from: CUSTOMER, type: 'text', text: { body: 'ZI-a' } }] } }] })
+    const body = { entry: [change(SETTINGS.phoneNumberId, 'ours'), change('999999999999', 'theirs')] }
+    expect(readInboundMessages(body, SETTINGS.phoneNumberId).map((m) => m.messageId)).toEqual(['ours'])
+  })
+  it('reads at most MAX_MESSAGES_PER_BODY messages from one body', () => {
+    const messages = Array.from({ length: MAX_MESSAGES_PER_BODY + 5 }, (_, i) => ({ id: `m${i}`, from: CUSTOMER, type: 'text', text: { body: 'x' } }))
+    expect(readInboundMessages({ entry: [{ changes: [{ value: { messages } }] }] })).toHaveLength(MAX_MESSAGES_PER_BODY)
     expect(readInboundMessages({ entry: 'x' })).toEqual([])
   })
   it('refuses with 403 a post without a valid signature and sends nothing', async () => {
@@ -285,11 +350,41 @@ describe('the webhook (handler only; the route is held until AP-40)', () => {
     expect(response.status).toBe(200)
     expect(d.transport.sent).toHaveLength(1)
   })
+  it('answers 503 when Meta refused a card for now, so Meta delivers again and the card then goes out', async () => {
+    const page = await samplePage()
+    const d = deps()
+    vi.spyOn(d.transport, 'send').mockRejectedValueOnce(new SendRefused(503, 'busy'))
+    const body = inbound('wamid.W4', `ZI-${page.watch.handle}`)
+    const post = () => handleWebhookPost(new Request('https://x.test/w', { method: 'POST', body, headers: { 'x-hub-signature-256': sign(body) } }), SETTINGS, d)
+    expect((await post()).status).toBe(503)
+    expect((await post()).status).toBe(200)
+    expect(d.transport.sent).toHaveLength(1)
+  })
+  it('refuses a declared length over the limit without reading the body', async () => {
+    const d = deps()
+    const request = new Request('https://x.test/w', { method: 'POST', body: '{}', headers: { 'content-length': '999999' } })
+    expect((await handleWebhookPost(request, SETTINGS, d)).status).toBe(413)
+    expect(request.bodyUsed).toBe(false)
+  })
   it('refuses a body that is too large before checking anything else', async () => {
     const d = deps()
     const body = 'x'.repeat(70_000)
     const response = await handleWebhookPost(new Request('https://x.test/w', { method: 'POST', body, headers: { 'x-hub-signature-256': sign(body) } }), SETTINGS, d)
     expect(response.status).toBe(413)
+  })
+  it('stops reading a body without a length once it passes the limit', async () => {
+    let pulled = 0
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1
+        if (pulled > 1_000) return controller.close()
+        controller.enqueue(new Uint8Array(16 * 1024))
+      },
+    })
+    const request = new Request('https://x.test/w', { method: 'POST', body: stream, duplex: 'half' } as RequestInit)
+    expect(request.headers.get('content-length')).toBeNull()
+    expect((await handleWebhookPost(request, SETTINGS, deps())).status).toBe(413)
+    expect(pulled).toBeLessThan(10)
   })
   it('answers 400 to signed text that is not JSON', async () => {
     const body = 'not json'
@@ -308,6 +403,8 @@ describe('pageDataFinder (the watch card comes from the page-data functions)', (
     expect(find).toHaveBeenCalledWith(
       expect.objectContaining({
         collection: 'watches',
+        select: { brand: true },
+        populate: { brands: { handle: true } },
         where: { and: [{ handle: { equals: page.watch.handle } }, { status: { equals: 'active' } }] },
         limit: 1,
       }),
