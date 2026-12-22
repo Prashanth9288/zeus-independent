@@ -156,14 +156,15 @@ named below. The path never moves; the real component reads the open record from
 | Component | File | Registered by | Filled in by |
 |---|---|---|---|
 | `TakeDownButton` | `src/components/admin/TakeDownButton.tsx` | A-1.7, on the Images table | A-1.8 |
-| `PhotoUploader` | `src/components/admin/PhotoUploader.tsx` | A-1.7, on the Images table | A-2.7 |
+| `PhotoUploader` | `src/components/admin/PhotoUploader.tsx` | A-1.7, on the Images table (a form field since A-2.7) | A-2.7 |
 | `ActivateBrandButton` | `src/components/admin/ActivateBrandButton.tsx` | B-1.3, on the Brands table | A-1.14 |
 
 `ImportPreview` is Person B's (see `widgets.md`). The stand-ins render one line saying they are not built yet.
 
-The take-down endpoint and the activation endpoint are written below. `TakeDownButton` is the real one since A-1.8 and
-`ActivateBrandButton` since A-1.14 (their files, exports and "no props" never changed); `PhotoUploader` is still a
-stand-in until A-2.7.
+The upload, take-down and activation endpoints are written below. `TakeDownButton` is the real one since A-1.8,
+`ActivateBrandButton` since A-1.14 and `PhotoUploader` since A-2.7 (their files, exports and "no props" never changed).
+`PhotoUploader` is drawn by a `ui` field, `photoUploader` (it stores nothing), not in the document-controls row: that row
+is 44 px high.
 
 ### Take down a photo: `POST /api/photos/take-down` (A-1.8)
 
@@ -180,6 +181,25 @@ stand-in until A-2.7.
 It sets `permission` to `removed_on_request` and keeps the record, acting as the signed-in person with access rules on, so
 the save-time rules and the audit log see who did it. The photo link is not checked again (the check runs only when the
 link is new or changed), so a photo whose link has died can still be taken down. Every reply is JSON with
+`cache-control: no-store`.
+
+### Upload a photo: `POST /api/photos/upload` (A-2.7)
+
+`src/app/api/photos/upload/route.ts`. Only POST. Called by `PhotoUploader`.
+
+| | |
+|---|---|
+| Who | as for take-down: a signed-in owner or editor. Nobody signed in: **401**. Sales or system user: **403**. The caller is judged before the body is read. |
+| Request | `multipart/form-data` (else **415**) with `brandId`, `alt`, `credit`, `sourceUrl` and either `file` or `address` (both or neither: **400**). A picture over 9 MB: **413**. |
+| Reply 200 | `{ "ok": true, "url": "https://cdn.shopify.com/..." }`. No record is written: the screen puts the link into the form and the editor's Save stores it. |
+| Reply 404 | no brand with that number |
+| Reply 422 | the upload service's reason (A-2.6): missing credit, not a picture, an address that is not public https, and so on |
+| Reply 502 | Shopify did not accept it, or reported a link outside this shop's folder |
+| Reply 503 | the upload settings are missing or wrong on this server; the message names the setting, never its value |
+| Reply 500 | a fault; the reason is never in the reply |
+
+It writes to the **dev store only** (`SHOPIFY_DEV_SHOP`, `SHOPIFY_DEV_WRITE_TOKEN`), whatever the form or the settings
+say. The 9 MB limit is under the 10 MB of a body that Next.js keeps behind the request guard. Every reply is JSON with
 `cache-control: no-store`.
 
 ### Activate a brand: `POST /api/activation` (A-1.13)
