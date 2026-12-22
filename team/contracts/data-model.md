@@ -161,3 +161,20 @@ whose component file does not.
 The Activate brand button is wired on `brands` by its path only:
 `/components/admin/ActivateBrandButton#ActivateBrandButton` (Person A's file, a named export). Since issue #32 it is the first
 field of `brands` (`activateBrand`, a ui field that stores nothing), not in the document-controls row.
+
+## Model groups: the `modelKey` format (B-2.13, PRD PUB-6)
+
+- `watches.modelKey` is set **only by a person in the admin**, on a group the proposal report showed. No import, save
+  hook or script fills it. `scripts/propose-model-groups.ts` reads the database read-only and writes a report to
+  `data/reports/`; it has no `--apply`.
+- A group is proposed only where the data proves it: the same brand, the same collection (a collection of that brand)
+  and the same model name. The model name is the watch's `title`, compared after Unicode NFC, trimming, collapsing
+  spaces and folding case, and nothing else. Every other watch is listed as unresolved with its reason.
+- The proposed value is `<watch-collections.handle>--<model name as a slug>`: lower-case letters and digits, accents
+  dropped, every other run of characters one `-`. Example: collection `atelier-heritage`, title `Heritage Chronograph`
+  gives `atelier-heritage--heritage-chronograph`. Collection handles are unique and start with the brand, so the key is
+  unique across brands. A person may still type another value for a group (the market-note rules compare modelKeys in
+  upper case without punctuation, `src/domain/market-note/rules.ts`); what matters is that every watch of one group
+  carries the same value.
+- `getWatchPage` lists as "Other versions of this model" the other **active** watches of the same brand with the same
+  `modelKey` (`src/server/queries/read.ts`).

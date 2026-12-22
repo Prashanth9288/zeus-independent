@@ -94,5 +94,5 @@ function databaseAddressProblem(value: string): string | undefined {
 }
 
 /** A database on this computer may go unencrypted; any other must not. */
-const LOCAL_DATABASE_HOSTS = ['127.0.0.1', 'localhost', '[::1]']
+export const LOCAL_DATABASE_HOSTS = ['127.0.0.1', 'localhost', '[::1]']
 const ENCRYPTED_MODES = ['require', 'verify-full']
