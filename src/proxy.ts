@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server'
 
-import { clientAddress } from '@/server/security/client-address'
+import { clientAddress, limitKey } from '@/server/security/client-address'
 import { guardRequest } from '@/server/security/page-guard'
 
 // B-2.4: the Next.js request guard (Next 16 renamed middleware to proxy; it runs on Node). The rules are in
@@ -19,7 +19,7 @@ export function proxy(request: NextRequest): NextResponse {
       pathname: url.pathname,
       rawQuery: request.url.includes('?') ? request.url.slice(request.url.indexOf('?') + 1) : '',
       authorization: request.headers.get('authorization'),
-      clientAddress: clientAddress(request.headers),
+      clientAddress: limitKey(clientAddress(request.headers)),
     },
     process.env,
     Date.now(),

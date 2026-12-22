@@ -19,7 +19,7 @@ import { twoFactorBeforeLogin, twoFactorBeforeOperation } from '../auth/two-fact
 import { can, ROLES } from '../access/roles'
 import { authCookieSettings } from '../plugins/auth-hardening'
 import { checkAuthRequest, createAuthLimits } from '../server/security/auth-limits'
-import { clientAddress } from '../server/security/client-address'
+import { clientAddress, limitKey } from '../server/security/client-address'
 
 const LAST_OWNER = 'There must always be at least one owner.'
 const KEY_SYSTEM_ONLY = 'Only the system account may have an API key.'
@@ -50,6 +50,29 @@ async function lockOwnerChanges(req: PayloadRequest): Promise<void> {
   await db.execute(sql`SELECT pg_advisory_xact_lock(${OWNER_CHANGE_LOCK})`)
 }
 
+/** The account as stored, read inside the request's transaction, with no read hooks (so the key index is kept). */
+const storedAccount = (req: PayloadRequest, id: number | string) =>
+  req.payload.db.findOne<{ id: number | string; role?: string | null; apiKeyIndex?: string | null }>({
+    collection: 'users',
+    req,
+    where: { id: { equals: id } },
+  })
+
+// B-2.4 go-live item 5: an API key only on the system account, and never a short one. Payload signs a request in from
+// the stored key index alone (enableAPIKey is not read), and sets that index in a field hook that runs before this
+// collection hook: a string means a key is being set, null means it is being removed, absent means the stored one stays.
+async function checkApiKey(data: Record<string, unknown>, originalDoc: { id: number | string; role?: string | null } | undefined, req: PayloadRequest) {
+  if (typeof data.apiKey === 'string' && data.apiKey !== '' && data.apiKey.length < MIN_API_KEY_LENGTH) {
+    throw new APIError(KEY_TOO_SHORT, 400)
+  }
+  const role = data.role ?? originalDoc?.role
+  if (role === 'system') return
+  const keyAfter =
+    typeof data.apiKeyIndex === 'string' ||
+    (data.apiKeyIndex === undefined && originalDoc !== undefined && Boolean((await storedAccount(req, originalDoc.id))?.apiKeyIndex))
+  if (keyAfter) throw new APIError(KEY_SYSTEM_ONLY, 400)
+}
+
 const ownersOtherThan = async (req: PayloadRequest, id: number | string): Promise<number> =>
   (
     await req.payload.count({
@@ -69,29 +92,33 @@ const beforeValidate: CollectionBeforeValidateHook = async ({ data, operation, o
   const problem = passwordProblem(data.password)
   if (problem) throw new APIError(problem, 400)
 
+  // B-2.4 go-live item 5, before the first-account rule so the "create first user" screen cannot bring a key either.
+  await checkApiKey(data, operation === 'update' ? originalDoc : undefined, req)
+
   if (operation === 'create') {
     const { totalDocs } = await req.payload.count({ collection: 'users', overrideAccess: true, req })
     if (totalDocs === 0) return { ...data, role: 'owner' }
   }
-  // B-2.4 go-live item 5: an API key only on the system account, and never a short one.
-  const role = data.role ?? originalDoc?.role
-  const keyOn = data.enableAPIKey ?? originalDoc?.enableAPIKey
-  if (keyOn === true && role !== 'system') throw new APIError(KEY_SYSTEM_ONLY, 400)
-  if (keyOn === true && typeof data.apiKey === 'string' && data.apiKey.length < MIN_API_KEY_LENGTH) {
-    throw new APIError(KEY_TOO_SHORT, 400)
-  }
 
-  if (operation === 'update' && originalDoc?.role === 'owner' && data.role !== undefined && data.role !== 'owner') {
+  // Every role change waits for the owner lock and then reads the role as it is now, so two changes at the same
+  // instant (a promotion, a demotion, a deletion) are decided one after the other on what the first one left.
+  if (operation === 'update' && originalDoc && data.role !== undefined) {
     await lockOwnerChanges(req)
-    if ((await ownersOtherThan(req, originalDoc.id)) === 0) throw new APIError(LAST_OWNER, 400)
+    const now = await storedAccount(req, originalDoc.id)
+    if (now?.role === 'owner' && data.role !== 'owner' && (await ownersOtherThan(req, originalDoc.id)) === 0) {
+      throw new APIError(LAST_OWNER, 400)
+    }
   }
   return data
 }
 
-// The new password of a reset is never passed to beforeValidate (it gets the stored account and no password),
-// so the 12-character rule is applied here, before the reset starts.
 // B-2.4 go-live item 2: sign-in attempts and reset requests from outside are limited (src/server/security/auth-limits.ts).
+// These counts live in one server's memory; the per-email reset interval is also kept in the database (forgotPassword
+// below), and the five-try lock per account is Payload's own, also in the database.
 const authLimits = createAuthLimits()
+
+// The new password of a reset is never passed to beforeValidate (it gets the stored account and no password),
+// so the 12-character rule is applied in beforeOperation too, before the reset starts.
 
 const beforeOperation: CollectionBeforeOperationHook = ({ args, operation, req }) => {
   if ((operation === 'login' || operation === 'forgotPassword') && req.payloadAPI !== 'local') {
@@ -99,7 +126,7 @@ const beforeOperation: CollectionBeforeOperationHook = ({ args, operation, req }
     const refused = checkAuthRequest(
       authLimits,
       operation,
-      { address: clientAddress(req.headers), email: typeof email === 'string' ? email : '' },
+      { address: limitKey(clientAddress(req.headers)), email: typeof email === 'string' ? email : '' },
       Date.now(),
     )
     if (refused) throw new APIError(refused.message, refused.status)
@@ -110,12 +137,11 @@ const beforeOperation: CollectionBeforeOperationHook = ({ args, operation, req }
 }
 
 const beforeDelete: CollectionBeforeDeleteHook = async ({ id, req }) => {
-  const account = await req.payload.findByID({
-    collection: 'users', depth: 0, disableErrors: true, id, overrideAccess: true, req,
-  })
-  if (account?.role !== 'owner') return
+  // As for a role change: wait for the owner lock, then decide on the role as it is now.
   await lockOwnerChanges(req)
-  if ((await ownersOtherThan(req, id)) === 0) throw new APIError(LAST_OWNER, 400)
+  if ((await storedAccount(req, id))?.role === 'owner' && (await ownersOtherThan(req, id)) === 0) {
+    throw new APIError(LAST_OWNER, 400)
+  }
 }
 
 // The importer signs in with its API key, never a password. This runs only after the password was right,
@@ -146,6 +172,10 @@ export const Users: CollectionConfig = {
     // can read; SameSite=Lax, and Secure once the admin has an https address (src/plugins/auth-hardening.ts).
     removeTokenFromResponses: true,
     cookies: authCookieSettings(process.env),
+    // B-2.4 go-live item 2: a new reset link for the same account at most once a minute. Payload reserves this in
+    // the database (reset_password_requested_at), so it holds on every server instance; a request inside the minute
+    // gets the usual answer and no email.
+    forgotPassword: { minRequestInterval: 60_000 },
   },
   access: {
     admin: ({ req }) => can(req.user?.role, 'admin:login'),

@@ -102,6 +102,13 @@ describe('sign-in attempts are limited per address (go-live item 2)', () => {
     expect(JSON.stringify(await refused.json())).toMatch(/too many sign-in attempts/i)
   })
 
+  it('counts IPv6 per /64: ten tries from ten addresses of one /64 use up its minute', async () => {
+    for (let i = 1; i <= 10; i++) {
+      expect((await restCall('login', { email: `nobody-v6-${i}@example.test`, password: PASSWORD }, `2001:db8:5:6::${i}`)).status).toBe(401)
+    }
+    expect((await restCall('login', { email: EMAIL, password: PASSWORD }, '2001:db8:5:6::ab')).status).toBe(429)
+  })
+
   it('another address is not slowed', async () => {
     expect((await restCall('login', { email: EMAIL, password: PASSWORD }, '198.51.100.21')).status).toBe(200)
   })
@@ -123,6 +130,28 @@ describe('forgot-password requests have a minimum interval (go-live item 2)', ()
   it('answers the same for an email that has no account, so the limit tells nobody which accounts exist', async () => {
     expect((await restCall('forgot-password', { email: 'no-such-person@example.test' }, '198.51.100.32')).status).toBe(200)
     expect((await restCall('forgot-password', { email: 'no-such-person@example.test' }, '198.51.100.33')).status).toBe(429)
+  })
+
+  // Review fix: the in-memory limit lives in one server instance. Payload's own interval is kept in the database
+  // (reset_password_requested_at, reserved atomically), so it holds across instances; it is set to one minute.
+  it("Payload's own reset interval, kept in the database, is one minute: a request 30 seconds after the last sends no new link", async () => {
+    const stored = async () =>
+      (await payload.find({ collection: 'users', where: { email: { equals: EMAIL } }, overrideAccess: true, showHiddenFields: true })).docs[0] as unknown as {
+        id: number
+        resetPasswordToken?: string
+      }
+    await payload.forgotPassword({ collection: 'users', data: { email: EMAIL }, disableEmail: false })
+    const first = await stored()
+    expect(first.resetPasswordToken).toBeTruthy()
+    // Pretend that request was 30 seconds ago (Payload's default interval is 15 seconds).
+    await payload.db.updateOne({
+      collection: 'users',
+      id: first.id,
+      data: { resetPasswordRequestedAt: new Date(Date.now() - 30_000).toISOString() },
+    })
+    await payload.forgotPassword({ collection: 'users', data: { email: EMAIL }, disableEmail: false })
+    expect((await stored()).resetPasswordToken).toBe(first.resetPasswordToken)
+    expect(payload.collections.users.config.auth.forgotPassword).toMatchObject({ minRequestInterval: 60_000 })
   })
 
   it('server code (the Local API) is not limited', async () => {
@@ -158,6 +187,45 @@ describe('API keys (go-live item 5)', () => {
     await payload.update({ collection: 'users', id: system.id, data: { enableAPIKey: true, apiKey: 'x'.repeat(32) } })
     const { user } = await payload.auth({ headers: new Headers({ Authorization: `users API-Key ${'x'.repeat(32)}` }) })
     expect(user?.id).toBe(system.id)
+  })
+
+  // Review fix: Payload signs a request in from the stored key alone (apiKeyIndex); enableAPIKey is not checked. The
+  // admin's own "Generate" button on a new account sends only apiKey, so the rule must look at the key itself.
+  it('the owner cannot give an editor a key without the switch either (as the admin Generate button sends it)', async () => {
+    const editor = await payload.create({ collection: 'users', data: { email: 'keyed-editor-2@example.test', password: PASSWORD, role: 'editor' } })
+    await expect(
+      payload.update({ collection: 'users', id: editor.id, user: await owner(), overrideAccess: false, data: { apiKey: KEY } }),
+    ).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/only the system account/i) })
+    expect((await payload.auth({ headers: new Headers({ Authorization: `users API-Key ${KEY}` }) })).user).toBeNull()
+  })
+
+  it('nor create an owner with a key and the switch off', async () => {
+    await expect(
+      payload.create({ collection: 'users', data: { email: 'keyed-owner@example.test', password: PASSWORD, role: 'owner', enableAPIKey: false, apiKey: KEY } }),
+    ).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/only the system account/i) })
+  })
+
+  it('a short key is refused even with the switch off', async () => {
+    const system = await payload.create({ collection: 'users', data: { email: 'keyed-system-3@example.test', password: PASSWORD, role: 'system' } })
+    await expect(payload.update({ collection: 'users', id: system.id, data: { apiKey: 'a' } })).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringMatching(/at least 32 characters/i),
+    })
+  })
+
+  it('a system account whose key was set without the switch cannot be moved off the system role; once the key is removed it can', async () => {
+    const system = await payload.create({
+      collection: 'users',
+      data: { email: 'keyed-system-4@example.test', password: PASSWORD, role: 'system', apiKey: `${KEY}-4` },
+    })
+    expect((await payload.auth({ headers: new Headers({ Authorization: `users API-Key ${KEY}-4` }) })).user?.id).toBe(system.id)
+    await expect(payload.update({ collection: 'users', id: system.id, data: { role: 'owner' } })).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringMatching(/only the system account/i),
+    })
+    await payload.update({ collection: 'users', id: system.id, data: { enableAPIKey: false, apiKey: null } })
+    expect((await payload.auth({ headers: new Headers({ Authorization: `users API-Key ${KEY}-4` }) })).user).toBeNull()
+    expect((await payload.update({ collection: 'users', id: system.id, data: { role: 'editor' } })).role).toBe('editor')
   })
 
   it('an account with a key switched on cannot be moved off the system role', async () => {

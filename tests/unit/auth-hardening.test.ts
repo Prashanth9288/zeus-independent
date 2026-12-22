@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { plugins } from '@/plugins'
 import { authCookieSettings, authHardeningPlugin, COOKIE_PREFIX } from '@/plugins/auth-hardening'
 import { AUTH_LIMITS, checkAuthRequest, createAuthLimits } from '@/server/security/auth-limits'
-import { clientAddress } from '@/server/security/client-address'
+import { clientAddress, limitKey } from '@/server/security/client-address'
 
 // B-2.4, go-live item 1: the config-wide sign-in settings, set by a plugin so payload.config.ts stays frozen. The
 // accounts table's own part (no token in answers, the cookie flags) is checked against the running config in
@@ -112,5 +112,22 @@ describe('clientAddress', () => {
     expect(clientAddress(new Headers({ 'x-real-ip': ' 198.51.100.9 ', 'x-forwarded-for': '1.1.1.1' }))).toBe('198.51.100.9')
     expect(clientAddress(new Headers({ 'x-forwarded-for': '6.6.6.6, 198.51.100.10' }))).toBe('198.51.100.10')
     expect(clientAddress(new Headers())).toBe('unknown')
+  })
+})
+
+// Review fix: one IPv6 visitor usually holds a whole /64 (2^64 addresses), so limits count IPv6 per /64.
+describe('limitKey', () => {
+  it('counts an IPv6 address by its /64, however it is written', () => {
+    expect(limitKey('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).toBe('2001:db8:1:2::/64')
+    expect(limitKey('2001:DB8:1:2::1')).toBe('2001:db8:1:2::/64')
+    expect(limitKey('2001:db8::1')).toBe('2001:db8:0:0::/64')
+    expect(limitKey('2001:0db8:0001:0002:0:0:0:9')).toBe('2001:db8:1:2::/64')
+    expect(limitKey('::1')).toBe('0:0:0:0::/64')
+  })
+
+  it('keeps IPv4 (also when written inside IPv6) and anything else as it is', () => {
+    expect(limitKey('198.51.100.7')).toBe('198.51.100.7')
+    expect(limitKey('::ffff:198.51.100.7')).toBe('198.51.100.7')
+    expect(limitKey('unknown')).toBe('unknown')
   })
 })
