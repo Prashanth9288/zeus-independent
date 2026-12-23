@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 
 import {
   BACKUP_NAME,
@@ -11,8 +11,12 @@ import {
   backupName,
   backupsToDelete,
   decryptFile,
+  ENCRYPTION_OVERHEAD,
   encryptFile,
+  failureAlert,
+  interruptHandler,
   isDue,
+  JobError,
   MAGIC,
   manifestName,
   parseCommand,
@@ -22,8 +26,10 @@ import {
   runBackup,
   runRestoreTest,
   SCHEDULE,
+  shownMessage,
   switchedOn,
   sha256Of,
+  takeLock,
   takenAtOf,
   type JobDeps,
   type Manifest,
@@ -200,13 +206,24 @@ describe('parseCommand and backupDir', () => {
     expect(() => backupDir(path.join(repository, 'data'), repository)).toThrow(/outside this repository/)
     expect(() => backupDir(repository, repository)).toThrow(/outside this repository/)
   })
+  it('refuses a folder inside any git checkout (the main folder of a worktree too), and a link higher up the path', () => {
+    const checkout = path.join(temp, 'checkout')
+    mkdirSync(path.join(checkout, '.git'), { recursive: true })
+    mkdirSync(path.join(checkout, 'deep', 'kept'), { recursive: true })
+    expect(() => backupDir(path.join(checkout, 'deep', 'kept'), path.join(temp, 'repo'))).toThrow(/inside a git checkout/)
+    const target = path.join(temp, 'repo2', 'inner')
+    mkdirSync(target, { recursive: true })
+    const link = path.join(temp, 'linked-parent')
+    symlinkSync(path.join(temp, 'repo2'), link, 'junction')
+    expect(() => backupDir(path.join(link, 'inner'), path.join(temp, 'repo2'))).toThrow(/outside this repository/)
+  })
 })
 
 // ---------- the two jobs, with stand-ins ----------
 
 type Fake = { files: Map<string, string>; steps: string[]; alerts: Alert[]; calls: { program: string; args: string[]; env: Record<string, string> }[] }
 
-function fake(over: Partial<JobDeps> & { fail?: string; restored?: Counts; sourceAfter?: Counts; files?: Record<string, string> } = {}): { deps: JobDeps } & Fake {
+function fake(over: Partial<JobDeps> & { fail?: string; failRemove?: boolean; restored?: Counts; sourceAfter?: Counts; files?: Record<string, string>; sizes?: Record<string, number> } = {}): { deps: JobDeps } & Fake {
   const files = new Map<string, string>(Object.entries(over.files ?? {}))
   const steps: string[] = []
   const alerts: Alert[] = []
@@ -250,7 +267,7 @@ function fake(over: Partial<JobDeps> & { fail?: string; restored?: Counts; sourc
       files.set(path.basename(plain), 'plain dump')
     },
     hash: async (file) => hashOf(path.basename(file)),
-    size: () => 1234,
+    size: (file) => over.sizes?.[path.basename(file)] ?? (file.endsWith('.enc') ? 1234 : 1234 - ENCRYPTION_OVERHEAD),
     readText: (file) => {
       const text = files.get(path.basename(file))
       if (text === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' })
@@ -258,11 +275,15 @@ function fake(over: Partial<JobDeps> & { fail?: string; restored?: Counts; sourc
     },
     writeText: (file, text) => {
       if (files.has(path.basename(file))) throw Object.assign(new Error('exists'), { code: 'EEXIST' })
+      if (over.fail === 'manifest half-way' && file.endsWith('.json')) {
+        files.set(path.basename(file), text.slice(0, 10))
+        throw Object.assign(new Error(`ENOSPC: no space left on device, write '${file}'`), { code: 'ENOSPC' })
+      }
       files.set(path.basename(file), text)
       steps.push(`write ${path.basename(file)}`)
     },
     removeFile: (file) => {
-      if (over.fail === 'remove' && file.endsWith('.part')) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+      if ((over.fail === 'remove' || over.failRemove) && file.endsWith('.part')) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
       if (files.delete(path.basename(file))) steps.push(`remove ${path.basename(file)}`)
     },
     alert: async (alert) => {
@@ -342,7 +363,7 @@ describe('runBackup', () => {
 
   it('deletes a half-written encrypted copy, so a copy without its manifest never stays', async () => {
     const { deps, files, alerts } = fake({ fail: 'encrypt half-way' })
-    await expect(runBackup(deps, run)).rejects.toThrow(/disk full/)
+    await expect(runBackup(deps, run)).rejects.toThrow(/encrypting the copy failed \(error\)/)
     expect([...files.keys()]).toEqual([])
     expect(alerts).toHaveLength(1)
   })
@@ -354,11 +375,68 @@ describe('runBackup', () => {
     expect([...files.keys()]).toEqual([])
   })
 
-  it('sends a second alert when the plaintext cannot be deleted', async () => {
-    const { deps, alerts } = fake({ fail: 'remove' })
-    await runBackup(deps, run).catch(() => {})
-    expect(alerts.map((a) => a.title)).toContain('An unencrypted copy is still in the backup folder')
-    expect(alerts.find((a) => a.title.startsWith('An unencrypted'))!.detail).toMatch(/delete zi-backup-20261223T020000Z\.dump\.part by hand \(EBUSY\)/)
+  it('fails with one alert when the plaintext cannot be deleted after a good copy, and keeps that copy', async () => {
+    const { deps, files, alerts } = fake({ fail: 'remove' })
+    await expect(runBackup(deps, run)).rejects.toThrow(/delete zi-backup-20261223T020000Z\.dump\.part in the backup folder by hand \(EBUSY\)/)
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0].title).toBe('The backup failed')
+    expect(files.has(name)).toBe(true)
+    expect(files.has(manifestName(name))).toBe(true)
+  })
+
+  it('names the plaintext left behind in the one alert of a failed backup', async () => {
+    const { deps, alerts } = fake({ fail: 'pg_dump.exe', failRemove: true })
+    await expect(runBackup(deps, run)).rejects.toThrow(/^pg_dump failed .*; and delete zi-backup-20261223T020000Z\.dump\.part in the backup folder by hand \(EBUSY\)/)
+    expect(alerts).toHaveLength(1)
+  })
+
+  it('refuses an encrypted copy of the wrong size (a write cut short), and keeps nothing of it', async () => {
+    const { deps, files, alerts } = fake({ sizes: { [name]: 1000 } })
+    await expect(runBackup(deps, run)).rejects.toThrow(/the encrypted copy has the wrong size/)
+    expect([...files.keys()]).toEqual([])
+    expect(alerts).toHaveLength(1)
+  })
+
+  it('deletes the copy and its half-written manifest when the manifest cannot be written whole', async () => {
+    const { deps, files, alerts } = fake({ fail: 'manifest half-way' })
+    await expect(runBackup(deps, run)).rejects.toThrow(/writing the manifest failed \(ENOSPC\)/)
+    expect([...files.keys()]).toEqual([])
+    expect(alerts[0].detail).not.toContain(folder)
+  })
+
+  it('puts only the code of a driver error in the alert, never its host', async () => {
+    const { deps, alerts } = fake({
+      countSource: async () => {
+        throw Object.assign(new Error('getaddrinfo ENOTFOUND db.example.internal'), { code: 'ENOTFOUND' })
+      },
+    })
+    await expect(runBackup(deps, run)).rejects.toThrow(/^counting the source failed \(ENOTFOUND\)/)
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0].detail).not.toContain('db.example.internal')
+  })
+
+  it('keeps the copy it just took even when a clock that went back makes it older than the newest', async () => {
+    const later = 'zi-backup-20261223T050000Z.dump.enc'
+    const { deps, files } = fake({ files: { [later]: 'enc', [manifestName(later)]: manifestFor(later) } })
+    await runBackup(deps, run)
+    expect(files.has(name)).toBe(true)
+    expect(files.has(manifestName(name))).toBe(true)
+  })
+
+  it('lets a copy without its manifest take no place in the keep rule, and leaves it alone', async () => {
+    const good = 'zi-backup-20261222T010000Z.dump.enc'
+    const stray = 'zi-backup-20261222T050000Z.dump.enc'
+    const { deps, files } = fake({ files: { [good]: 'enc', [manifestName(good)]: manifestFor(good), [stray]: 'enc' } })
+    await runBackup(deps, run)
+    expect(files.has(good)).toBe(true)
+    expect(files.has(stray)).toBe(true)
+  })
+
+  it('deletes leftover plaintext even when no backup is due', async () => {
+    const recent = 'zi-backup-20261222T120000Z.dump.enc'
+    const { deps, files } = fake({ files: { [recent]: 'enc', [manifestName(recent)]: manifestFor(recent), 'zi-backup-20261222T110000Z.dump.part': 'plain' } })
+    expect(await runBackup(deps, run)).toBe('not due')
+    expect(files.has('zi-backup-20261222T110000Z.dump.part')).toBe(false)
   })
 })
 
@@ -428,6 +506,23 @@ describe('runRestoreTest', () => {
     expect(alerts).toHaveLength(1)
   })
 
+  it('puts only the code of a driver error in the alert, never the login', async () => {
+    const { deps, alerts } = fake({
+      files: stocked(),
+      countTest: async () => {
+        throw Object.assign(new Error('password authentication failed for user "zi_hidden_login"'), { code: '28P01' })
+      },
+    })
+    await expect(runRestoreTest(deps, run())).rejects.toThrow(/^counting the restored copy failed \(28P01\)/)
+    expect(alerts[0].detail).not.toContain('zi_hidden_login')
+  })
+
+  it('deletes leftover plaintext even when no restore test is due', async () => {
+    const { deps, files } = fake({ files: stocked({ 'restore-test-20261220T030000Z.ok': newest, 'zi-backup-restore-test.dump': 'plain' }) })
+    expect(await runRestoreTest(deps, run())).toBe('not due')
+    expect(files.has('zi-backup-restore-test.dump')).toBe(false)
+  })
+
   it('alerts when there is no backup at all', async () => {
     const { deps, alerts } = fake()
     await expect(runRestoreTest(deps, run())).rejects.toThrow(/no backup to test/)
@@ -442,5 +537,85 @@ describe('runRestoreTest', () => {
     expect(alerts[0].detail).toMatch(/could not be emptied again/)
     expect(alerts[0].detail).not.toContain(TEST_PW)
     expect(alerts[0].detail).not.toMatch(/127\.0\.0\.1/)
+  })
+})
+
+describe('shownMessage', () => {
+  it('shows what the job wrote itself and a refusal, and only the code of anything else', () => {
+    expect(shownMessage(new JobError('the source changed'))).toBe('the source changed')
+    expect(shownMessage(new Error('refused: ZI_BACKUP_DIR must be an absolute path'))).toBe('refused: ZI_BACKUP_DIR must be an absolute path')
+    expect(shownMessage(Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:5432'), { code: 'ECONNREFUSED' }))).toBe('failed (ECONNREFUSED)')
+    expect(shownMessage(new Error('the database "zi_hidden" does not exist'))).toBe('failed (error)')
+    expect(shownMessage('a string')).toBe('failed (error)')
+  })
+})
+
+describe('failureAlert', () => {
+  it('is one critical backups alert that never quotes a driver message (a failure before the job, a connection)', () => {
+    const alert = failureAlert('backup', Object.assign(new Error('connect ECONNREFUSED db.example.internal:5432'), { code: 'ECONNREFUSED' }))
+    expect(alert).toEqual({ check: 'backups', severity: 'critical', title: 'The backup failed', detail: 'failed (ECONNREFUSED). What to do: ops/backups.md' })
+  })
+})
+
+describe('takeLock', () => {
+  it('lets one run at a time hold the folder, until it lets go', () => {
+    const place = mkdtempSync(path.join(temp, 'lock-'))
+    const release = takeLock(place, at('2026-12-23T02:00:00Z'))
+    expect(() => takeLock(place, at('2026-12-23T02:05:00Z'))).toThrow(/another backup run is going \(since 2026-12-23T02:00:00\.000Z\).*zi-backup\.lock/)
+    release()
+    takeLock(place, at('2026-12-23T02:10:00Z'))()
+    expect(existsSync(path.join(place, 'zi-backup.lock'))).toBe(false)
+  })
+})
+
+describe('interruptHandler', () => {
+  const setup = (over: { remove?: () => void; empty?: () => Promise<unknown> } = {}) => {
+    const done: string[] = []
+    const alerts: Alert[] = []
+    const handler = interruptHandler({
+      job: 'restore test',
+      plaintext: () => [path.join(folder, 'zi-backup-restore-test.dump')],
+      removeFile: over.remove ?? ((file) => void done.push(`remove ${path.basename(file)}`)),
+      emptyTest: over.empty ?? (async () => void done.push('empty test')),
+      release: () => void done.push('release'),
+      alert: async (a) => void alerts.push(a),
+      log: () => {},
+      exit: (code) => void done.push(`exit ${code}`),
+    })
+    return { handler, done, alerts }
+  }
+  it('deletes the plaintext, empties the test database, alerts once, lets go of the lock and ends; a second signal changes nothing', async () => {
+    const { handler, done, alerts } = setup()
+    await handler('SIGTERM')
+    await handler('SIGINT')
+    expect(done).toEqual(['remove zi-backup-restore-test.dump', 'empty test', 'release', 'exit 130'])
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toMatchObject({ check: 'backups', severity: 'critical', title: 'The restore test was interrupted' })
+  })
+  it('names what is left for the owner when a clean-up fails, and still ends', async () => {
+    const { handler, done, alerts } = setup({
+      remove: () => {
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+      },
+      empty: async () => {
+        throw Object.assign(new Error('x'), { code: '57P01' })
+      },
+    })
+    await handler('SIGTERM')
+    expect(alerts[0].detail).toMatch(/delete zi-backup-restore-test\.dump in the backup folder by hand \(EBUSY\).*could not be emptied \(57P01\)/)
+    expect(done).toEqual(['release', 'exit 130'])
+  })
+  it('does not wait for ever on a test database that does not answer', async () => {
+    vi.useFakeTimers()
+    try {
+      const { handler, done, alerts } = setup({ empty: () => new Promise(() => {}) })
+      const ending = handler('SIGTERM')
+      await vi.advanceTimersByTimeAsync(10_000)
+      await ending
+      expect(done).toEqual(['remove zi-backup-restore-test.dump', 'release', 'exit 130'])
+      expect(alerts[0].detail).toMatch(/could not be emptied \(timeout\)/)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

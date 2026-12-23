@@ -13,14 +13,17 @@ database waits for AP-6.
 | `pnpm tsx scripts/backup-production.ts restore-test` | When a restore test is due (the last pass is a week old or more): checks the newest copy against its manifest (SHA-256), decrypts it, restores it into the **test** database with exactly `restoreArgs` (B-1.10), compares the four counts with the manifest, then deletes the unencrypted copy and empties the test database again, whatever happened. A pass is noted as `restore-test-<time>.ok`. |
 | `pnpm tsx scripts/backup-production.ts status` | Says whether backups are switched on, the newest backup, the last restore test and whether each is due. Reads file names and manifests only. |
 
-A trigger may fire more often than the schedule (for example every hour): a job that is not due does nothing.
+A trigger may fire more often than the schedule (for example every hour): a job that is not due does nothing beyond
+deleting unencrypted leftovers. One run at a time holds the folder through `zi-backup.lock`; a second run is refused
+and alerts. A stop signal (Ctrl-C, a closed window, a stop from the host) deletes the unencrypted copy, empties the
+test database, alerts and lets go of the lock.
 
 ## Settings
 
 | Setting | What |
 |---|---|
 | `ZI_BACKUPS` | `on` switches the two jobs on. Anything else: they do nothing and say so. |
-| `ZI_BACKUP_DIR` | The folder the encrypted copies are kept in: an absolute path to a folder that exists, is not a link and is outside the repository. Until the owner chooses the place (AP-10, AP-28), a folder on this computer. Never a synced folder (OneDrive, Dropbox). |
+| `ZI_BACKUP_DIR` | The folder the encrypted copies are kept in: an absolute path to a folder that exists, is not a link (nor reached through one) and is outside the repository and any git checkout. Until the owner chooses the place (AP-10, AP-28), a folder on this computer. Never a synced folder (OneDrive, Dropbox). Only the account that runs the job may read it: the unencrypted copy lives there while a job runs, and on Windows the file mode does not restrict it, so set the folder's own permissions. |
 | `ZI_BACKUP_KEY` | 32 random bytes in base64 (for example `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`). Without it nothing is copied: a copy holds password hashes and is never kept unencrypted. Kept in a password manager; a copy cannot be read without it. The owner enters it in the host's own settings (B-3.3). |
 | `ZI_PG_BIN` | The PostgreSQL 18 client tools folder (as in B-1.14). |
 | `DATABASE_URL` | What `backup` copies. Only a database on this computer, unless the owner-only switch `--real-database-owner-present` is typed (AP-6). |
@@ -33,31 +36,42 @@ A trigger may fire more often than the schedule (for example every hour): a job 
 - `zi-backup-<UTC time>.json`: its manifest: name, time, the four counts, the SHA-256 and size of the encrypted file.
   A copy without its manifest does not count as a backup.
 - `restore-test-<UTC time>.ok`: a passed restore test, naming the copy it tested.
-- An unencrypted `*.dump.part` or `zi-backup-restore-test.dump` exists only while a job runs; the next backup deletes
-  any that an interrupted run left behind.
+- `zi-backup.lock`: present while a run holds the folder, with the time it started.
+- An unencrypted `*.dump.part` or `zi-backup-restore-test.dump` exists only while a job runs; the next run of either
+  job deletes any that a killed run left behind.
 
 ## The keep rule
 
 Kept: the newest copy of each of the last 7 days, 4 weeks and 6 months that have one (at most 17 copies). The newest
-copy is always kept. The rule runs only after a good backup and only on this job's own file names.
+copy and the copy just taken are always kept. The rule runs only after a good backup, only on this job's own file
+names and only on copies that have their manifest (a copy without one takes no place and is left alone).
 
 ## When a job fails
 
 Every failure, a count mismatch included, sends one critical alert through `sendAlert()` (B-3.4, contract C7), check
 `backups`, and the job exits with 1. Until the job is wired on the host (B-3.3, AP-28) the alert is the log line
 `monitoring_alert`; the email channel of `ops/alerts.md` (AP-20) is chosen there. Messages never show an address, a
-password or a row.
+password, a login, a path or a row: an alert carries only messages the script wrote itself and, for anything else, the
+failed step and its error code (for example "counting the source failed (ENOTFOUND)").
 
 What to do:
 
 1. Run `status`, then the failed command by hand, and read its message.
 2. "the source changed while the copy was taken": nothing to do, the next run takes it again (or run it when nothing
    writes).
-3. "not the file its manifest describes" or "could not be decrypted": the copy is damaged or the key is wrong. Do not
-   delete it; take a new backup at once and tell the owner.
-4. "An unencrypted copy is still in the backup folder" or "delete ... by hand": delete that file now.
-5. "the test database could not be emptied again": run `restore-test` again or `pnpm test:int`, which empties it.
-6. Counts differ: tell the owner; do not delete any copy until the cause is known.
+3. "not the file its manifest describes", "could not be decrypted" or "the manifest of ... is damaged": the copy is
+   damaged or the key is wrong. Do not delete it: move the copy and its manifest out of `ZI_BACKUP_DIR` into a folder
+   of their own, run `backup` (the newest copy left now decides whether one is due; with none left one is taken at
+   once), then `restore-test`, and tell the owner.
+4. "is not encrypted", "an unencrypted copy is still in the backup folder" or "delete ... by hand": delete that file
+   now.
+5. "another backup run is going": wait for it. If no run is going (a killed run), delete `zi-backup.lock` in the
+   backup folder.
+6. "was interrupted": a stop signal ended the run; the alert names anything left to delete by hand. The next run
+   carries on.
+7. "the test database could not be emptied": run `pnpm test:int`, which empties it (or wait for the next restore test).
+8. Counts differ: tell the owner; do not delete any copy until the cause is known.
+9. "<step> failed (<code>)": the code says what went wrong (a connection, a full disk); fix that and run it again.
 
 ## Restoring a copy for real
 

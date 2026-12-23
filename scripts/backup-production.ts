@@ -12,9 +12,12 @@
  * on this computer outside the repository.
  *
  * Every copy is encrypted (AES-256-GCM, key ZI_BACKUP_KEY: 32 random bytes in base64) because it holds password
- * hashes; the unencrypted dump exists only while it is encrypted or restored, and is deleted on every path. Each
- * backup has a manifest (<name>.json) with its four counts and the SHA-256 of the encrypted file. Any failure, a
- * mismatch included, sends one critical alert through sendAlert() (src/server/monitoring/notify.ts, B-3.4) and exits 1.
+ * hashes; the unencrypted dump exists only while it is encrypted or restored, and is deleted on every path a run
+ * controls, a stop signal included (a hard kill or a power cut leaves it, and the next run of either job deletes it).
+ * Each backup has a manifest (<name>.json) with its four counts and the SHA-256 of the encrypted file. One run at a
+ * time holds the folder (zi-backup.lock). Any failure, a mismatch included, sends one critical alert through
+ * sendAlert() (src/server/monitoring/notify.ts, B-3.4) and exits 1; an alert carries only messages this script wrote
+ * and, for anything else, its error code (a driver message can quote a host or a login).
  * See ops/backups.md.
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
@@ -29,12 +32,13 @@ import {
   readdirSync,
   readFileSync,
   readSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
 import path from 'node:path'
-import { pipeline } from 'node:stream/promises'
+import { finished, pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 
 import type { Alert } from '../src/server/monitoring/checks'
@@ -123,12 +127,40 @@ export function backupsToDelete(names: readonly string[], policy: Retention = RE
   return backups.filter((b) => !keep.has(b.name)).map((b) => b.name)
 }
 
+// ---------- messages ----------
+
+/** A message this script wrote itself: it names no address, host, login, path or row, so an alert may carry it. */
+export class JobError extends Error {}
+
+const codeOf = (error: unknown) => (error as { code?: string } | null)?.code ?? 'error'
+
+/**
+ * What an alert or the console may show of an error: a message this script wrote, or a refusal from the checks it
+ * uses; of anything else (a driver or file-system message, which can quote a host, a login or a path) only its code.
+ */
+export function shownMessage(error: unknown): string {
+  if (error instanceof JobError) return error.message
+  if (error instanceof Error && /^(refused:|Refusing to restore)/.test(error.message)) return error.message
+  return `failed (${codeOf(error)})`
+}
+
+/** Runs one step; a failure that is not the script's own message is reported by the step's name and code only. */
+async function step<T>(what: string, run: () => T | Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (error) {
+    throw error instanceof JobError ? error : new JobError(`${what} failed (${codeOf(error)})`)
+  }
+}
+
 // ---------- encryption (files only) ----------
 
 /** An encrypted copy: MAGIC, a 12-byte IV, the AES-256-GCM ciphertext, the 16-byte tag. */
 export const MAGIC = Buffer.from('ZIBK1\n')
 const IV_BYTES = 12
 const TAG_BYTES = 16
+/** An encrypted copy is exactly this much longer than its plaintext. */
+export const ENCRYPTION_OVERHEAD = MAGIC.length + IV_BYTES + TAG_BYTES
 
 /** ZI_BACKUP_KEY: 32 random bytes written in base64. Messages never repeat it. */
 export function readBackupKey(value: string | undefined): Buffer {
@@ -144,17 +176,16 @@ export async function encryptFile(plain: string, encrypted: string, key: Buffer)
   const out = createWriteStream(encrypted, { flags: 'wx', mode: 0o600 })
   out.write(Buffer.concat([MAGIC, iv]))
   await pipeline(createReadStream(plain), cipher, out, { end: false })
-  await new Promise<void>((resolve, reject) => {
-    out.on('error', reject)
-    out.end(cipher.getAuthTag(), () => resolve())
-  })
+  // finished() rejects when the last write or the close fails (a full disk), so a cut copy never counts as written.
+  out.end(cipher.getAuthTag())
+  await finished(out)
 }
 
 /** Decrypts and checks the tag; a changed or cut file, or the wrong key, fails and leaves no plaintext behind. */
 export async function decryptFile(encrypted: string, plain: string, key: Buffer): Promise<void> {
   const size = statSync(encrypted).size
   const head = MAGIC.length + IV_BYTES
-  if (size <= head + TAG_BYTES) throw new Error('the copy is too short to be a backup')
+  if (size <= head + TAG_BYTES) throw new JobError('the copy is too short to be a backup')
   const fd = openSync(encrypted, 'r')
   const header = Buffer.alloc(head)
   const tag = Buffer.alloc(TAG_BYTES)
@@ -164,14 +195,14 @@ export async function decryptFile(encrypted: string, plain: string, key: Buffer)
   } finally {
     closeSync(fd)
   }
-  if (!header.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error('the copy is not a Zeus Independent backup')
+  if (!header.subarray(0, MAGIC.length).equals(MAGIC)) throw new JobError('the copy is not a Zeus Independent backup')
   const decipher = createDecipheriv('aes-256-gcm', key, header.subarray(MAGIC.length))
   decipher.setAuthTag(tag)
   try {
     await pipeline(createReadStream(encrypted, { start: head, end: size - TAG_BYTES - 1 }), decipher, createWriteStream(plain, { flags: 'wx', mode: 0o600 }))
   } catch {
     rmSync(plain, { force: true })
-    throw new Error('the copy could not be decrypted: wrong key, or the file was changed or cut short')
+    throw new JobError('the copy could not be decrypted: wrong key, or the file was changed or cut short')
   }
 }
 
@@ -207,8 +238,19 @@ export type JobDeps = {
 
 export type JobRun = { folder: string; now: Date; tools: { pgDump: string; pgRestore: string } }
 
-const codeOf = (error: unknown) => (error as { code?: string }).code ?? 'error'
 const PART = /^zi-backup-.*\.dump(\.part)?$/
+const RESTORE_PLAIN = 'zi-backup-restore-test.dump'
+
+/** Unencrypted pieces an interrupted run left behind; only one run holds the folder (takeLock), so none is in use. */
+function removeLeftovers(deps: Pick<JobDeps, 'list' | 'removeFile'>, folder: string): void {
+  for (const old of deps.list().filter((n) => PART.test(n))) {
+    try {
+      deps.removeFile(path.join(folder, old))
+    } catch (error) {
+      throw new JobError(`an unencrypted copy is still in the backup folder: delete ${old} by hand (${codeOf(error)})`)
+    }
+  }
+}
 
 /** A manifest as this job writes it; anything else is refused (a hand-edited or damaged manifest proves nothing). */
 export function readManifest(text: string, name: string): Manifest {
@@ -216,7 +258,7 @@ export function readManifest(text: string, name: string): Manifest {
   try {
     value = JSON.parse(text)
   } catch {
-    throw new Error(`the manifest of ${name} is damaged`)
+    throw new JobError(`the manifest of ${name} is damaged`)
   }
   const m = value as Partial<Manifest>
   const counts = m.counts as Partial<Counts> | undefined
@@ -229,7 +271,7 @@ export function readManifest(text: string, name: string): Manifest {
     typeof m.bytes === 'number' &&
     !!counts &&
     TABLES.every((t) => Number.isInteger(counts[t]) && counts[t]! >= 0)
-  if (!ok) throw new Error(`the manifest of ${name} is damaged`)
+  if (!ok) throw new JobError(`the manifest of ${name} is damaged`)
   return { name, takenAt: m.takenAt!, counts: Object.fromEntries(TABLES.map((t) => [t, counts![t]!])) as Counts, sha256: m.sha256!, bytes: m.bytes! }
 }
 
@@ -250,17 +292,30 @@ export function backupState(deps: Pick<JobDeps, 'list' | 'readText'>, folder: st
 /** Errors whose alert has been sent, so the command never sends a second one for the same failure. */
 export const ALERTED = new WeakSet<Error>()
 
+/** The one alert of a failed job: what failed, as shownMessage() allows, and where the steps to take are. */
+export function failureAlert(job: string, error: unknown): Alert {
+  return { check: 'backups', severity: 'critical', title: `The ${job} failed`, detail: `${shownMessage(error)}. What to do: ops/backups.md` }
+}
+
 /** Every failure ends here: one critical alert (sendAlert never throws), then the error goes on. */
 async function failed(deps: Pick<JobDeps, 'alert'>, job: string, error: unknown): Promise<never> {
-  const thrown = error instanceof Error ? error : new Error(`failed (${codeOf(error)})`)
+  const thrown = error instanceof Error ? error : new JobError(shownMessage(error))
   if (!ALERTED.has(thrown)) {
-    await deps.alert({ check: 'backups', severity: 'critical', title: `The ${job} failed`, detail: `${thrown.message}. What to do: ops/backups.md` })
+    await deps.alert(failureAlert(job, thrown))
     ALERTED.add(thrown)
   }
   throw thrown
 }
 
+const joined = (failure: unknown, cleanup: string[]) =>
+  new JobError([...(failure ? [shownMessage(failure)] : []), ...cleanup].join('; and '))
+
 export async function runBackup(deps: JobDeps, run: JobRun & { sourceUrl: string }): Promise<'not due' | Manifest> {
+  try {
+    removeLeftovers(deps, run.folder)
+  } catch (error) {
+    return await failed(deps, 'backup', error)
+  }
   const { newest } = backupState(deps, run.folder)
   if (!isDue(newest ? new Date(newest.takenAt) : null, run.now, SCHEDULE.backupEveryHours)) {
     deps.log(`A backup is not due yet (last ${newest!.takenAt}).`)
@@ -269,55 +324,69 @@ export async function runBackup(deps: JobDeps, run: JobRun & { sourceUrl: string
   const name = backupName(run.now)
   const plain = path.join(run.folder, name.replace(/\.enc$/, '.part'))
   const encrypted = path.join(run.folder, name)
+  let failure: unknown = null
+  let manifest: Manifest | null = null
   try {
-    // Unencrypted pieces an interrupted run left behind go first.
-    for (const old of deps.list().filter((n) => PART.test(n))) deps.removeFile(path.join(run.folder, old))
-    const counts = await deps.countSource()
+    const counts = await step('counting the source', () => deps.countSource())
     const { address, password } = splitPassword(run.sourceUrl)
     const result = deps.runTool(
       run.tools.pgDump,
       ['--format=custom', '--schema=public', '--no-owner', '--no-privileges', '--no-password', `--file=${plain}`, `--dbname=${address}`],
       { PGPASSWORD: password },
     )
-    if (result.status !== 0) throw new Error(`pg_dump failed (exit ${result.status}): ${toolMessage(result.stderr, [run.sourceUrl])}`)
-    const after = await deps.countSource()
-    if (TABLES.some((t) => after[t] !== counts[t])) throw new Error('the source changed while the copy was taken; the next run takes it again')
-    await deps.encrypt(plain, encrypted)
-    const manifest: Manifest = { name, takenAt: run.now.toISOString(), counts, sha256: await deps.hash(encrypted), bytes: deps.size(encrypted) }
-    deps.writeText(path.join(run.folder, manifestName(name)), `${JSON.stringify(manifest, null, 2)}\n`)
+    if (result.status !== 0) throw new JobError(`pg_dump failed (exit ${result.status}): ${toolMessage(result.stderr, [run.sourceUrl])}`)
+    const after = await step('counting the source again', () => deps.countSource())
+    if (TABLES.some((t) => after[t] !== counts[t])) throw new JobError('the source changed while the copy was taken; the next run takes it again')
+    await step('encrypting the copy', () => deps.encrypt(plain, encrypted))
+    const bytes = await step('measuring the copy', () => deps.size(encrypted))
+    const expected = (await step('measuring the plaintext', () => deps.size(plain))) + ENCRYPTION_OVERHEAD
+    if (bytes !== expected) throw new JobError(`the encrypted copy has the wrong size (${bytes} bytes, ${expected} expected): it was cut short`)
+    const written: Manifest = { name, takenAt: run.now.toISOString(), counts, sha256: await step('hashing the copy', () => deps.hash(encrypted)), bytes }
+    await step('writing the manifest', () => deps.writeText(path.join(run.folder, manifestName(name)), `${JSON.stringify(written, null, 2)}\n`))
+    manifest = written
     deps.log(`Took ${name}: ${TABLES.map((t) => `${t} ${counts[t]}`).join(', ')}.`)
-    // The keep rule runs only after a good backup, and only on this job's own names.
-    for (const old of backupsToDelete(deps.list())) {
-      deps.removeFile(path.join(run.folder, old))
-      deps.removeFile(path.join(run.folder, manifestName(old)))
+    // The keep rule runs only after a good backup, only on copies that have their manifest, and never on this one.
+    const names = deps.list()
+    for (const old of backupsToDelete(names.filter((n) => names.includes(manifestName(n)))).filter((n) => n !== name)) {
+      await step('the keep rule', () => {
+        deps.removeFile(path.join(run.folder, old))
+        deps.removeFile(path.join(run.folder, manifestName(old)))
+      })
       deps.log(`Let go ${old} (keep rule).`)
     }
-    return manifest
   } catch (error) {
-    // A half-written encrypted copy without its manifest must not count as a backup, nor lie in the folder.
-    let leftover = ''
-    if (!deps.list().includes(manifestName(name))) {
+    failure = error
+  }
+  const cleanup: string[] = []
+  // A copy whose manifest was not written whole must not count as a backup, nor lie in the folder; nor its manifest.
+  if (failure && !manifest) {
+    for (const file of [encrypted, path.join(run.folder, manifestName(name))]) {
       try {
-        deps.removeFile(encrypted)
-      } catch (removeError) {
-        leftover = `; and delete ${name} by hand (${codeOf(removeError)})`
+        deps.removeFile(file)
+      } catch (error) {
+        cleanup.push(`delete ${path.basename(file)} in the backup folder by hand (${codeOf(error)})`)
       }
     }
-    const message = error instanceof Error ? error.message : `failed (${codeOf(error)})`
-    return await failed(deps, 'backup', new Error(`${message}${leftover}`))
-  } finally {
-    try {
-      deps.removeFile(plain)
-    } catch (error) {
-      await deps.alert({ check: 'backups', severity: 'critical', title: 'An unencrypted copy is still in the backup folder', detail: `delete ${path.basename(plain)} by hand (${codeOf(error)}). What to do: ops/backups.md` })
-    }
   }
+  // Always: the plaintext goes. If it cannot, the run fails, so the owner hears of it in the one alert.
+  try {
+    deps.removeFile(plain)
+  } catch (error) {
+    cleanup.push(`delete ${path.basename(plain)} in the backup folder by hand (${codeOf(error)}): it is not encrypted`)
+  }
+  if (failure || cleanup.length > 0) return await failed(deps, 'backup', joined(failure, cleanup))
+  return manifest!
 }
 
 export async function runRestoreTest(deps: JobDeps, run: JobRun & { testUrl: string }): Promise<'not due' | { manifest: Manifest; restored: Counts }> {
   // Before anything: the test database must have passed the check (restoreArgs throws otherwise).
-  const plain = path.join(run.folder, `zi-backup-restore-test.dump`)
+  const plain = path.join(run.folder, RESTORE_PLAIN)
   const restore = restoreArgs(run.testUrl, plain)
+  try {
+    removeLeftovers(deps, run.folder)
+  } catch (error) {
+    return await failed(deps, 'restore test', error)
+  }
   const { newest, lastRestoreTest } = backupState(deps, run.folder)
   if (!isDue(lastRestoreTest, run.now, SCHEDULE.restoreTestEveryHours)) {
     deps.log(`A restore test is not due yet (last ${lastRestoreTest!.toISOString()}).`)
@@ -326,17 +395,16 @@ export async function runRestoreTest(deps: JobDeps, run: JobRun & { testUrl: str
   let failure: unknown = null
   let restored: Counts | null = null
   try {
-    if (!newest) throw new Error('there is no backup to test')
+    if (!newest) throw new JobError('there is no backup to test')
     const encrypted = path.join(run.folder, newest.name)
-    if ((await deps.hash(encrypted)) !== newest.sha256) throw new Error(`${newest.name} is not the file its manifest describes`)
-    deps.removeFile(plain)
-    await deps.decrypt(encrypted, plain)
-    await deps.queryTest(CLEAR_FOR_RESTORE_SQL)
+    if ((await step('hashing the copy', () => deps.hash(encrypted))) !== newest.sha256) throw new JobError(`${newest.name} is not the file its manifest describes`)
+    await step('decrypting the copy', () => deps.decrypt(encrypted, plain))
+    await step('emptying the test database', () => deps.queryTest(CLEAR_FOR_RESTORE_SQL))
     const result = deps.runTool(run.tools.pgRestore, restore, {})
-    if (result.status !== 0) throw new Error(`pg_restore failed (exit ${result.status}): ${toolMessage(result.stderr, [run.testUrl])}`)
-    restored = await deps.countTest()
+    if (result.status !== 0) throw new JobError(`pg_restore failed (exit ${result.status}): ${toolMessage(result.stderr, [run.testUrl])}`)
+    restored = await step('counting the restored copy', () => deps.countTest())
     if (TABLES.some((t) => restored![t] !== newest.counts[t])) {
-      throw new Error(`the restored copy of ${newest.name} has other counts: ${TABLES.map((t) => `${t} ${newest.counts[t]} -> ${restored![t]}`).join(', ')}`)
+      throw new JobError(`the restored copy of ${newest.name} has other counts: ${TABLES.map((t) => `${t} ${newest.counts[t]} -> ${restored![t]}`).join(', ')}`)
     }
   } catch (error) {
     failure = error
@@ -353,10 +421,7 @@ export async function runRestoreTest(deps: JobDeps, run: JobRun & { testUrl: str
   } catch (error) {
     cleanup.push(`the test database could not be emptied again (${codeOf(error)}): it may still hold the restored rows`)
   }
-  if (failure || cleanup.length > 0) {
-    const first = failure instanceof Error ? failure.message : failure ? `failed (${codeOf(failure)})` : null
-    return await failed(deps, 'restore test', new Error([...(first ? [first] : []), ...cleanup].join('; and ')))
-  }
+  if (failure || cleanup.length > 0) return await failed(deps, 'restore test', joined(failure, cleanup))
   const stamp = backupName(run.now).replace(/^zi-backup-/, '').replace(/\.dump\.enc$/, '')
   deps.writeText(path.join(run.folder, `restore-test-${stamp}.ok`), `${newest!.name}\n`)
   deps.log(`Restored ${newest!.name} into the test database: all four counts match.`)
@@ -395,9 +460,95 @@ export function backupDir(value: string | undefined, repository: string): string
   const folder = path.resolve(value)
   const info = lstatSync(folder, { throwIfNoEntry: false })
   if (!info || !info.isDirectory()) throw new Error('refused: ZI_BACKUP_DIR must be a folder that exists, and not a link')
-  const inside = path.relative(path.resolve(repository), folder)
+  // Real paths, so a link or junction higher up the path cannot lead into the repository.
+  const real = realpathSync.native(folder)
+  const inside = path.relative(realpathSync.native(path.resolve(repository)), real)
   if (inside === '' || (!inside.startsWith('..') && !path.isAbsolute(inside))) throw new Error('refused: ZI_BACKUP_DIR must be outside this repository')
+  // Nor inside any other git checkout, such as the main folder that holds this worktree.
+  for (let dir = real; ; dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, '.git'))) throw new Error('refused: ZI_BACKUP_DIR must not be inside a git checkout')
+    if (path.dirname(dir) === dir) break
+  }
   return folder
+}
+
+const LOCK = 'zi-backup.lock'
+
+/** One run at a time holds the backup folder; a second run is refused (and alerts) until the first lets go. */
+export function takeLock(folder: string, now: Date): () => void {
+  const file = path.join(folder, LOCK)
+  try {
+    writeFileSync(file, `${now.toISOString()}\n`, { flag: 'wx', mode: 0o600 })
+  } catch (error) {
+    if (codeOf(error) !== 'EEXIST') throw new JobError(`the lock could not be taken (${codeOf(error)})`)
+    const since = (() => {
+      try {
+        return readFileSync(file, 'utf8').trim()
+      } catch {
+        return 'unknown'
+      }
+    })()
+    throw new JobError(`another backup run is going (since ${since}); if none is, delete ${LOCK} in the backup folder (ops/backups.md)`)
+  }
+  return () => rmSync(file, { force: true })
+}
+
+export type InterruptDeps = {
+  job: string
+  plaintext: () => string[]
+  removeFile: (file: string) => void
+  emptyTest: () => Promise<unknown>
+  release: () => void
+  alert: (alert: Alert) => Promise<void>
+  log: (line: string) => void
+  exit: (code: number) => void
+}
+
+/**
+ * Ctrl-C, a closed window or a stop from the host: the plaintext goes, the test database is emptied (the restore
+ * test), one critical alert says what was left, the lock is let go and the run ends with 130. A second signal changes
+ * nothing. (While pg_dump or pg_restore runs, the signal is handled when the tool has stopped.)
+ */
+export function interruptHandler(deps: InterruptDeps): (signal: string) => Promise<void> {
+  let stopping = false
+  return async (signal) => {
+    if (stopping) return
+    stopping = true
+    deps.log(`interrupted (${signal}): deleting the plaintext and emptying the test database`)
+    const left: string[] = []
+    for (const file of deps.plaintext()) {
+      try {
+        deps.removeFile(file)
+      } catch (error) {
+        left.push(`delete ${path.basename(file)} in the backup folder by hand (${codeOf(error)})`)
+      }
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        deps.emptyTest(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(Object.assign(new Error('timeout'), { code: 'timeout' })), 10_000)
+        }),
+      ])
+    } catch (error) {
+      left.push(`the test database could not be emptied (${codeOf(error)}): it may still hold the restored rows`)
+    } finally {
+      clearTimeout(timer)
+    }
+    await deps.alert({
+      check: 'backups',
+      severity: 'critical',
+      title: `The ${deps.job} was interrupted`,
+      detail: `stopped by ${signal}${left.length > 0 ? `; ${left.join('; and ')}` : '; nothing was left behind'}. What to do: ops/backups.md`,
+    })
+    try {
+      deps.release()
+    } catch {
+      deps.log(`delete ${LOCK} in the backup folder by hand`)
+    }
+    deps.exit(130)
+  }
 }
 
 async function main(): Promise<void> {
@@ -455,6 +606,32 @@ async function runCommand(
   const key = readBackupKey(env.ZI_BACKUP_KEY)
   const folder = backupDir(env.ZI_BACKUP_DIR, repository)
   const tools = pgTools(env.ZI_PG_BIN, runTool)
+  const release = takeLock(folder, new Date())
+  let emptyTest: () => Promise<unknown> = async () => {}
+  const onSignal = interruptHandler({
+    job: command === 'backup' ? 'backup' : 'restore test',
+    plaintext: () => readdirSync(folder).filter((n) => PART.test(n)).map((n) => path.join(folder, n)),
+    removeFile: (file) => {
+      rmSync(file, { force: true })
+      if (existsSync(file)) throw Object.assign(new Error('still there'), { code: 'EBUSY' })
+    },
+    emptyTest: () => emptyTest(),
+    release,
+    alert,
+    log: console.error,
+    exit: (code) => process.exit(code),
+  })
+  const signals = ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'] as const
+  const listener = (signal: NodeJS.Signals) => void onSignal(signal)
+  for (const signal of signals) process.on(signal, listener)
+  try {
+    await runJob()
+  } finally {
+    for (const signal of signals) process.off(signal, listener)
+    release()
+  }
+
+  async function runJob(): Promise<void> {
   const files = {
     list: () => readdirSync(folder),
     readText: (file: string) => readFileSync(file, 'utf8'),
@@ -528,6 +705,7 @@ async function runCommand(
     const live = rows.length === 1 ? testDb.liveTargetProblems(rows[0], { database: ZI_TEST_DB_NAME!, mainUser: testDb.loginOf(DATABASE_URL!) }) : ['the live check got no answer']
     if (live.length > 0) throw new Error(`refused: ${live.join('; ')}`)
     testDb.approveReset(DATABASE_URL_TEST!)
+    emptyTest = () => test.query(EMPTY_TEST_SQL)
     await runRestoreTest(
       {
         ...base,
@@ -544,6 +722,7 @@ async function runCommand(
   } finally {
     await test.end().catch(() => {})
   }
+  }
 }
 
 const runDirectly = process.argv[1]?.replace(/\\/g, '/').endsWith('scripts/backup-production.ts')
@@ -551,8 +730,7 @@ if (runDirectly) {
   main().then(
     () => process.exit(0),
     (error: unknown) => {
-      const message = error instanceof Error && /^(refused:|Refusing to restore|pg_dump|pg_restore|the |there is|zi-backup)/.test(error.message) ? error.message : `failed (${(error as { code?: string }).code ?? 'error'})`
-      console.error(message)
+      console.error(shownMessage(error))
       process.exit(1)
     },
   )
