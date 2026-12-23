@@ -80,8 +80,10 @@ What to do:
 ## Restoring a copy for real
 
 Only Person B with the owner present (AP-6), dry run first, into a new empty database (never over the live one):
-decrypt the copy with `decryptFile` (or the restore test's steps) and restore it with `restoreArgs`. The runbook for
-the real move is part of B-3.3.
+decrypt the copy with `decryptFile` (or the restore test's steps) and restore it with `restoreArgs`: its `args` are
+pg_restore's whole command line (the address without its password) and its `env` holds the password in `PGPASSWORD`
+for pg_restore's environment only. Never type the password into a command line. The runbook for the real move is part
+of B-3.3.
 
 ## Held for the owner
 
