@@ -105,6 +105,8 @@ or a block check. A brand's own prose (`description`, `subtitle`), claims and se
 | `html_pages` | CSS selectors | `product`, `next` (leave out when `start_urls` are product pages) | the brand's |
 | `wayback` | CSS selectors | none; `start_urls` are the old pages' own addresses | `web.archive.org` |
 | `csv` | column headings (optional) | none | not checked |
+| `products_json` | JSON paths (`variants.0.sku`) | `only_path` with `only_value`, to keep one product type | the shop's |
+| `json_endpoint` | JSON paths | `items` (required), `url`, `next` | the brand's |
 
-A `csv` or `wayback` run never reports anything `missing`. Archive photos of a watch marked discontinued are
+`products_json` refuses any price: a shop's price is an offer, not evidence. A `csv` or `wayback` run never reports anything `missing`. Archive photos of a watch marked discontinued are
 `public_credited`; every other imported photo is `not_cleared`.

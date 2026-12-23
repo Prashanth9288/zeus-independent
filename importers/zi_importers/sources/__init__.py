@@ -6,6 +6,6 @@ Sources row may name) and ``collect(brand, fetch) -> base.Collected``.
 
 from __future__ import annotations
 
-from zi_importers.sources import csv_import, html_pages, wayback
+from zi_importers.sources import csv_import, html_pages, json_endpoint, products_json, wayback
 
-KINDS = {"html_pages": html_pages, "wayback": wayback, "csv": csv_import}
+KINDS = {"html_pages": html_pages, "wayback": wayback, "csv": csv_import, "products_json": products_json, "json_endpoint": json_endpoint}
