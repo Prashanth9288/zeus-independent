@@ -90,6 +90,7 @@ export function serializeJsonLd(value: unknown): string                         
 export function buildSitemap(entries: SitemapEntries, options: HeadOptions): MetadataRoute.Sitemap
 export function buildRobots(options: HeadOptions): MetadataRoute.Robots
 export const hubPath: () => string; brandPath(h: string): string; watchPath(b: string, h: string): string
+comparePath(): string // /compare (B-6.9); the watches chosen are in ?w=; never indexed, never in the sitemap
 ```
 
 A page's `generateMetadata()` returns the head as it is (`PageHead` is a subset of Next's `Metadata`); the page puts
