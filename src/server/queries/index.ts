@@ -7,6 +7,7 @@ import config from '@payload-config'
 import { unstable_cache } from 'next/cache'
 import { getPayload } from 'payload'
 
+import { type ComparePick, loadCompare } from '../../domain/rules/compare'
 import { isValidHandle } from '../../domain/rules/handle'
 import { findRedirect } from '../redirects'
 import { brandTag, CACHE_SECONDS, HUB_TAG, REDIRECTS_TAG, SITEMAP_TAG, watchTag } from './cache-tags'
@@ -48,4 +49,9 @@ export async function redirectFor(kind: 'brand' | 'watch', from: string): Promis
 
 export async function getSitemapEntries(): Promise<SitemapEntries> {
   return cached(async () => readSitemap(await database()), ['sitemap'], [SITEMAP_TAG])
+}
+
+/** B-6.9 (PUB-14): up to three watch pages for the compare table, in pick order (loadCompare, domain rules). */
+export async function getCompareWatches(picks: readonly ComparePick[]): Promise<WatchPage[]> {
+  return loadCompare(picks, getWatchPage)
 }

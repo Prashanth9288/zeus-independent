@@ -106,7 +106,8 @@ export function originAllowed(request: Request): boolean {
 }
 
 // Reads at most `limit` bytes; a longer body (sent with or without a length) is refused without reading the rest.
-async function readLimited(request: Request, limit: number): Promise<string | null> {
+// Also used by the quote form's route (B-6.12).
+export async function readLimited(request: Request, limit: number): Promise<string | null> {
   if (Number(request.headers.get('content-length') ?? '0') > limit) return null
   if (request.body === null) return ''
   const reader = request.body.getReader()
