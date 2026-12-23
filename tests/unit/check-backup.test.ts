@@ -1,9 +1,13 @@
+import { existsSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
 import {
+  backupFolder,
   checkBackup,
+  childEnv,
   COUNT_SQL,
   CLEAR_FOR_RESTORE_SQL,
   EMPTY_TEST_SQL,
@@ -12,6 +16,7 @@ import {
   renderCounts,
   scrub,
   splitPassword,
+  toolMessage,
   type Counts,
   type Deps,
 } from '../../scripts/check-backup'
@@ -33,7 +38,7 @@ const folder = path.resolve('/zi-root/data/backups')
 const now = new Date('2026-12-23T10:00:00.000Z')
 const counts: Counts = { brands: 3, watches: 40, photos: 12, users: 2 }
 
-function fake(over: Partial<Deps> & { fail?: string; restored?: Counts } = {}) {
+function fake(over: Partial<Deps> & { fail?: string; restored?: Counts; sourceAfter?: Counts } = {}) {
   const steps: string[] = []
   const calls: { program: string; args: string[]; env: Record<string, string> }[] = []
   const deps: Deps = {
@@ -44,13 +49,18 @@ function fake(over: Partial<Deps> & { fail?: string; restored?: Counts } = {}) {
       if (over.fail === name) return { status: 1, stdout: '', stderr: `could not connect to ${SOURCE} password source-secret` }
       return { status: 0, stdout: '', stderr: '' }
     },
+    listCopies: () => {
+      steps.push('list copies')
+      return []
+    },
     countSource: async () => {
       steps.push('count source')
-      return counts
+      return over.sourceAfter && steps.filter((s) => s === 'count source').length > 1 ? over.sourceAfter : counts
     },
     queryTest: async (sql) => {
       steps.push(sql === EMPTY_TEST_SQL ? 'empty test' : sql === CLEAR_FOR_RESTORE_SQL ? 'clear test' : sql)
       if (over.fail === 'empty' && sql === CLEAR_FOR_RESTORE_SQL) throw Object.assign(new Error('x'), { code: '42501' })
+      if (over.fail === 'empty again' && sql === EMPTY_TEST_SQL) throw Object.assign(new Error('x'), { code: '57P01' })
     },
     countTest: async () => {
       steps.push('count test')
@@ -73,8 +83,10 @@ describe('checkBackup', () => {
     expect(outcome).toEqual({ source: counts, restored: counts, match: true })
     const file = path.join(folder, 'check-backup-2026-12-23T10-00-00-000Z.dump')
     expect(steps).toEqual([
+      'list copies',
       'count source',
       'pg_dump.exe',
+      'count source',
       'clear test',
       'pg_restore.exe',
       'count test',
@@ -91,6 +103,7 @@ describe('checkBackup', () => {
     expect(dump.args.join(' ')).not.toContain('source-secret')
     expect(dump.args).toContain('--format=custom')
     expect(dump.args).toContain('--schema=public')
+    expect(dump.args).toContain('--no-password')
     expect(dump.args.find((a) => a.startsWith('--dbname='))).toBe('--dbname=postgres://zi_app@127.0.0.1:5432/zi_dev')
     expect(dump.env).toEqual({ PGPASSWORD: 'source-secret' })
   })
@@ -135,6 +148,114 @@ describe('checkBackup', () => {
   it('keeps the first error when emptying fails as well', async () => {
     const { deps } = fake({ fail: 'empty' })
     await expect(checkBackup(deps, run())).rejects.toThrow('the test database could not be emptied (42501)')
+  })
+
+  it('keeps the first error and still reports every failed clean-up after it', async () => {
+    const { deps } = fake({
+      fail: 'empty again',
+      runTool: (program) => (path.basename(program) === 'pg_restore.exe' ? { status: 1, stdout: '', stderr: 'pg_restore: error: x' } : { status: 0, stdout: '', stderr: '' }),
+      removeFile: () => {
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+      },
+    })
+    const message = ((await checkBackup(deps, run()).catch((e: Error) => e)) as Error).message
+    expect(message).toMatch(/^pg_restore failed \(exit 1\)/)
+    expect(message).toMatch(/delete check-backup-.*\.dump in data\/backups by hand \(EBUSY\)/)
+    expect(message).toMatch(/the test database could not be emptied again \(57P01\)/)
+  })
+
+  it('deletes a copy left by an earlier, interrupted run first', async () => {
+    const old = path.join(folder, 'check-backup-old.dump')
+    const { deps, steps } = fake({ listCopies: () => [old] })
+    await checkBackup(deps, run())
+    expect(steps.slice(0, 3)).toEqual(['remove check-backup-old.dump', 'count source', 'pg_dump.exe'])
+  })
+
+  it('refuses before the copy when a leftover copy cannot be deleted', async () => {
+    const { deps, steps } = fake({
+      listCopies: () => [path.join(folder, 'check-backup-old.dump')],
+      removeFile: () => {
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+      },
+    })
+    await expect(checkBackup(deps, run())).rejects.toThrow(/delete check-backup-old\.dump in data\/backups by hand \(EBUSY\)/)
+    expect(steps).not.toContain('pg_dump.exe')
+  })
+
+  it('fails when the source changed while the copy was taken, and still cleans up', async () => {
+    const { deps, steps } = fake({ sourceAfter: { ...counts, watches: 41 } })
+    await expect(checkBackup(deps, run())).rejects.toThrow(/source changed while the copy was taken/)
+    expect(steps).not.toContain('pg_restore.exe')
+    expect(steps.slice(-2)).toEqual([expect.stringMatching(/^remove /), 'empty test'])
+  })
+
+  it('names a failed count by its step and code only', async () => {
+    const { deps } = fake({
+      countSource: async () => {
+        throw Object.assign(new Error('terminating connection at 127.0.0.1'), { code: '57P01' })
+      },
+    })
+    const message = ((await checkBackup(deps, run()).catch((e: Error) => e)) as Error).message
+    expect(message).toMatch(/^counting the source failed \(57P01\)/)
+    expect(message).not.toContain('127.0.0.1')
+  })
+})
+
+describe('toolMessage', () => {
+  it('keeps only the error lines: never a row, a command or a context line', () => {
+    const stderr = [
+      'pg_restore: error: COPY failed for table "users": ERROR:  invalid input syntax',
+      'CONTEXT:  COPY users, line 1: "7\towner@example.test\t9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"',
+      'pg_restore: detail: Command was: COPY public.users (id, email) FROM stdin;',
+      'DETAIL:  Key (email)=(owner@example.test) already exists.',
+    ].join('\n')
+    const out = toolMessage(stderr, [SOURCE, TEST])
+    expect(out).toContain('pg_restore: error: COPY failed for table "users"')
+    expect(out).not.toMatch(/CONTEXT|Command was|DETAIL|example\.test|9f86d0/)
+  })
+  it('hides an address, an e-mail, a long hash and every IP address in an error line', () => {
+    const out = toolMessage(
+      `pg_dump: error: connection to server at "localhost" (::1), port 5432 failed; also 10.1.2.3 and [fe80::1] for a@b.test with ${'ab'.repeat(20)} at ${SOURCE}`,
+      [SOURCE, TEST],
+    )
+    expect(out).not.toMatch(/::1|10\.1\.2\.3|fe80|a@b\.test|abab|postgres:\/\/|source-secret/)
+  })
+  it('says so when the tool wrote no error line', () => {
+    expect(toolMessage('CONTEXT: COPY users, line 1: row', [SOURCE])).toMatch(/no error line/)
+  })
+})
+
+describe('childEnv', () => {
+  it('gives a tool only what it needs: no PG* setting, no address, no secret', () => {
+    const env = childEnv(
+      { PATH: 'C:/bin', SystemRoot: 'C:/Windows', TEMP: 'C:/t', PGHOST: 'far', PGPASSFILE: 'x', DATABASE_URL: SOURCE, PAYLOAD_SECRET: 's', RESEND_API_KEY: 'k' },
+      { PGPASSWORD: 'source-secret' },
+    )
+    expect(env).toEqual({ PATH: 'C:/bin', SystemRoot: 'C:/Windows', TEMP: 'C:/t', PGPASSWORD: 'source-secret' })
+  })
+})
+
+describe('backupFolder', () => {
+  it('makes data/backups inside the given folder', () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'zi-bf-'))
+    try {
+      expect(backupFolder(root)).toBe(path.join(root, 'data', 'backups'))
+      expect(existsSync(path.join(root, 'data', 'backups'))).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+  it('refuses a linked data folder before it makes anything at the far end', () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'zi-bf-'))
+    const far = mkdtempSync(path.join(os.tmpdir(), 'zi-bf-far-'))
+    try {
+      symlinkSync(far, path.join(root, 'data'), 'junction')
+      expect(() => backupFolder(root)).toThrow(/data is a link/)
+      expect(existsSync(path.join(far, 'backups'))).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+      rmSync(far, { recursive: true, force: true })
+    }
   })
 })
 

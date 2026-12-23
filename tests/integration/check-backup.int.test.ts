@@ -9,7 +9,7 @@ import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Brand, Watch } from '@/payload-types'
-import { checkBackup, COUNT_SQL, pgTools, type Counts, type Deps } from '../../scripts/check-backup'
+import { checkBackup, childEnv, copiesIn, COUNT_SQL, pgTools, type Counts, type Deps } from '../../scripts/check-backup'
 
 // B-1.14 on the test database, with made-up rows: a real pg_dump copy, emptied test database, a real pg_restore with
 // exactly restoreArgs, the four counts compared, then the copy deleted and the test database emptied again. The copy
@@ -20,17 +20,18 @@ const bin = process.env.ZI_PG_BIN
 const url = process.env.DATABASE_URL!
 
 const runTool: Deps['runTool'] = (program, args, env) => {
-  const base = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^PG/i.test(name))) as Record<string, string>
-  const result = spawnSync(program, args, { env: { ...base, ...env } as NodeJS.ProcessEnv, encoding: 'utf8', windowsHide: true })
+  const result = spawnSync(program, args, { env: childEnv(process.env, env) as NodeJS.ProcessEnv, encoding: 'utf8', windowsHide: true })
   return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
 }
 
 describe.skipIf(!bin)('the backup and restore proof on the test database (needs ZI_PG_BIN)', () => {
-  const folder = mkdtempSync(path.join(os.tmpdir(), 'zi-check-backup-'))
+  // Made in beforeAll: vitest still runs a skipped describe's body, and that must leave nothing behind.
+  let folder = ''
   let client: pg.Client
   const count = async () => (await client.query<Counts>(COUNT_SQL)).rows[0]
 
   beforeAll(async () => {
+    folder = mkdtempSync(path.join(os.tmpdir(), 'zi-check-backup-'))
     const payload = await getPayload({ config })
     await payload.create({ collection: 'users', data: { email: 'owner-backup@example.test', password: 'long-enough-password-1', role: 'owner' } })
     await payload.create({ collection: 'users', data: { email: 'editor-backup@example.test', password: 'long-enough-password-1', role: 'editor' } })
@@ -53,7 +54,7 @@ describe.skipIf(!bin)('the backup and restore proof on the test database (needs 
 
   afterAll(async () => {
     await client?.end()
-    rmSync(folder, { recursive: true, force: true })
+    if (folder) rmSync(folder, { recursive: true, force: true })
   })
 
   it('restores the copy with all four counts the same, then leaves no copy and an empty test database', async () => {
@@ -62,6 +63,7 @@ describe.skipIf(!bin)('the backup and restore proof on the test database (needs 
     const outcome = await checkBackup(
       {
         runTool,
+        listCopies: () => copiesIn(folder),
         countSource: count,
         queryTest: async (sql) => {
           await client.query(sql)
