@@ -18,6 +18,9 @@ Look at the brand's site in your browser. Take the first line that is true.
 
 A page that shows nothing without JavaScript cannot be read by `html_pages` or `html_sitemap`. Ask the owner for a file.
 
+For a spreadsheet from the owner or a brand, see [supplied-files.md](supplied-files.md). Before running a wave, check
+every settings file: `uv run --directory importers python -m zi_importers.wave_check`.
+
 ## 2. Write the settings file (15 minutes)
 
 Make `importers/configs/<brand handle>.toml` from the example of your kind. `brand` is the brand's handle in the admin.
