@@ -123,3 +123,14 @@ ordinary import run (so changes wait for approval in the preview) and writes `da
 `{month, checked_at, needs_owner_data, brands: [{brand, status, run_id, new, discontinued, changed: [{handle, specs}],
 conflicts, message}]}`. `discontinued` is the run's `missing`: a watch no longer on the site, which a person confirms.
 Made-up brands (example.com hosts) are skipped on a live run. Exit `0`, `1` a brand failed, `3` a brand was blocked.
+
+## 7. Photo copying (A-5.4)
+
+1. `python -m zi_importers.sources.photo_copy --run data/runs/<id>` writes `data/photos/<brand>.jsonl`, one line per photo:
+   `{handle, url, alt, credit, pageUrl, permission, position}`. Lines already there are kept, so a person changes a
+   `permission` in this file.
+2. `pnpm tsx src/server/photos/copy-photos.ts --brand <handle> [--apply] [--live]` copies only `public_credited` and
+   `cleared` photos into Shopify Files (A-2.6 writer guard) and appends to `data/photos/<brand>.copied.jsonl`:
+   `{handle, url (cdn), alt, credit, sourceUrl (the picture's original address), pageUrl, permission, position, fileId, shop}`.
+3. `python -m zi_importers.sources.photo_copy --record data/photos/<brand>.copied.jsonl [--apply]` adds one `images` row per
+   copy to its watch, skipping rows already there.
