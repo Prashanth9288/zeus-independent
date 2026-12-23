@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import axe from 'axe-core'
 
 import type { Watch } from '../../../src/payload-types'
 import { E2E_PORT, e2eServerEnv } from '../../../scripts/e2e-guard'
@@ -132,7 +133,8 @@ test.describe('compare page', () => {
     await page.goto(href(...LIVE))
     await expectColumns(page, [LIVE[0], LIVE[1], LIVE[2]])
     // getCompareWatches returns at most three, so the page itself must notice that the address asked for more.
-    await expect(page.getByRole('status')).toHaveText(
+    // Inside <main> only: the development server's own "Compiling..." badge is a status too.
+    await expect(page.locator('main').getByRole('status')).toHaveText(
       'Only three watches can be compared at once; the others were left out.',
     )
     await expectStored(page, [LIVE[0], LIVE[1], LIVE[2]])
@@ -250,9 +252,63 @@ test.describe('compare page', () => {
     expect(await sitemap.text()).not.toContain('/compare')
   })
 
-  // The repository has no axe library yet (not in package.json); adding one needs its own "deps:" pull request
-  // (CLAUDE.md, shared files). Held for the owner: see team/evidence/B/2026-12-22_phase-6_B-6.9_compare.md.
-  test.fixme('axe: no serious or critical accessibility issue', async () => {})
+  // axe-core (added by #60, A-2.12) checks every state of the page in the browser against the WCAG 2.0, 2.1 and 2.2
+  // A and AA rules. A serious or critical issue fails the test and is named with the state and the element it is on.
+  test('axe: no serious or critical accessibility issue', async ({ page }) => {
+    // Five page states, each with the 1.4 MB axe script added and run: more time than the other tests need.
+    test.setTimeout(180_000)
+    const states: Array<[string, string, () => Promise<void>]> = [
+      [
+        'nothing chosen',
+        '/compare',
+        () => expect(page.getByText('Choose up to three watches to compare.')).toBeVisible(),
+      ],
+      ['one watch', href(LIVE[0]), () => expectColumns(page, [LIVE[0]])],
+      [
+        'three watches',
+        href(LIVE[0], LIVE[1], LIVE[2]),
+        () => expectColumns(page, [LIVE[0], LIVE[1], LIVE[2]]),
+      ],
+      [
+        'a fourth refused',
+        href(...LIVE),
+        () =>
+          // The note is empty until the page comes to life, so wait for its words, not for the element.
+          expect(page.locator('main').getByRole('status')).toHaveText(
+            'Only three watches can be compared at once; the others were left out.',
+          ),
+      ],
+      [
+        'the tray',
+        '/compare',
+        () => expect(page.getByRole('navigation', { name: 'Chosen watches' })).toBeVisible(),
+      ],
+    ]
+    const issues: string[] = []
+    for (const [state, path, ready] of states) {
+      await page.goto(path)
+      await ready()
+      await page.addScriptTag({ content: axe.source })
+      const { violations } = await page.evaluate(() =>
+        // Next's development overlay is not part of the page: it is left out.
+        (window as unknown as { axe: typeof axe }).axe.run(
+          { exclude: [['nextjs-portal']] },
+          {
+            runOnly: {
+              type: 'tag',
+              values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+            },
+          },
+        ),
+      )
+      for (const v of violations)
+        if (v.impact === 'serious' || v.impact === 'critical')
+          issues.push(
+            `${state}: ${v.id} (${v.impact}) on ${v.nodes.map((n) => n.target.flat().join(' >>> ')).join(', ')}`,
+          )
+    }
+    expect(issues).toEqual([])
+  })
 
   for (const width of [375, 1280]) {
     test(`screenshots at ${width} px wide`, async ({ page }, testInfo) => {
