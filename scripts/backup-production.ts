@@ -413,7 +413,7 @@ export async function runRestoreTest(deps: JobDeps, run: JobRun & { testUrl: str
     if ((await step('hashing the copy', () => deps.hash(encrypted))) !== newest.sha256) throw new JobError(`${newest.name} is not the file its manifest describes`)
     await step('decrypting the copy', () => deps.decrypt(encrypted, plain))
     await step('emptying the test database', () => deps.queryTest(CLEAR_FOR_RESTORE_SQL))
-    const result = deps.runTool(run.tools.pgRestore, restore, {})
+    const result = deps.runTool(run.tools.pgRestore, restore.args, restore.env)
     if (result.status !== 0) {
       deps.log(toolMessage(result.stderr, [run.testUrl]))
       throw new JobError(`pg_restore failed (exit ${result.status})`)
