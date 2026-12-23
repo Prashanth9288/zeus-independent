@@ -133,7 +133,8 @@ test.describe('compare page', () => {
     await page.goto(href(...LIVE))
     await expectColumns(page, [LIVE[0], LIVE[1], LIVE[2]])
     // getCompareWatches returns at most three, so the page itself must notice that the address asked for more.
-    await expect(page.getByRole('status')).toHaveText(
+    // Inside <main> only: the development server's own "Compiling..." badge is a status too.
+    await expect(page.locator('main').getByRole('status')).toHaveText(
       'Only three watches can be compared at once; the others were left out.',
     )
     await expectStored(page, [LIVE[0], LIVE[1], LIVE[2]])
@@ -271,7 +272,7 @@ test.describe('compare page', () => {
         href(...LIVE),
         () =>
           // The note is empty until the page comes to life, so wait for its words, not for the element.
-          expect(page.getByRole('status')).toHaveText(
+          expect(page.locator('main').getByRole('status')).toHaveText(
             'Only three watches can be compared at once; the others were left out.',
           ),
       ],
