@@ -34,6 +34,7 @@ __all__ = ["Outcome", "apply_run", "build_records", "main", "run"]
 
 _WAITING = ("create", "update", "conflicts", "missing", "rows_differ")
 _FAILURES = (FetchError, RobotsDisallowed, DailyLimitReached, PayloadError, OSError, ValueError)
+_THIS_COMPUTER = ("localhost", "127.0.0.1", "::1")
 
 
 @dataclass
@@ -105,6 +106,9 @@ class _Recording:
 
 def run(brand: config.BrandConfig, *, client: PayloadClient, runs_dir: str | Path, now: str,
         saved: str | Path | None = None) -> Outcome:
+    # Saved pages are for a trial: what comes out of them must not reach the real admin and be approved by mistake.
+    if saved and urlsplit(client.base_url).hostname not in _THIS_COMPUTER:
+        return _refused("saved pages are for a trial: a run made from them is written only to an admin on this computer")
     listed = client.find("sources", {"name": {"equals": brand.source}})
     hosts = sources.KINDS[brand.kind].source_hosts(brand)
     if len(listed) != 1 or (hosts and urlsplit(str(listed[0].get("url"))).hostname not in hosts):
@@ -210,7 +214,8 @@ def main(argv: list[str] | None = None, *, client: PayloadClient | None = None) 
         print(f"stopped: {error}", file=sys.stderr)
         return 1
     counts = ", ".join(f"{len(value)} {key}" for key, value in (outcome.diff or {}).items())
-    print(f"run {outcome.run_id}: {outcome.status}" + (f" ({counts})" if counts else ""))
+    number = "run " if outcome.run_id is None else f"run {outcome.run_id}: "
+    print(number + outcome.status + (f" ({counts})" if counts else ""))
     if outcome.message:
         print(outcome.message)
     return outcome.exit_code

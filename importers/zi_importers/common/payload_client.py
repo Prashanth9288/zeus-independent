@@ -266,7 +266,8 @@ class PayloadClient:
         env = os.environ if env is None else env
         key = (env.get(API_KEY_VARIABLE) or "").strip()
         if not key:
-            raise MissingCredentials(f"{API_KEY_VARIABLE} is not set (put it in your .env; its value is never printed)")
+            raise MissingCredentials(f"{API_KEY_VARIABLE} is not set. Set it in the environment, or put it in your .env and "
+                                     "run with: uv run --directory importers --env-file ../.env ... (never printed)")
         return cls((env.get(SERVER_URL_VARIABLE) or "").strip() or LOCAL_ADMIN, key, **options)
 
     def __repr__(self) -> str:

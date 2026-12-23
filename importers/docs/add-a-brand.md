@@ -1,7 +1,11 @@
 # Add a brand in under an hour
 
-You need: this repository, the admin running on your computer with the brand already in it, and a key for the importer's
-system user. Nothing here needs any change to the code.
+You need: this repository, `uv` with Python 3.14, the admin running on your computer with the brand already in it, and a
+key for the importer's system user. The first `uv run` may download Python and the test tools into `importers/.venv`.
+Nothing here needs any change to the code.
+
+Type every command in the repository's top folder. The paths inside a command are read from `importers/`, so a folder at
+the top of the repository is written `../<folder>`.
 
 ## 1. Choose the kind of source (5 minutes)
 
@@ -25,7 +29,7 @@ every settings file: `uv run --directory importers python -m zi_importers.wave_c
 
 Make `importers/configs/<brand handle>.toml` from the example of your kind. `brand` is the brand's handle in the admin.
 `source` must be exactly the name of a row in the **Sources** table: add that row in the admin first (name, the site's
-address, a daily limit). An importer only reads a site that has a row.
+address, and a daily limit, which counts requests a day, for example 200). An importer only reads a site that has a row.
 
 ### html_pages
 
@@ -136,10 +140,22 @@ file = "sample-atelier.csv"
 retail_currency = "CHF"
 ```
 
+### Field names
+
+`[fields]` may fill these, and no others: `title`, `reference`, `collection`, `case_material`, `case_diameter_mm`,
+`case_diameter_text`, `case_text`, `thickness_mm`, `dial_colour`, `strap`, `movement`, `calibre`, `power_reserve_h`,
+`water_resistance_m`, `complications`, `limited_to`, `year_introduced`, `year_discontinued`, `year_text`,
+`edition_type`, `production_status`, `audience`, `retail_price_original`, `retail_price_as_of_text`.
+
+`[constants]` may set the same value on every watch: `retail_currency`, `collection`, `case_material`, `strap`,
+`movement`, `audience`, `production_status`, `edition_type`. A brand's own words (description, story and the like) are
+never copied.
+
 ### Selectors
 
-Descendants separated by spaces; each is a tag with any of `.class`, `#id`, `[attr]`, `[attr="value"]`. A trailing
-`@name` reads that attribute instead of the text. Nothing else (`>`, `:nth-child`) is supported.
+Descendants separated by spaces. Each part is a tag, or any of `.class`, `#id`, `[attr]`, `[attr="value"]`, or a tag with
+them (`h1`, `.ref`, `a.product`). A trailing `@name` reads that attribute instead of the text. Nothing else (`>`,
+`:nth-child`) is supported.
 
 ## 3. Try it on saved pages (20 minutes)
 
@@ -155,14 +171,20 @@ Do not tune a settings file against the live site. Save a few pages from your br
 ```
 
 An address that is not listed answers "not found". The run needs the admin on your computer and the importer's key
-(`PAYLOAD_SYSTEM_API_KEY`, and `ZI_SERVER_URL` if the admin is not on `http://localhost:3000`). Both come from your own
-`.env` file; never write them anywhere else.
+(`PAYLOAD_SYSTEM_API_KEY`, and `ZI_SERVER_URL` if the admin is not on `http://localhost:3000`). Put both in your own
+`.env` file and keep `--env-file ../.env` in the command, which is what reads it; never write them anywhere else.
 
 ```powershell
-uv run --directory importers python -m zi_importers.runner --config configs/sample-atelier.toml --saved tests/sourcing/samples/site
+uv run --directory importers --env-file ../.env python -m zi_importers.runner --config configs/sample-atelier.toml --saved tests/sourcing/samples/site
 ```
 
-(`sample-atelier` is a made-up brand with saved pages in the repository: run it once to see what a good run looks like.)
+`sample-atelier` is a made-up brand with saved pages in the repository: run it once to see what a good run looks like.
+Before that, add to your local admin a brand with the handle `sample-atelier`, and a Sources row named
+`Sample Atelier site` with the address `https://www.sample-atelier.example.com`.
+
+The run prints its number and what it would change, for example `run 1: pending_approval (3 create, ...)`. It makes a
+real import run, so leave it unapproved unless you want those watches in your local admin. A run made from saved pages is
+written only to an admin on this computer.
 
 ## 4. Read what the run would change (10 minutes)
 
@@ -178,14 +200,19 @@ If something is wrong, change the settings and run again. Nothing has been writt
 
 ## 5. Run it on the site, approve, apply
 
-Run the same command without `--saved`. It asks the site slowly (10 seconds apart at least) and stops at the daily limit.
-Then set the run's status to **approved** in the admin, and:
+Run your command without `--saved`. It asks the site slowly (10 seconds apart at least) and stops at the daily limit.
 
 ```powershell
-uv run --directory importers python -m zi_importers.runner --apply-run 123
+uv run --directory importers --env-file ../.env python -m zi_importers.runner --config configs/<brand handle>.toml
 ```
 
-New watches arrive as drafts. The owner turns them on.
+Then set the run's status to **approved** in the admin, and apply it, with the number the run printed in place of `123`:
+
+```powershell
+uv run --directory importers --env-file ../.env python -m zi_importers.runner --apply-run 123
+```
+
+New watches arrive as drafts: the **Watches** list shows them with the status `draft`. The owner turns them on.
 
 ## 6. Photos (only with the owner's yes for this brand, AP-41)
 
@@ -203,4 +230,6 @@ This only writes the list. Uploading is a separate command with its own approval
 | `the brand ... is not loaded` | the brand's handle is wrong, or the brand is not in your database |
 | `blocked` (exit code 3) | read [when-a-site-blocks.md](when-a-site-blocks.md) |
 | `failed` with a daily limit message | run again tomorrow |
+| `PAYLOAD_SYSTEM_API_KEY is not set` | the command has no `--env-file ../.env`, or the file has no key |
+| `saved pages are for a trial` | `ZI_SERVER_URL` points at an admin on another computer |
 | no watches found | the selectors do not match, or the page is built by JavaScript |
