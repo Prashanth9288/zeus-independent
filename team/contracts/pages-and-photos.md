@@ -343,3 +343,14 @@ python -m zi_importers.migrate.archive_metaobjects --undo <record file> --apply 
 
 "Archive" here means **unpublish** (status draft); nothing is deleted. That meaning is Person A's proposal. It stops if
 the store holds a `zi_` record the export does not, or if it cannot write its record file.
+
+## Addresses in other languages (A-6.8)
+
+English stays at `/`, `/brands/<handle>` and `/brands/<brand>/<handle>`. Each other language (AP-40, none chosen yet) has
+`/<code>` and `/<code>/brands/<handle>`, with hreflang pairs and `x-default` on the English address. `hubPath` and
+`brandPath` in `src/lib/seo/paths.ts` take the code as their last argument.
+
+For B-6.11 (watch pages): add the route `src/app/(frontend)/[lang]/brands/[brand]/[watch]/page.tsx` (ask A), keep your
+words in your own feature folders, one file per language, read the language in a browser block with `useLanguage()`
+from `@/components/ui/language`, and give `watchPath`, the watch head and the sitemap a language argument (ask A). Until
+then a card on a translated brand page opens the English watch page.

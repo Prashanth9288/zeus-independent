@@ -5,20 +5,21 @@ import Link from 'next/link'
 import React from 'react'
 
 import { Button } from '@/components/ui/button'
+import { LanguageSwitch } from '@/components/ui/language-switch'
 import { CurrencySwitcher } from '@/features/currency-switcher'
 import { SellButton } from '@/features/enquiry'
 import { EmptyState } from '@/features/hub'
 import { InstagramFeed } from '@/features/instagram-feed'
+import { DEFAULT_LANGUAGE } from '@/lib/seo/languages'
 import type { BrandPage, BrandPageQuery } from '@/server/queries'
 
 import { brandHref } from './query'
+import { brandStrings } from './strings'
 import { underRetailLine } from './under-retail'
 import { WatchCardView } from './WatchCardView'
 
 // The first row of cards is above the fold, so its photos are not held back.
 const EAGER_CARDS = 4
-
-const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`
 
 function Choice({ href, active, children }: { href: string; active: boolean; children: string }) {
   return (
@@ -35,34 +36,36 @@ function Choice({ href, active, children }: { href: string; active: boolean; chi
   )
 }
 
-export function BrandGallery({ page, query = {} }: { page: BrandPage; query?: BrandPageQuery }) {
+export function BrandGallery({ page, query = {}, lang = DEFAULT_LANGUAGE }: { page: BrandPage; query?: BrandPageQuery; lang?: string }) {
+  const words = brandStrings(lang)
   const { brand, collections, items, total } = page
   const { handle } = brand
   // A new choice starts at page 1 again.
-  const choose = (change: Partial<BrandPageQuery>): string => brandHref(handle, { ...query, page: undefined, ...change })
+  const choose = (change: Partial<BrandPageQuery>): string => brandHref(handle, { ...query, page: undefined, ...change }, lang)
   const pages = Math.max(1, Math.ceil(total / page.pageSize))
-  const toPage = (number: number): string => brandHref(handle, { ...query, page: number })
+  const toPage = (number: number): string => brandHref(handle, { ...query, page: number }, lang)
 
   return (
     <div className="zi-container zi-stack">
       <header className="zi-stack">
+        <LanguageSwitch current={lang} hrefFor={(code) => brandHref(handle, query, code)} label={words.languages} />
         <h1 className="zi-heading">{brand.name}</h1>
         <p className="zi-text zi-text-muted">{[brand.country, brand.tier].filter(Boolean).join(' · ')}</p>
         <p className="zi-text">
-          {count(brand.referenceCount, 'reference')}
-          {collections.length > 0 ? ` · ${count(collections.length, 'collection')}` : ''}
+          {words.references(brand.referenceCount)}
+          {collections.length > 0 ? ` · ${words.collections(collections.length)}` : ''}
         </p>
         {brand.story ? <p className="zi-text">{brand.story}</p> : null}
         <CurrencySwitcher />
       </header>
 
       {brand.referenceCount === 0 ? (
-        <EmptyState title="No watches are listed for this brand yet." />
+        <EmptyState title={words.noWatches} />
       ) : (
         <>
           <form method="get" role="search" className="zi:flex zi:flex-wrap zi:items-end zi:gap-3">
             <label className="zi:flex zi:flex-col zi:gap-1 zi:text-sm">
-              Search all references
+              {words.searchAll}
               <input
                 className="zi:border zi:border-border zi:rounded-md zi:bg-background zi:p-2"
                 type="search"
@@ -74,13 +77,13 @@ export function BrandGallery({ page, query = {} }: { page: BrandPage; query?: Br
             {query.collection ? <input type="hidden" name="collection" value={query.collection} /> : null}
             {query.audience ? <input type="hidden" name="for" value={query.audience} /> : null}
             {query.production ? <input type="hidden" name="status" value={query.production} /> : null}
-            <Button type="submit">Search</Button>
+            <Button type="submit">{words.search}</Button>
           </form>
 
           {collections.length > 0 ? (
-            <nav aria-label="Collections" className="zi:flex zi:flex-wrap zi:gap-2">
+            <nav aria-label={words.collectionsLabel} className="zi:flex zi:flex-wrap zi:gap-2">
               <Choice href={choose({ collection: undefined })} active={!query.collection}>
-                All
+                {words.allCollections}
               </Choice>
               {collections.map((collection) => (
                 <Choice
@@ -94,14 +97,14 @@ export function BrandGallery({ page, query = {} }: { page: BrandPage; query?: Br
             </nav>
           ) : null}
 
-          <nav aria-label="Filters" className="zi:flex zi:flex-wrap zi:gap-2">
+          <nav aria-label={words.filtersLabel} className="zi:flex zi:flex-wrap zi:gap-2">
             {(['ladies', 'men'] as const).map((audience) => (
               <Choice
                 key={audience}
                 href={choose({ audience: query.audience === audience ? undefined : audience })}
                 active={query.audience === audience}
               >
-                {audience === 'ladies' ? 'Ladies' : 'Men'}
+                {audience === 'ladies' ? words.ladies : words.men}
               </Choice>
             ))}
             {(['in_production', 'discontinued'] as const).map((production) => (
@@ -110,24 +113,24 @@ export function BrandGallery({ page, query = {} }: { page: BrandPage; query?: Br
                 href={choose({ production: query.production === production ? undefined : production })}
                 active={query.production === production}
               >
-                {production === 'in_production' ? 'In production' : 'Discontinued'}
+                {production === 'in_production' ? words.inProduction : words.discontinued}
               </Choice>
             ))}
           </nav>
 
           {items.length === 0 && total > 0 ? (
-            <EmptyState title={`There is no page ${page.page}.`}>
+            <EmptyState title={words.noSuchPage(page.page)}>
               <p className="zi-text">
                 <Link className="zi-link" href={choose({})}>
-                  Go to the first page
+                  {words.firstPage}
                 </Link>
               </p>
             </EmptyState>
           ) : items.length === 0 ? (
-            <EmptyState title="No watch matches.">
+            <EmptyState title={words.noMatch}>
               <p className="zi-text">
-                <Link className="zi-link" href={brandHref(handle, {})}>
-                  Show all watches
+                <Link className="zi-link" href={brandHref(handle, {}, lang)}>
+                  {words.showAll}
                 </Link>
               </p>
             </EmptyState>
@@ -138,6 +141,7 @@ export function BrandGallery({ page, query = {} }: { page: BrandPage; query?: Br
                   key={watch.handle}
                   watch={watch}
                   underRetail={underRetailLine(watch, brand)}
+                  lang={lang}
                   eager={index < EAGER_CARDS}
                 />
               ))}
@@ -145,27 +149,27 @@ export function BrandGallery({ page, query = {} }: { page: BrandPage; query?: Br
           )}
 
           {pages > 1 && items.length > 0 ? (
-            <nav aria-label="Pages" className="zi:flex zi:flex-wrap zi:items-center zi:gap-3">
+            <nav aria-label={words.pagesLabel} className="zi:flex zi:flex-wrap zi:items-center zi:gap-3">
               {page.page > 1 ? (
                 <>
                   <Link className="zi-link" href={toPage(1)}>
-                    First
+                    {words.first}
                   </Link>
                   <Link className="zi-link" href={toPage(page.page - 1)} rel="prev">
-                    Previous
+                    {words.previous}
                   </Link>
                 </>
               ) : null}
               <span className="zi-text">
-                Page {page.page} of {pages}
+                {words.pageOf(page.page, pages)}
               </span>
               {page.page < pages ? (
                 <>
                   <Link className="zi-link" href={toPage(page.page + 1)} rel="next">
-                    Next
+                    {words.next}
                   </Link>
                   <Link className="zi-link" href={toPage(pages)}>
-                    Last
+                    {words.last}
                   </Link>
                 </>
               ) : null}
@@ -174,13 +178,13 @@ export function BrandGallery({ page, query = {} }: { page: BrandPage; query?: Br
         </>
       )}
 
-      <section aria-label="Sell or trade" className="zi-stack">
+      <section aria-label={words.sellLabel} className="zi-stack">
         <SellButton brand={{ handle, name: brand.name }} />
       </section>
       <InstagramFeed />
       {/* PROPOSED wording: the approved legal wording is Person B's (B-2.8) and the owner's to agree. */}
       <p className="zi-text zi-text-muted" data-legal-note>
-        Brand and model names belong to their owners. Ask us to confirm any detail before you decide.
+        {words.legalNote}
       </p>
     </div>
   )

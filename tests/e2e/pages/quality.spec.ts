@@ -89,6 +89,8 @@ test.beforeEach(async ({ context }) => {
 })
 
 test.beforeAll(async ({ browser, playwright }) => {
+  // Seeding and the first load of each page on a development server can take more than the usual 30 seconds.
+  test.setTimeout(180_000)
   if (process.env.ZI_E2E_EXTRACT !== '1') {
     // These calls come from this test, not from another website: say so, or Payload ignores the sign-in cookie.
     const baseURL = test.info().project.use.baseURL
