@@ -24,7 +24,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { restoreArgs } from '../src/lib/restore'
+import { restoreArgs, splitPassword } from '../src/lib/restore'
 import { OWNER_PRESENT_SWITCH } from '../src/lib/source-database'
 
 export const TABLES = ['brands', 'watches', 'photos', 'users'] as const
@@ -78,13 +78,8 @@ export function pgTools(bin: string | undefined, run: Deps['runTool']): { pgDump
   return tools
 }
 
-/** The address without its password, and the password apart, so pg_dump never gets it on its command line. */
-export function splitPassword(url: string): { address: string; password: string } {
-  const parsed = new URL(url)
-  const password = decodeURIComponent(parsed.password)
-  parsed.password = ''
-  return { address: parsed.toString(), password }
-}
+// The address without its password, and the password apart (one implementation, shared with restoreArgs).
+export { splitPassword }
 
 /** A text with every address, host, IP address and password taken out. */
 export function scrub(text: string, urls: readonly string[]): string {
@@ -263,7 +258,7 @@ export async function checkBackup(
     const after = await countSource()
     if (TABLES.some((t) => after[t] !== source[t])) throw new Error('the source changed while the copy was taken: run it again while nothing writes to it')
     await emptyTest('', CLEAR_FOR_RESTORE_SQL)
-    tool(run.tools.pgRestore, restore, {}, 'pg_restore')
+    tool(run.tools.pgRestore, restore.args, restore.env, 'pg_restore')
     deps.log('Restored the copy into the test database with restoreArgs.')
     restored = await step('counting the restored copy', deps.countTest)
   } catch (error) {
