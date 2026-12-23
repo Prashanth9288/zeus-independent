@@ -18,6 +18,9 @@ const chat = (message: string): string =>
 
 const nameOf = (watch: LinkWatch): string => `${watch.brandName} ${watch.reference?.trim() || watch.title}`
 
+// B-6.1: the watch card of the shared inbox (src/server/leads/whatsapp-api.ts) names the watch with these same words.
+export const watchName = nameOf
+
 export function enquiryUrl(watch: LinkWatch): string {
   return chat(`Hi Zeus Kicks, I'm interested in ${nameOf(watch)} (ZI-${watch.handle})`)
 }
