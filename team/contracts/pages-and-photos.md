@@ -317,3 +317,18 @@ export const adminScreensA: readonly AdminScreenA[] // empty
 
 The export names `collectionsA` and `adminScreensA` and the `AdminScreenA` shape are proposed by A-1.3 (the guide fixes the
 file names, not the export names). If B-1.3 needs different ones, ask through an issue before building the index files.
+
+## Redirect script: `src/server/shopify/redirects.ts` (A-3.3)
+
+- **Command.** `pnpm tsx src/server/shopify/redirects.ts --export data/export/<date> --extract <folder>` with `--out`,
+  `--baseline`, `--apply`, `--live`, `--record`; or `--rollback <record file>`. Without `--apply` it makes no request. It
+  writes to the dev store unless `--live` is given, and needs `SHOPIFY_SHOP` named either way so a live store typed into the
+  dev setting is refused. The app behind the write token needs read and write on metaobjects, content (pages) and online
+  store navigation (redirects).
+- **Proposed: the extract's shape (asked of Person B, B-1.12).** A folder with `brands.jsonl` and `watches.jsonl`, one
+  object per line with the data model's field names: `handle`, `sourceHandle`, `status`; a watch also `brand` (the brand's
+  `handle`) and `shopifySource`. Not agreed yet.
+- **Proposed fallbacks (for the owner).** A brand with no active page goes to the hub. A watch with no active page goes to
+  its brand's page when that is active, otherwise to the hub.
+- **Old pages.** `/pages/zi-brand/{handle}` and `/pages/zi-watch/{handle}` are metaobject entries: taking one off sets it to
+  draft. `/pages/zeus-independent` is an ordinary page and is unpublished.
