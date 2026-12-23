@@ -352,8 +352,9 @@ export async function runBackup(deps: JobDeps, run: JobRun & { sourceUrl: string
     const bytes = await step('measuring the copy', () => deps.size(encrypting))
     const expected = (await step('measuring the plaintext', () => deps.size(plain))) + ENCRYPTION_OVERHEAD
     if (bytes !== expected) throw new JobError(`the encrypted copy has the wrong size (${bytes} bytes, ${expected} expected): it was cut short`)
+    const sha256 = await step('hashing the copy', () => deps.hash(encrypting))
     await step('naming the copy', () => deps.rename(encrypting, encrypted))
-    const written: Manifest = { name, takenAt: run.now.toISOString(), counts, sha256: await step('hashing the copy', () => deps.hash(encrypted)), bytes }
+    const written: Manifest = { name, takenAt: run.now.toISOString(), counts, sha256, bytes }
     await step('writing the manifest', () => deps.writeText(path.join(run.folder, manifestName(name)), `${JSON.stringify(written, null, 2)}\n`))
     manifest = written
     deps.log(`Took ${name}: ${TABLES.map((t) => `${t} ${counts[t]}`).join(', ')}.`)
@@ -539,7 +540,20 @@ export function takeLock(folder: string, now: Date, check: { alive: (pid: number
  */
 export function signalGuard(handler: (signal: string) => Promise<void>, alert: (a: Alert) => Promise<void>) {
   let ending: Promise<void> | null = null
+  const stopped = () => {
+    if (ending) throw new JobError('stopped by a signal')
+  }
   return {
+    /** The job's own steps that start work stop once a signal came, so nothing new is left behind while it ends. */
+    wrap: <D extends JobDeps>(deps: D): D => ({
+      ...deps,
+      runTool: (program, args, env) => (stopped(), deps.runTool(program, args, env)),
+      encrypt: async (plain, encrypted) => (stopped(), deps.encrypt(plain, encrypted)),
+      decrypt: async (encrypted, plain) => (stopped(), deps.decrypt(encrypted, plain)),
+      queryTest: async (sql) => (stopped(), deps.queryTest(sql)),
+      countSource: async () => (stopped(), deps.countSource()),
+      countTest: async () => (stopped(), deps.countTest()),
+    }),
     onSignal: (signal: string) => {
       ending ??= handler(signal)
     },
@@ -575,7 +589,13 @@ export function interruptHandler(deps: InterruptDeps): (signal: string) => Promi
     stopping = true
     deps.log(`interrupted (${signal}): deleting the plaintext and emptying the test database`)
     const left: string[] = []
-    for (const file of deps.plaintext()) {
+    let files: string[] = []
+    try {
+      files = deps.plaintext()
+    } catch (error) {
+      left.push(`the backup folder could not be read (${codeOf(error)}): delete any *.part or zi-backup-restore-test.dump file in it by hand`)
+    }
+    for (const file of files) {
       try {
         deps.removeFile(file)
       } catch (error) {
@@ -733,7 +753,7 @@ async function runCommand(
       source = await connect(env.DATABASE_URL!, true)
       const src = source
       await runBackup(
-        {
+        guard.wrap({
           ...base,
           countSource: async () => {
             await src.query('BEGIN TRANSACTION READ ONLY')
@@ -749,7 +769,7 @@ async function runCommand(
           countTest: async () => {
             throw new Error('the backup never touches the test database')
           },
-        },
+        }),
         { folder, now: new Date(), tools, sourceUrl: env.DATABASE_URL! },
       )
     } finally {
@@ -770,7 +790,7 @@ async function runCommand(
     testDb.approveReset(DATABASE_URL_TEST!)
     emptyTest = () => test.query(EMPTY_TEST_SQL)
     await runRestoreTest(
-      {
+      guard.wrap({
         ...base,
         countSource: async () => {
           throw new Error('the restore test never reads the source')
@@ -779,7 +799,7 @@ async function runCommand(
           await test.query(sql)
         },
         countTest: () => count(test),
-      },
+      }),
       { folder, now: new Date(), tools, testUrl: DATABASE_URL_TEST! },
     )
   } finally {

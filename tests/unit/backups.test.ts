@@ -271,7 +271,8 @@ function fake(over: Partial<JobDeps> & { fail?: string; failRemove?: boolean; re
       steps.push('decrypt')
       files.set(path.basename(plain), 'plain dump')
     },
-    hash: async (file) => hashOf(path.basename(file)),
+    // The same bytes before and after the rename: a .part file hashes as the copy it becomes.
+    hash: async (file) => hashOf(path.basename(file).replace(/\.part$/, '')),
     size: (file) => over.sizes?.[path.basename(file)] ?? (/\.enc(\.part)?$/.test(file) ? 1234 : 1234 - ENCRYPTION_OVERHEAD),
     readText: (file) => {
       const text = files.get(path.basename(file))
@@ -410,9 +411,9 @@ describe('runBackup', () => {
     expect(alerts[0].detail).not.toContain(folder)
   })
 
-  it('encrypts into a .part file and gives it its name only when it is whole, so a cut copy is never named as one', async () => {
+  it('encrypts into a .part file, hashes it, and gives it its name only when it is whole, so a cut copy is never named as one', async () => {
     const seen: string[] = []
-    const { deps } = fake()
+    const { deps, steps } = fake({ hash: async (file) => (steps.push(`hash ${path.basename(file)}`), hashOf(name)) })
     const encrypt = deps.encrypt
     deps.encrypt = async (plain, encrypted) => {
       seen.push(path.basename(encrypted))
@@ -420,6 +421,7 @@ describe('runBackup', () => {
     }
     await runBackup(deps, run)
     expect(seen).toEqual([`${name}.part`])
+    expect(steps).toContain(`hash ${name}.part`)
   })
 
   it('keeps the tool output out of the alert (a FATAL line can name the login) and writes it to the log only', async () => {
@@ -629,6 +631,18 @@ describe('signalGuard', () => {
     await ending
     expect(sent).toEqual(['before'])
   })
+  it('stops the job\'s next tool, encryption and test-database step once a signal came', async () => {
+    const guard = signalGuard(async () => {}, async () => {})
+    const { deps } = fake()
+    const wrapped = guard.wrap(deps)
+    expect(wrapped.runTool('C:/pg/bin/pg_dump.exe', [], {}).status).toBe(0)
+    guard.onSignal('SIGTERM')
+    expect(() => wrapped.runTool('C:/pg/bin/pg_dump.exe', [], {})).toThrow(/stopped by a signal/)
+    await expect(wrapped.encrypt('a', 'b')).rejects.toThrow(/stopped by a signal/)
+    await expect(wrapped.decrypt('a', 'b')).rejects.toThrow(/stopped by a signal/)
+    await expect(wrapped.queryTest(EMPTY_TEST_SQL)).rejects.toThrow(/stopped by a signal/)
+    await expect(wrapped.countSource()).rejects.toThrow(/stopped by a signal/)
+  })
   it('settles at once when no signal came', async () => {
     await signalGuard(vi.fn(), async () => {}).settle()
   })
@@ -670,6 +684,24 @@ describe('interruptHandler', () => {
     await handler('SIGTERM')
     expect(alerts[0].detail).toMatch(/delete zi-backup-restore-test\.dump in the backup folder by hand \(EBUSY\).*could not be emptied \(57P01\)/)
     expect(done).toEqual(['release', 'exit 130'])
+  })
+  it('still alerts, lets go of the lock and ends when the folder cannot be read', async () => {
+    const done: string[] = []
+    const alerts: Alert[] = []
+    await interruptHandler({
+      job: 'backup',
+      plaintext: () => {
+        throw Object.assign(new Error('gone'), { code: 'ENOENT' })
+      },
+      removeFile: () => {},
+      emptyTest: async () => {},
+      release: () => void done.push('release'),
+      alert: async (a) => void alerts.push(a),
+      log: () => {},
+      exit: (code) => void done.push(`exit ${code}`),
+    })('SIGTERM')
+    expect(done).toEqual(['release', 'exit 130'])
+    expect(alerts[0].detail).toMatch(/the backup folder could not be read \(ENOENT\)/)
   })
   it('does not wait for ever on a test database that does not answer', async () => {
     vi.useFakeTimers()
