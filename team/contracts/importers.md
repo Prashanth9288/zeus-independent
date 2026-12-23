@@ -105,6 +105,7 @@ or a block check. A brand's own prose (`description`, `subtitle`), claims and se
 | `html_pages` | CSS selectors | `product`, `next` (leave out when `start_urls` are product pages) | the brand's |
 | `wayback` | CSS selectors | none; `start_urls` are the old pages' own addresses | `web.archive.org` |
 | `csv` | column headings (optional) | none | not checked |
+| `html_sitemap` | CSS selectors, only for what the page's JSON-LD leaves out | `match` (part of a watch page's path) | the brand's |
 | `products_json` | JSON paths (`variants.0.sku`) | `only_path` with `only_value`, to keep one product type | the shop's |
 | `json_endpoint` | JSON paths | `items` (required), `url`, `next` | the brand's |
 
