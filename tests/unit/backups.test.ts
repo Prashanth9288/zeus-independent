@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import os from 'node:os'
+import os, { hostname } from 'node:os'
 import path from 'node:path'
 
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -27,6 +27,7 @@ import {
   runRestoreTest,
   SCHEDULE,
   shownMessage,
+  signalGuard,
   switchedOn,
   sha256Of,
   takeLock,
@@ -262,12 +263,16 @@ function fake(over: Partial<JobDeps> & { fail?: string; failRemove?: boolean; re
       }
       files.set(path.basename(encrypted), `enc(${files.get(path.basename(plain))})`)
     },
+    rename: (from, to) => {
+      files.set(path.basename(to), files.get(path.basename(from))!)
+      files.delete(path.basename(from))
+    },
     decrypt: async (encrypted, plain) => {
       steps.push('decrypt')
       files.set(path.basename(plain), 'plain dump')
     },
     hash: async (file) => hashOf(path.basename(file)),
-    size: (file) => over.sizes?.[path.basename(file)] ?? (file.endsWith('.enc') ? 1234 : 1234 - ENCRYPTION_OVERHEAD),
+    size: (file) => over.sizes?.[path.basename(file)] ?? (/\.enc(\.part)?$/.test(file) ? 1234 : 1234 - ENCRYPTION_OVERHEAD),
     readText: (file) => {
       const text = files.get(path.basename(file))
       if (text === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' })
@@ -342,9 +347,10 @@ describe('runBackup', () => {
   })
 
   it('deletes an unencrypted piece an interrupted run left behind', async () => {
-    const { deps, files } = fake({ files: { 'zi-backup-20261201T020000Z.dump.part': 'plain', 'zi-backup-restore-test.dump': 'plain' } })
+    const { deps, files } = fake({ files: { 'zi-backup-20261201T020000Z.dump.part': 'plain', 'zi-backup-restore-test.dump': 'plain', 'zi-backup-20261201T020000Z.dump.enc.part': 'cut' } })
     await runBackup(deps, run)
     expect([...files.keys()].filter((n) => /\.part$|\.dump$/.test(n))).toEqual([])
+    expect(files.has('zi-backup-20261201T020000Z.dump.enc.part')).toBe(false)
   })
 
   for (const failing of ['pg_dump.exe', 'encrypt']) {
@@ -391,7 +397,7 @@ describe('runBackup', () => {
   })
 
   it('refuses an encrypted copy of the wrong size (a write cut short), and keeps nothing of it', async () => {
-    const { deps, files, alerts } = fake({ sizes: { [name]: 1000 } })
+    const { deps, files, alerts } = fake({ sizes: { [`${name}.part`]: 1000 } })
     await expect(runBackup(deps, run)).rejects.toThrow(/the encrypted copy has the wrong size/)
     expect([...files.keys()]).toEqual([])
     expect(alerts).toHaveLength(1)
@@ -402,6 +408,30 @@ describe('runBackup', () => {
     await expect(runBackup(deps, run)).rejects.toThrow(/writing the manifest failed \(ENOSPC\)/)
     expect([...files.keys()]).toEqual([])
     expect(alerts[0].detail).not.toContain(folder)
+  })
+
+  it('encrypts into a .part file and gives it its name only when it is whole, so a cut copy is never named as one', async () => {
+    const seen: string[] = []
+    const { deps } = fake()
+    const encrypt = deps.encrypt
+    deps.encrypt = async (plain, encrypted) => {
+      seen.push(path.basename(encrypted))
+      await encrypt(plain, encrypted)
+    }
+    await runBackup(deps, run)
+    expect(seen).toEqual([`${name}.part`])
+  })
+
+  it('keeps the tool output out of the alert (a FATAL line can name the login) and writes it to the log only', async () => {
+    const lines: string[] = []
+    const { deps, alerts } = fake({
+      log: (line) => void lines.push(line),
+      runTool: () => ({ status: 1, stdout: '', stderr: 'pg_dump: error: connection to server failed: FATAL:  password authentication failed for user "zi_hidden_login"' }),
+    })
+    await expect(runBackup(deps, run)).rejects.toThrow(/^pg_dump failed \(exit 1\)$/)
+    expect(alerts[0].detail).toBe('pg_dump failed (exit 1). What to do: ops/backups.md')
+    expect(lines.join('\n')).toMatch(/pg_dump: error: /)
+    expect(lines.join('\n')).not.toContain('zi_hidden_login')
   })
 
   it('puts only the code of a driver error in the alert, never its host', async () => {
@@ -558,6 +588,18 @@ describe('failureAlert', () => {
 })
 
 describe('takeLock', () => {
+  it('takes over the lock of a run on this computer that no longer exists (a killed run), and only that', () => {
+    const place = mkdtempSync(path.join(temp, 'stale-'))
+    const lock = path.join(place, 'zi-backup.lock')
+    writeFileSync(lock, JSON.stringify({ pid: 424242, host: hostname(), since: '2026-12-22T02:00:00.000Z' }))
+    expect(() => takeLock(place, at('2026-12-23T02:00:00Z'), { alive: () => true })).toThrow(/another backup run is going \(since 2026-12-22T02:00:00\.000Z\)/)
+    takeLock(place, at('2026-12-23T02:00:00Z'), { alive: (pid) => pid !== 424242 })()
+    writeFileSync(lock, JSON.stringify({ pid: 424242, host: 'another-computer', since: '2026-12-22T02:00:00.000Z' }))
+    expect(() => takeLock(place, at('2026-12-23T02:00:00Z'), { alive: () => false })).toThrow(/another backup run is going/)
+    writeFileSync(lock, '2026-12-22T02:00:00.000Z\n')
+    expect(() => takeLock(place, at('2026-12-23T02:00:00Z'), { alive: () => false })).toThrow(/another backup run is going/)
+  })
+
   it('lets one run at a time hold the folder, until it lets go', () => {
     const place = mkdtempSync(path.join(temp, 'lock-'))
     const release = takeLock(place, at('2026-12-23T02:00:00Z'))
@@ -565,6 +607,30 @@ describe('takeLock', () => {
     release()
     takeLock(place, at('2026-12-23T02:10:00Z'))()
     expect(existsSync(path.join(place, 'zi-backup.lock'))).toBe(false)
+  })
+})
+
+describe('signalGuard', () => {
+  it('runs the stop handler once, silences the job\'s own alerts from then on, and lets the end wait for the handler', async () => {
+    const sent: string[] = []
+    let finish!: () => void
+    const handler = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
+    const guard = signalGuard(handler, async (a) => void sent.push(a.title))
+    await guard.jobAlert({ check: 'backups', severity: 'critical', title: 'before', detail: '' })
+    guard.onSignal('SIGTERM')
+    guard.onSignal('SIGINT')
+    expect(handler).toHaveBeenCalledTimes(1)
+    await guard.jobAlert({ check: 'backups', severity: 'critical', title: 'after', detail: '' })
+    let settled = false
+    const ending = guard.settle().then(() => (settled = true))
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    finish()
+    await ending
+    expect(sent).toEqual(['before'])
+  })
+  it('settles at once when no signal came', async () => {
+    await signalGuard(vi.fn(), async () => {}).settle()
   })
 })
 

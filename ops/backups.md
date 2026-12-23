@@ -36,9 +36,11 @@ test database, alerts and lets go of the lock.
 - `zi-backup-<UTC time>.json`: its manifest: name, time, the four counts, the SHA-256 and size of the encrypted file.
   A copy without its manifest does not count as a backup.
 - `restore-test-<UTC time>.ok`: a passed restore test, naming the copy it tested.
-- `zi-backup.lock`: present while a run holds the folder, with the time it started.
-- An unencrypted `*.dump.part` or `zi-backup-restore-test.dump` exists only while a job runs; the next run of either
-  job deletes any that a killed run left behind.
+- `zi-backup.lock`: present while a run holds the folder, with its process, computer and start time. A lock left by a
+  run on this computer that no longer exists (a killed run, a power cut) is taken over by the next run.
+- An unencrypted `*.dump.part` or `zi-backup-restore-test.dump`, and an encrypted copy still being written
+  (`*.dump.enc.part`), exist only while a job runs; the next run of either job deletes any that a killed run left
+  behind. A copy gets its `.dump.enc` name only when it is whole.
 
 ## The keep rule
 
@@ -52,7 +54,8 @@ Every failure, a count mismatch included, sends one critical alert through `send
 `backups`, and the job exits with 1. Until the job is wired on the host (B-3.3, AP-28) the alert is the log line
 `monitoring_alert`; the email channel of `ops/alerts.md` (AP-20) is chosen there. Messages never show an address, a
 password, a login, a path or a row: an alert carries only messages the script wrote itself and, for anything else, the
-failed step and its error code (for example "counting the source failed (ENOTFOUND)").
+failed step and its error code (for example "counting the source failed (ENOTFOUND)"). When pg_dump or pg_restore
+fails, the alert gives its exit code; its error lines, with quoted values hidden, are in the job's log.
 
 What to do:
 
@@ -65,8 +68,9 @@ What to do:
    once), then `restore-test`, and tell the owner.
 4. "is not encrypted", "an unencrypted copy is still in the backup folder" or "delete ... by hand": delete that file
    now.
-5. "another backup run is going": wait for it. If no run is going (a killed run), delete `zi-backup.lock` in the
-   backup folder.
+5. "another backup run is going": wait for it. If no run is going (a run killed on another computer, or a lock that
+   cannot be read), delete `zi-backup.lock` and any `*.part` or `zi-backup-restore-test.dump` file in the backup
+   folder.
 6. "was interrupted": a stop signal ended the run; the alert names anything left to delete by hand. The next run
    carries on.
 7. "the test database could not be emptied": run `pnpm test:int`, which empties it (or wait for the next restore test).

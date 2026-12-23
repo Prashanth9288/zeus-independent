@@ -104,7 +104,8 @@ export function scrub(text: string, urls: readonly string[]): string {
 
 /** The server's own part of an error line (after `ERROR:`) can quote a value of a row: every quoted part goes. */
 const hideServerValues = (line: string) => {
-  const at = line.indexOf('ERROR:')
+  // The server's own message follows ERROR: or FATAL: (a refused login names the user).
+  const at = line.search(/(ERROR|FATAL):/)
   if (at < 0) return line
   const server = line.slice(at).replace(/"[^"]*"/g, '"<value>"').replace(/'[^']*'/g, "'<value>'").replace(/\([^)]*\)/g, '(<value>)')
   return line.slice(0, at) + server

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -46,6 +46,7 @@ describe.skipIf(!bin)('the encrypted backup and the restore test on the test dat
     decrypt: (encrypted, plain) => decryptFile(encrypted, plain, key),
     hash: sha256Of,
     size: (file) => statSync(file).size,
+    rename: (from, to) => renameSync(from, to),
     readText: (file) => readFileSync(file, 'utf8'),
     writeText: (file, text) => writeFileSync(file, text, { flag: 'wx' }),
     removeFile: (file) => rmSync(file, { force: true }),

@@ -13,7 +13,8 @@
  *
  * Every copy is encrypted (AES-256-GCM, key ZI_BACKUP_KEY: 32 random bytes in base64) because it holds password
  * hashes; the unencrypted dump exists only while it is encrypted or restored, and is deleted on every path a run
- * controls, a stop signal included (a hard kill or a power cut leaves it, and the next run of either job deletes it).
+ * controls, a stop signal included (a hard kill or a power cut leaves it, and the next run of either job on this
+ * computer takes over the dead run's lock and deletes it).
  * Each backup has a manifest (<name>.json) with its four counts and the SHA-256 of the encrypted file. One run at a
  * time holds the folder (zi-backup.lock). Any failure, a mismatch included, sends one critical alert through
  * sendAlert() (src/server/monitoring/notify.ts, B-3.4) and exits 1; an alert carries only messages this script wrote
@@ -33,10 +34,12 @@ import {
   readFileSync,
   readSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
+import { hostname } from 'node:os'
 import path from 'node:path'
 import { finished, pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
@@ -228,6 +231,8 @@ export type JobDeps = {
   decrypt: (encrypted: string, plain: string) => Promise<void>
   hash: (file: string) => Promise<string>
   size: (file: string) => number
+  /** Gives a finished file its name (same folder). */
+  rename: (from: string, to: string) => void
   readText: (file: string) => string
   /** Writes a new file; never overwrites one. */
   writeText: (file: string, text: string) => void
@@ -238,7 +243,7 @@ export type JobDeps = {
 
 export type JobRun = { folder: string; now: Date; tools: { pgDump: string; pgRestore: string } }
 
-const PART = /^zi-backup-.*\.dump(\.part)?$/
+const PART = /^zi-backup-.*\.dump(\.part|\.enc\.part)?$/
 const RESTORE_PLAIN = 'zi-backup-restore-test.dump'
 
 /** Unencrypted pieces an interrupted run left behind; only one run holds the folder (takeLock), so none is in use. */
@@ -324,6 +329,8 @@ export async function runBackup(deps: JobDeps, run: JobRun & { sourceUrl: string
   const name = backupName(run.now)
   const plain = path.join(run.folder, name.replace(/\.enc$/, '.part'))
   const encrypted = path.join(run.folder, name)
+  // Encrypted into a .part file first: a copy gets its name only when it is whole, so a cut one is never named as one.
+  const encrypting = `${encrypted}.part`
   let failure: unknown = null
   let manifest: Manifest | null = null
   try {
@@ -334,13 +341,18 @@ export async function runBackup(deps: JobDeps, run: JobRun & { sourceUrl: string
       ['--format=custom', '--schema=public', '--no-owner', '--no-privileges', '--no-password', `--file=${plain}`, `--dbname=${address}`],
       { PGPASSWORD: password },
     )
-    if (result.status !== 0) throw new JobError(`pg_dump failed (exit ${result.status}): ${toolMessage(result.stderr, [run.sourceUrl])}`)
+    if (result.status !== 0) {
+      // The tool's own words go to the log only: even trimmed, a FATAL or a file line can name a login or a path.
+      deps.log(toolMessage(result.stderr, [run.sourceUrl]))
+      throw new JobError(`pg_dump failed (exit ${result.status})`)
+    }
     const after = await step('counting the source again', () => deps.countSource())
     if (TABLES.some((t) => after[t] !== counts[t])) throw new JobError('the source changed while the copy was taken; the next run takes it again')
-    await step('encrypting the copy', () => deps.encrypt(plain, encrypted))
-    const bytes = await step('measuring the copy', () => deps.size(encrypted))
+    await step('encrypting the copy', () => deps.encrypt(plain, encrypting))
+    const bytes = await step('measuring the copy', () => deps.size(encrypting))
     const expected = (await step('measuring the plaintext', () => deps.size(plain))) + ENCRYPTION_OVERHEAD
     if (bytes !== expected) throw new JobError(`the encrypted copy has the wrong size (${bytes} bytes, ${expected} expected): it was cut short`)
+    await step('naming the copy', () => deps.rename(encrypting, encrypted))
     const written: Manifest = { name, takenAt: run.now.toISOString(), counts, sha256: await step('hashing the copy', () => deps.hash(encrypted)), bytes }
     await step('writing the manifest', () => deps.writeText(path.join(run.folder, manifestName(name)), `${JSON.stringify(written, null, 2)}\n`))
     manifest = written
@@ -360,7 +372,7 @@ export async function runBackup(deps: JobDeps, run: JobRun & { sourceUrl: string
   const cleanup: string[] = []
   // A copy whose manifest was not written whole must not count as a backup, nor lie in the folder; nor its manifest.
   if (failure && !manifest) {
-    for (const file of [encrypted, path.join(run.folder, manifestName(name))]) {
+    for (const file of [encrypting, encrypted, path.join(run.folder, manifestName(name))]) {
       try {
         deps.removeFile(file)
       } catch (error) {
@@ -401,7 +413,10 @@ export async function runRestoreTest(deps: JobDeps, run: JobRun & { testUrl: str
     await step('decrypting the copy', () => deps.decrypt(encrypted, plain))
     await step('emptying the test database', () => deps.queryTest(CLEAR_FOR_RESTORE_SQL))
     const result = deps.runTool(run.tools.pgRestore, restore, {})
-    if (result.status !== 0) throw new JobError(`pg_restore failed (exit ${result.status}): ${toolMessage(result.stderr, [run.testUrl])}`)
+    if (result.status !== 0) {
+      deps.log(toolMessage(result.stderr, [run.testUrl]))
+      throw new JobError(`pg_restore failed (exit ${result.status})`)
+    }
     restored = await step('counting the restored copy', () => deps.countTest())
     if (TABLES.some((t) => restored![t] !== newest.counts[t])) {
       throw new JobError(`the restored copy of ${newest.name} has other counts: ${TABLES.map((t) => `${t} ${newest.counts[t]} -> ${restored![t]}`).join(', ')}`)
@@ -474,23 +489,67 @@ export function backupDir(value: string | undefined, repository: string): string
 
 const LOCK = 'zi-backup.lock'
 
-/** One run at a time holds the backup folder; a second run is refused (and alerts) until the first lets go. */
-export function takeLock(folder: string, now: Date): () => void {
-  const file = path.join(folder, LOCK)
+type LockNote = { pid: number; host: string; since: string }
+
+const processAlive = (pid: number) => {
   try {
-    writeFileSync(file, `${now.toISOString()}\n`, { flag: 'wx', mode: 0o600 })
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return codeOf(error) !== 'ESRCH'
+  }
+}
+
+/**
+ * One run at a time holds the backup folder; a second run is refused (and alerts) until the first lets go. A lock left
+ * by a run on this computer that no longer exists (a killed run) is taken over, so the next run still deletes the
+ * unencrypted leftovers; a lock from another computer, or one that cannot be read, is never taken over.
+ */
+export function takeLock(folder: string, now: Date, check: { alive: (pid: number) => boolean } = { alive: processAlive }): () => void {
+  const file = path.join(folder, LOCK)
+  const note: LockNote = { pid: process.pid, host: hostname(), since: now.toISOString() }
+  const take = () => writeFileSync(file, `${JSON.stringify(note)}\n`, { flag: 'wx', mode: 0o600 })
+  try {
+    take()
   } catch (error) {
     if (codeOf(error) !== 'EEXIST') throw new JobError(`the lock could not be taken (${codeOf(error)})`)
-    const since = (() => {
-      try {
-        return readFileSync(file, 'utf8').trim()
-      } catch {
-        return 'unknown'
-      }
-    })()
-    throw new JobError(`another backup run is going (since ${since}); if none is, delete ${LOCK} in the backup folder (ops/backups.md)`)
+    let held: Partial<LockNote> = {}
+    try {
+      held = JSON.parse(readFileSync(file, 'utf8')) as Partial<LockNote>
+    } catch {
+      held = {}
+    }
+    const stale = held.host === note.host && Number.isInteger(held.pid) && !check.alive(held.pid!)
+    if (!stale) {
+      throw new JobError(`another backup run is going (since ${held.since ?? 'unknown'}); if none is, delete ${LOCK} in the backup folder (ops/backups.md)`)
+    }
+    rmSync(file, { force: true })
+    try {
+      take()
+    } catch (again) {
+      throw new JobError(`the lock could not be taken (${codeOf(again)})`)
+    }
   }
   return () => rmSync(file, { force: true })
+}
+
+/**
+ * Between a stop signal and the end: the handler runs once; from then on the job's own alerts are dropped (the
+ * handler sends the one alert), and the end of the run waits for the handler, whose exit(130) wins.
+ */
+export function signalGuard(handler: (signal: string) => Promise<void>, alert: (a: Alert) => Promise<void>) {
+  let ending: Promise<void> | null = null
+  return {
+    onSignal: (signal: string) => {
+      ending ??= handler(signal)
+    },
+    jobAlert: async (a: Alert) => {
+      if (!ending) await alert(a)
+    },
+    settle: async () => {
+      if (ending) await ending
+    },
+  }
 }
 
 export type InterruptDeps = {
@@ -621,12 +680,15 @@ async function runCommand(
     log: console.error,
     exit: (code) => process.exit(code),
   })
+  const guard = signalGuard(onSignal, alert)
   const signals = ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'] as const
-  const listener = (signal: NodeJS.Signals) => void onSignal(signal)
+  const listener = (signal: NodeJS.Signals) => guard.onSignal(signal)
   for (const signal of signals) process.on(signal, listener)
   try {
     await runJob()
   } finally {
+    // After a signal the handler finishes (and ends the run with 130) before this run can end any other way.
+    await guard.settle()
     for (const signal of signals) process.off(signal, listener)
     release()
   }
@@ -653,12 +715,13 @@ async function runCommand(
     decrypt: (encrypted: string, plain: string) => decryptFile(encrypted, plain, key),
     hash: sha256Of,
     size: (file: string) => statSync(file).size,
+    rename: (from: string, to: string) => renameSync(from, to),
     writeText: (file: string, text: string) => writeFileSync(file, text, { flag: 'wx', mode: 0o600 }),
     removeFile: (file: string) => {
       rmSync(file, { force: true })
       if (existsSync(file)) throw Object.assign(new Error('still there'), { code: 'EBUSY' })
     },
-    alert,
+    alert: guard.jobAlert,
     log: console.log,
   }
 
