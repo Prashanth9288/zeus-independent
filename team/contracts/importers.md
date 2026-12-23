@@ -115,3 +115,11 @@ or a block check. A brand's own prose (`description`, `subtitle`), claims and se
 
 `products_json` refuses any price: a shop's price is an offer, not evidence. A `csv` or `wayback` run never reports anything `missing`. Archive photos of a watch marked discontinued are
 `public_credited`; every other imported photo is `not_cleared`.
+
+## 6. Monthly change check (A-5.10)
+
+`python -m zi_importers.monthly [--configs configs] [--saved <folder per brand>]` runs every brand's settings file as an
+ordinary import run (so changes wait for approval in the preview) and writes `data/monthly/<YYYY-MM>.json`:
+`{month, checked_at, needs_owner_data, brands: [{brand, status, run_id, new, discontinued, changed: [{handle, specs}],
+conflicts, message}]}`. `discontinued` is the run's `missing`: a watch no longer on the site, which a person confirms.
+Made-up brands (example.com hosts) are skipped on a live run. Exit `0`, `1` a brand failed, `3` a brand was blocked.
