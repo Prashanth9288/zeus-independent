@@ -255,6 +255,8 @@ test.describe('compare page', () => {
   // axe-core (added by #60, A-2.12) checks every state of the page in the browser against the WCAG 2.0, 2.1 and 2.2
   // A and AA rules. A serious or critical issue fails the test and is named with the state and the element it is on.
   test('axe: no serious or critical accessibility issue', async ({ page }) => {
+    // Five page states, each with the 1.4 MB axe script added and run: more time than the other tests need.
+    test.setTimeout(180_000)
     const states: Array<[string, string, () => Promise<void>]> = [
       [
         'nothing chosen',
