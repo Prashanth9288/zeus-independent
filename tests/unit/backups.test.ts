@@ -504,7 +504,12 @@ describe('runRestoreTest', () => {
     const result = await runRestoreTest(deps, run())
     expect(result).toMatchObject({ manifest: { name: newest }, restored: counts })
     expect(steps).toEqual(['decrypt', 'clear test', 'pg_restore.exe', 'count test', 'remove zi-backup-restore-test.dump', 'empty test', 'write restore-test-20261223T030000Z.ok'])
-    expect(calls[0].args).toEqual(restoreArgs(TEST, plain))
+    expect(calls[0].args).toEqual(restoreArgs(TEST, plain).args)
+    // The test database's password reaches pg_restore only through PGPASSWORD, never on its command line.
+    expect(calls[0].args.join(' ')).not.toContain(TEST_PW)
+    expect(calls[0].args).toContain('--no-password')
+    expect(calls[0].args.find((a) => a.startsWith('--dbname='))).toBe('--dbname=postgres://zi_tester@127.0.0.1:55433/zi_backups_test')
+    expect(calls[0].env).toEqual({ PGPASSWORD: TEST_PW })
     expect(files.has('zi-backup-restore-test.dump')).toBe(false)
     expect(alerts).toEqual([])
   })
