@@ -135,7 +135,9 @@ export async function recordQuoteLead(
       overrideAccess: true,
       data: {
         type: 'quote',
-        code: `ZI-${quote.watch}`,
+        // A code of its own: ZI-{handle} is the enquiry-click code, and the sales lookup (lookup.ts) lists every
+        // row with that code as a click.
+        code: `ZI-QUOTE-${quote.watch}`,
         watch: watch.id as number,
         brand: brand as number | undefined,
         name: quote.name,

@@ -106,7 +106,7 @@ describe('QuoteForm', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('posts exactly the fields and the watch, as JSON with the form header, then thanks the visitor', async () => {
+  it('posts exactly the fields and the watch, as JSON, then thanks the visitor', async () => {
     render(<QuoteForm watch="fpj-cb" />)
     fill(/^name/i, 'Test Visitor')
     fireEvent.change(screen.getByLabelText(/^country/i), { target: { value: 'AE' } })

@@ -71,3 +71,15 @@ describe('the leads table', () => {
     for (const name of ['whatsapp', 'email', 'consentAt', 'consentWording']) expect(names).toContain(name)
   })
 })
+
+describe('the consent record of a lead', () => {
+  it('is written only by the route (which skips the access rules): nobody can create or change it by hand', () => {
+    for (const name of ['consentAt', 'consentWording']) {
+      const field = Leads.fields.find((f) => 'name' in f && f.name === name) as
+        | { access?: { create?: (args: never) => unknown; update?: (args: never) => unknown } }
+        | undefined
+      expect(field?.access?.create?.({ req: { user: { role: 'owner' } } } as never), `${name} create`).toBe(false)
+      expect(field?.access?.update?.({ req: { user: { role: 'owner' } } } as never), `${name} update`).toBe(false)
+    }
+  })
+})

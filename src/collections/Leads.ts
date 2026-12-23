@@ -24,8 +24,9 @@ export const Leads: CollectionConfig = {
     { name: 'contact', type: 'text', custom: { personal: true } },
     { name: 'whatsapp', type: 'text', custom: { personal: true } },
     { name: 'email', type: 'text', custom: { personal: true } },
-    { name: 'consentAt', type: 'date' },
-    { name: 'consentWording', type: 'text' },
+    // The consent record: written only by the quote route, which skips the access rules; nobody sets it by hand.
+    { name: 'consentAt', type: 'date', access: { create: () => false, update: () => false } },
+    { name: 'consentWording', type: 'text', access: { create: () => false, update: () => false } },
     { name: 'assignedTo', type: 'relationship', relationTo: 'users' },
   ],
 }

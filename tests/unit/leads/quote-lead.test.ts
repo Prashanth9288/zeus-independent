@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { leadCodeOf, parseLeadCode } from '@/server/leads/lookup'
 import { parseQuote, recordQuoteLead } from '@/server/leads/quote-lead'
 import { createRateLimiter } from '@/server/leads/rate-limit'
 import { guardRequest } from '@/server/security/page-guard'
@@ -84,7 +85,7 @@ describe('recordQuoteLead', () => {
     expect(fake.created).toEqual([
       {
         type: 'quote',
-        code: 'ZI-fpj-cb',
+        code: 'ZI-QUOTE-fpj-cb',
         watch: 7,
         brand: 3,
         name: 'Test Visitor',
@@ -157,6 +158,16 @@ describe('recordQuoteLead', () => {
     for (let i = 0; i < 5; i++) expect((await send('{junk', { floodLimiter: flood }, { 'x-forwarded-for': `198.51.100.${i}` })).response.status).toBe(400)
     expect((await send(valid, { floodLimiter: flood })).response.status).toBe(201)
     expect((await send(valid, { floodLimiter: flood }, { 'x-forwarded-for': '198.51.100.99' })).response.status).toBe(429)
+  })
+
+  it('gives a quote row a code of its own, which the sales lookup of enquiry clicks never matches', async () => {
+    const { fake } = await send(valid)
+    const code = String(fake.created[0].code)
+    expect(code).toBe('ZI-QUOTE-fpj-cb')
+    // As typed, the code is no click code; typed in lower case it becomes another code, never this one.
+    expect(parseLeadCode(code)).toBeNull()
+    const lower = parseLeadCode(code.toLowerCase())
+    expect(lower && leadCodeOf(lower)).not.toBe(code)
   })
 
   it('charges the visitor nothing when the limit for everybody refuses at the last moment', async () => {

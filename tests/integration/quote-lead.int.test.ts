@@ -47,7 +47,7 @@ describe('POST /api/quote-lead', () => {
     const row = rows.find((lead) => lead.email === 'visitor@example.test')!
     expect(row).toMatchObject({
       type: 'quote',
-      code: 'ZI-quote-watch-1',
+      code: 'ZI-QUOTE-quote-watch-1',
       watch: watchId,
       brand: brandId,
       name: 'Test Visitor',
