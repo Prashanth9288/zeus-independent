@@ -44,9 +44,13 @@ export async function getRates(): Promise<Rate[]> // one Rate per currency: the 
   undated rate is never shown); `stale` is true when the source was down and the last dated rate was kept.
 - **No page calls `getRates()`** (guide section 6.3): only `Money` and `CurrencySwitcher` read the day's rates.
   `tests/unit/pages/stand-ins.test.ts` fails if any file under `src/app/` mentions `server/fx` or `getRates`.
-- The stand-in returns made-up sample rates dated 2026-12-14, not real ones, and flags every currency but USD as stale.
-  A-2.8 replaces the inside and adds `runFxFetch()` to `src/server/fx/index.ts` (the one function B-3.3's scheduler
-  route calls).
+- A-2.8 reads them from the `fx-rates` table: the latest dated row of each currency, US dollars first (always 1, never
+  stale) and the others by code. With nothing stored there is only the US dollar.
+- A rate is `stale` when nothing has saved its row for 30 hours. The table has no "last checked" field, so the job
+  re-saves the day's row on every successful run.
+- `runFxFetch(): Promise<Rate[]>` in `src/server/fx/index.ts` is the one function B-3.3's scheduler route calls. It
+  stores the dated rows and returns the latest rate of every currency; a rate that run did not confirm is returned as
+  stale. It throws, and touches nothing, while no rate source is approved (AP-21).
 
 ### underRetailLine (`@/features/brand-gallery`)
 
