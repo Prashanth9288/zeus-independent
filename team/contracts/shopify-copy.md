@@ -54,24 +54,12 @@ import dialog with every column set to text.
 It is the same words as in `tests/unit/rules/content.test.ts` and, when `team/contracts/data-model.md` (written by B-1.3)
 exists, in its C5 section: `importers/tests/test_claims.py` fails if the Python words and that file differ.
 
-## 4. Not yet fixed (do not build against any of this)
+## 4. Not yet proven
 
-These are named in the guide for A-1.6 but cannot be written from the guide alone: the input they read is the saved
-Shopify samples and Plan v2 Task 12, which were not available when this version was written (see
-`team/evidence/A/2026-12-15_phase-1_A-1.6_links-and-exceptions.md`).
-
-- The exact keys of `records.jsonl` (snake_case) and `brands.jsonl` (camelCase), their types, and which are required. For `brands.jsonl`, section 7
-  proposes them; they are not agreed yet.
-- The list of `kind` values of `exceptions.csv` and how `reason` and `wording` are worded for each.
-- The functions `page_claims`, `quotes_a_price`, `claim_rows`, `normalize_snippet`, `normalize_metaobject` and
-  `normalize_brand` and what they take and return.
-- The public function names of the watch loader's planning and apply part (`content_hash`, `update_data`, `build_writes`,
-  `build_plan`, `load_existing`, `apply` in `migrate/load.py`, A-1.10). The Payload client (section 6) and the brand
-  loader (section 7) are fixed.
-- What happens to `in_store_collection` (the guide says it is dropped and listed for Patek and Audemars Piguet).
-
-Person A completes sections 1 to 3 and fills this section in the pull request that adds the normalisers. Until then
-Person B should treat `records.jsonl` and `brands.jsonl` as not agreed.
+Sections 7 and 8 were written from the guide and the PRD's field list, against made-up data: the saved Shopify samples and
+Plan v2 Tasks 12 and 13 were not available. Person B should treat the key names as **proposed** until the owner agrees
+them and the real export (A-1.9, A-1.11) has been through the normaliser. A name the store spells differently shows up as
+an `unknown_field` row in `exceptions.csv`.
 
 ## 5. The export folder (`data/export/<date>/`, written by A-1.4, run for real in A-1.9)
 
@@ -163,3 +151,35 @@ Every other key is ignored, and `null` or empty text counts as absent.
   facts are saved together or not at all.
 - **For Person B:** after a brand exists, the access rule lets only the owner change those three fields. To fill the
   empty ones, that one update runs with `overrideAccess`. Creating runs with the access rules on.
+
+## 8. File shapes (A-1.6, built; proposed)
+
+`python -m zi_importers.migrate.normalize --export data/export/<date> --out data/normalised/<date>` writes the three
+files. Functions: `normalise_export(folder)`, `normalize_brand(node, facts=...)`, `normalize_metaobject(node, brands=...)`,
+`normalize_snippet(text, brand)`; in `claims.py`, `quotes_a_price`, `page_claims`, `claim_rows`, `write_exceptions`.
+
+`brands.jsonl` holds the keys of section 7.
+
+`records.jsonl`, one watch a line. A key with no value is left out; the first eight and the four lists are always there.
+
+| Key | Value |
+|---|---|
+| `handle`, `source_handle`, `brand` | handles; `brand` is the brand's Shopify handle |
+| `title` | the name, or the reference when there is no name |
+| `shopify_source`, `shopify_visibility` | `metaobject` or `theme_file`; `live`, `hidden` or `unknown` |
+| `subtitle`, `reference`, `collection`, `case_material`, `case_diameter_text`, `case_text`, `dial_colour`, `strap`, `movement`, `calibre`, `complications`, `year_text`, `description` | text |
+| `case_diameter_mm`, `thickness_mm`, `power_reserve_h`, `water_resistance_m`, `limited_to`, `year_introduced`, `year_discontinued` | numbers |
+| `edition_type`, `production_status`, `audience` | the choices of the watches table |
+| `source_url` | web link |
+| `retail_price_usd`, `retail_price_original`, `retail_currency`, `retail_price_as_of_text`, `retail_source_url` | only with a web link to the source |
+| `hold_reasons` | list; holds the text of section 3 when the description quotes a price |
+| `estimate` | `{low_usd, high_usd, date, basis, sources, data_points, position, scope}`, only with a date and a source |
+| `value_history` | list of `{year, usd, source}` |
+| `images` | list of `{url, permission, alt, credit, source_url}`; `not_cleared` unless the store says otherwise |
+| `price_points` | list of `{kind, amount_usd, date, source_url}` |
+
+`exceptions.csv` `kind` values: `price_quote`, `claim`, `dropped_value`, `unknown_field`, `rejected_watch`,
+`rejected_brand`, `excluded_brand`, `duplicate`, `owner_field`, `unreadable_file`.
+
+No line of either `.jsonl` file has a status, badge or percentage field. A text that makes such a claim is left out and
+listed. `in_store_collection` is dropped and listed for Patek Philippe and Audemars Piguet.
