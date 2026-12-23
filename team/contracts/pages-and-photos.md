@@ -354,3 +354,24 @@ For B-6.11 (watch pages): add the route `src/app/(frontend)/[lang]/brands/[brand
 words in your own feature folders, one file per language, read the language in a browser block with `useLanguage()`
 from `@/components/ui/language`, and give `watchPath`, the watch head and the sitemap a language argument (ask A). Until
 then a card on a translated brand page opens the English watch page.
+
+## App Proxy: what Shopify's documentation says (A-2.2; NOT yet confirmed on the dev store)
+
+Source: https://shopify.dev/docs/apps/build/online-store/app-proxies ("Liquid response").
+
+| Question | What the documentation says | What it means for us |
+|---|---|---|
+| Header and footer around the page | Only an answer with `Content-Type: application/liquid` is drawn inside the theme; anything else is passed to the browser as it is | Next.js pages answer `text/html`, so they would show **without** the store's header and footer |
+| Links | Addresses in the answer are not rewritten; build them from the `path_prefix` parameter | Our links are written from the root (`/brands/…`) and would leave `/apps/zi` |
+| Styles and scripts | (same: nothing is rewritten) | `/_next/…` would be asked of the store, not the app: an absolute asset address is needed |
+| Redirects | 30x answers are followed by Shopify | A renamed brand or watch would show under its old address; no 301 reaches the browser |
+| Page title and meta, noindex header | Not stated | The trial must observe both |
+
+The trial (run on your own computer, dev store only, AP-18): set `ZI_PROXY_TRIAL=1` and `ZI_PAGE_GUARD=off`, run
+`pnpm dev`, then `pnpm tsx "src/app/(frontend)/trial/gateway.ts"`, point a free tunnel at **port 3100** (never 3000), set
+the dev proxy app's address to `<tunnel>/trial`, and set `ZI_PUBLIC_URL` to the tunnel's address. Open `/apps/zi` (the
+ordinary answer) and `/apps/zi/liquid`. Then A-2.10: `tests/e2e/pages/dev-store-styles.spec.ts`. Delete
+`src/app/(frontend)/trial/` afterwards.
+
+[for B] The links and files above need `basePath` / `assetPrefix` in `next.config.ts` (or another answer), and the
+request guard must let the chosen address through.
