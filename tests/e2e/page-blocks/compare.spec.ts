@@ -266,7 +266,15 @@ test.describe('compare page', () => {
         href(LIVE[0], LIVE[1], LIVE[2]),
         () => expectColumns(page, [LIVE[0], LIVE[1], LIVE[2]]),
       ],
-      ['a fourth refused', href(...LIVE), () => expect(page.getByRole('status')).toBeVisible()],
+      [
+        'a fourth refused',
+        href(...LIVE),
+        () =>
+          // The note is empty until the page comes to life, so wait for its words, not for the element.
+          expect(page.getByRole('status')).toHaveText(
+            'Only three watches can be compared at once; the others were left out.',
+          ),
+      ],
       [
         'the tray',
         '/compare',
@@ -279,17 +287,21 @@ test.describe('compare page', () => {
       await ready()
       await page.addScriptTag({ content: axe.source })
       const { violations } = await page.evaluate(() =>
-        (window as unknown as { axe: typeof axe }).axe.run(document, {
-          runOnly: {
-            type: 'tag',
-            values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+        // Next's development overlay is not part of the page: it is left out.
+        (window as unknown as { axe: typeof axe }).axe.run(
+          { exclude: [['nextjs-portal']] },
+          {
+            runOnly: {
+              type: 'tag',
+              values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+            },
           },
-        }),
+        ),
       )
       for (const v of violations)
         if (v.impact === 'serious' || v.impact === 'critical')
           issues.push(
-            `${state}: ${v.id} (${v.impact}) on ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+            `${state}: ${v.id} (${v.impact}) on ${v.nodes.map((n) => n.target.flat().join(' >>> ')).join(', ')}`,
           )
     }
     expect(issues).toEqual([])
