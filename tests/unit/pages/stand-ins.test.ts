@@ -4,8 +4,9 @@
 // means a contract was broken, so change the contract (with Person B's review) before changing the test.
 // The signature pins (expectTypeOf) fail under `pnpm typecheck`, not under `pnpm test:unit`: vitest does not check
 // types, so run both.
-// Behaviour pins of stand-in insides (getRates() returns sample rates, the admin components say "not built yet",
-// underRetailLine() returns null) are not part of the contract: the named later packages replace them.
+// Behaviour pins of stand-in insides (the admin components say "not built yet", underRetailLine() returns null) are
+// not part of the contract: the named later packages replace them. A-2.8 has replaced getRates()'s sample rates with
+// the stored ones, so its pins below read made-up rows.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -41,6 +42,20 @@ vi.mock('@payloadcms/ui', () => ({
   useFormFields: () => undefined,
 }))
 
+// getRates() reads the fx-rates table (A-2.8) and there is no database here: two made-up rows that nothing has
+// confirmed for years.
+vi.mock('@/server/fx/store', () => {
+  const confirmedAt = new Date('2020-01-01T06:00:00.000Z')
+  return {
+    payloadStore: {
+      read: async () => [
+        { currency: 'INR', date: '2020-01-01', perUsd: 85, confirmedAt },
+        { currency: 'EUR', date: '2020-01-01', perUsd: 0.9, confirmedAt },
+      ],
+    },
+  }
+})
+
 const root = process.cwd()
 const html = (element: ReturnType<typeof createElement>) => renderToStaticMarkup(element)
 const contract = () => readFileSync(join(root, 'team', 'contracts', 'pages-and-photos.md'), 'utf8')
@@ -74,7 +89,7 @@ describe('C15 CurrencySwitcher (stand-in: says prices are in US dollars)', () =>
   })
 })
 
-describe('C15 getRates() (stand-in: fixed sample rates with a date; no page calls it)', () => {
+describe('C15 getRates() (the stored rate of each currency with its date; no page calls it)', () => {
   it('takes nothing and returns, for each currency, its rate per US dollar, its date and its stale flag', async () => {
     expectTypeOf(getRates).toEqualTypeOf<() => Promise<Rate[]>>()
     expectTypeOf<Rate>().toEqualTypeOf<{ currency: string; perUsd: number; date: string; stale: boolean }>()
@@ -92,7 +107,7 @@ describe('C15 getRates() (stand-in: fixed sample rates with a date; no page call
     expect(new Set(rates.map((r) => r.currency)).size).toBe(rates.length)
     expect(rates.find((r) => r.currency === BASE_CURRENCY)).toMatchObject({ perUsd: 1, stale: false })
   })
-  it('the stand-in rates are samples, not a fetch: every other currency is flagged stale', async () => {
+  it('a rate that nothing has confirmed lately is flagged stale', async () => {
     const others = (await getRates()).filter((r) => r.currency !== BASE_CURRENCY)
     expect(others.length).toBeGreaterThan(0)
     expect(others.every((r) => r.stale)).toBe(true)
