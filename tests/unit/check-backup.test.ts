@@ -8,6 +8,7 @@ import {
   backupFolder,
   checkBackup,
   childEnv,
+  interruptHandler,
   COUNT_SQL,
   CLEAR_FOR_RESTORE_SQL,
   EMPTY_TEST_SQL,
@@ -46,7 +47,7 @@ function fake(over: Partial<Deps> & { fail?: string; restored?: Counts; sourceAf
       calls.push({ program, args, env })
       const name = path.basename(program)
       steps.push(name)
-      if (over.fail === name) return { status: 1, stdout: '', stderr: `could not connect to ${SOURCE} password source-secret` }
+      if (over.fail === name) return { status: 1, stdout: '', stderr: `${name.replace('.exe', '')}: error: could not connect to ${SOURCE} password source-secret` }
       return { status: 0, stdout: '', stderr: '' }
     },
     listCopies: () => {
@@ -131,6 +132,7 @@ describe('checkBackup', () => {
       expect((error as Error).message).toMatch(/failed \(exit 1\)/)
       expect((error as Error).message).not.toContain('source-secret')
       expect((error as Error).message).not.toContain('127.0.0.1')
+      expect((error as Error).message).toMatch(/error: could not connect to <(hidden|value|address)> password <hidden>/)
       expect(steps.slice(-2)).toEqual([expect.stringMatching(/^remove /), 'empty test'])
     })
   }
@@ -145,7 +147,7 @@ describe('checkBackup', () => {
     expect(steps.at(-1)).toBe('empty test')
   })
 
-  it('keeps the first error when emptying fails as well', async () => {
+  it('names the clear before the restore by its code when it fails', async () => {
     const { deps } = fake({ fail: 'empty' })
     await expect(checkBackup(deps, run())).rejects.toThrow('the test database could not be emptied (42501)')
   })
@@ -161,7 +163,7 @@ describe('checkBackup', () => {
     const message = ((await checkBackup(deps, run()).catch((e: Error) => e)) as Error).message
     expect(message).toMatch(/^pg_restore failed \(exit 1\)/)
     expect(message).toMatch(/delete check-backup-.*\.dump in data\/backups by hand \(EBUSY\)/)
-    expect(message).toMatch(/the test database could not be emptied again \(57P01\)/)
+    expect(message).toMatch(/the test database could not be emptied again \(57P01\): it may still hold the restored rows/)
   })
 
   it('deletes a copy left by an earlier, interrupted run first', async () => {
@@ -220,8 +222,60 @@ describe('toolMessage', () => {
     )
     expect(out).not.toMatch(/::1|10\.1\.2\.3|fe80|a@b\.test|abab|postgres:\/\/|source-secret/)
   })
+  it('hides every quoted value after ERROR:, also a short one, and keeps the table name', () => {
+    const out = toolMessage('pg_restore: error: COPY failed for table "users": ERROR:  invalid input syntax for type integer: "+44 7700 900123"', [SOURCE])
+    expect(out).not.toMatch(/7700/)
+    expect(out).toContain('COPY failed for table "users"')
+    expect(toolMessage(`pg_restore: error: could not execute query: ERROR:  value 'Ann Smith' is wrong (x=Ann)`, [SOURCE])).not.toMatch(/Ann/)
+  })
   it('says so when the tool wrote no error line', () => {
     expect(toolMessage('CONTEXT: COPY users, line 1: row', [SOURCE])).toMatch(/no error line/)
+  })
+})
+
+describe('interruptHandler', () => {
+  function setup(over: { removeFails?: boolean; emptyFails?: boolean } = {}) {
+    const steps: string[] = []
+    const lines: string[] = []
+    let release: () => void = () => {}
+    const handler = interruptHandler({
+      copies: () => [path.join(folder, 'check-backup-a.dump')],
+      removeFile: (file) => {
+        steps.push(`remove ${path.basename(file)}`)
+        if (over.removeFails) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+      },
+      emptyTest: async () => {
+        steps.push('empty test')
+        if (over.emptyFails) throw new Error('down')
+      },
+      log: (line) => lines.push(line),
+      exit: (code) => {
+        steps.push(`exit ${code}`)
+        release()
+      },
+    })
+    const exited = new Promise<void>((resolve) => (release = resolve))
+    return { handler, steps, lines, exited }
+  }
+  it('deletes the copy, empties the test database, then ends with 130; a second Ctrl-C changes nothing', async () => {
+    const { handler, steps, exited } = setup()
+    handler('SIGINT')
+    handler('SIGINT')
+    await exited
+    expect(steps).toEqual(['remove check-backup-a.dump', 'empty test', 'exit 130'])
+  })
+  it('still empties the test database when the copy cannot be deleted, and says how to delete it by hand', async () => {
+    const { handler, steps, lines, exited } = setup({ removeFails: true })
+    handler('SIGTERM')
+    await exited
+    expect(steps).toEqual(['remove check-backup-a.dump', 'empty test', 'exit 130'])
+    expect(lines.join('\n')).toMatch(/delete check-backup-a\.dump in data\/backups by hand \(EBUSY\)/)
+  })
+  it('says what to run when the test database cannot be emptied', async () => {
+    const { handler, lines, exited } = setup({ emptyFails: true })
+    handler('SIGHUP')
+    await exited
+    expect(lines.join('\n')).toMatch(/may still hold the restored rows.*run this script again or pnpm test:int/)
   })
 })
 
