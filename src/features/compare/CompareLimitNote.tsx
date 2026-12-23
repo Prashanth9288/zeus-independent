@@ -18,6 +18,7 @@ const serverValue = () => null
 
 export function CompareLimitNote({ shown }: { shown: ComparePick[] }) {
   const value = useSyncExternalStore(noSubscription, addressValue, serverValue)
-  const more = shown.length >= MAX_COMPARE && parseComparePicks(value).some((p) => !hasPick(shown, p))
+  const more =
+    shown.length >= MAX_COMPARE && parseComparePicks(value).some((p) => !hasPick(shown, p))
   return <p role="status">{more ? COMPARE_LIMIT_MESSAGE : ''}</p>
 }

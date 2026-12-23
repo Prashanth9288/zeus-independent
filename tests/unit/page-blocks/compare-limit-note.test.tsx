@@ -19,12 +19,17 @@ const a1 = pick('sample-atelier-001')
 const a2 = pick('sample-atelier-002')
 const a3 = pick('sample-atelier-003')
 const m1 = pick('sample-maison-001', 'sample-maison')
-const pageOf = async (p: { brandHandle: string; handle: string }): Promise<WatchPage> => (await getWatchPage(p.brandHandle, p.handle))!
+const pageOf = async (p: { brandHandle: string; handle: string }): Promise<WatchPage> =>
+  (await getWatchPage(p.brandHandle, p.handle))!
 
 const LIMIT = 'Only three watches can be compared at once; the others were left out.'
 // Written out by hand: compareHref() itself keeps three, but a visitor can type or keep any address.
 const at = (picks: { brandHandle: string; handle: string }[]) =>
-  window.history.replaceState(null, '', `/compare?w=${encodeURIComponent(picks.map((p) => `${p.brandHandle}/${p.handle}`).join(','))}`)
+  window.history.replaceState(
+    null,
+    '',
+    `/compare?w=${encodeURIComponent(picks.map((p) => `${p.brandHandle}/${p.handle}`).join(','))}`,
+  )
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -59,15 +64,23 @@ describe('the compare page says when the address asked for more than three', () 
 
   it('the server page has no note yet (the address is read in the browser), so the first render matches', async () => {
     at([a1, a2, a3, m1])
-    const html = renderToStaticMarkup(<Compare watches={[await pageOf(a1), await pageOf(a2), await pageOf(a3)]} />)
+    const html = renderToStaticMarkup(
+      <Compare watches={[await pageOf(a1), await pageOf(a2), await pageOf(a3)]} />,
+    )
     expect(html).not.toContain(LIMIT)
   })
 
   it('more than three handed to the table: the counted note only, never both', async () => {
     at([a1, a2, a3, m1])
-    render(<Compare watches={[await pageOf(a1), await pageOf(a2), await pageOf(a3), await pageOf(m1)]} />)
+    render(
+      <Compare
+        watches={[await pageOf(a1), await pageOf(a2), await pageOf(a3), await pageOf(m1)]}
+      />,
+    )
     await act(async () => {})
-    expect(screen.getByText('Only three watches can be compared at once; 1 more was left out.')).toBeTruthy()
+    expect(
+      screen.getByText('Only three watches can be compared at once; 1 more was left out.'),
+    ).toBeTruthy()
     expect(screen.queryByText(LIMIT)).toBeNull()
   })
 })
