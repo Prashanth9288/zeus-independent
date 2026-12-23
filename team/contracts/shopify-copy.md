@@ -60,13 +60,14 @@ These are named in the guide for A-1.6 but cannot be written from the guide alon
 Shopify samples and Plan v2 Task 12, which were not available when this version was written (see
 `team/evidence/A/2026-12-15_phase-1_A-1.6_links-and-exceptions.md`).
 
-- The exact keys of `records.jsonl` (snake_case) and `brands.jsonl` (camelCase), their types, and which are required.
+- The exact keys of `records.jsonl` (snake_case) and `brands.jsonl` (camelCase), their types, and which are required. For `brands.jsonl`, section 7
+  proposes them; they are not agreed yet.
 - The list of `kind` values of `exceptions.csv` and how `reason` and `wording` are worded for each.
 - The functions `page_claims`, `quotes_a_price`, `claim_rows`, `normalize_snippet`, `normalize_metaobject` and
   `normalize_brand` and what they take and return.
 - The public function names of the watch loader's planning and apply part (`content_hash`, `update_data`, `build_writes`,
-  `build_plan`, `load_existing`, `apply` in `migrate/load.py`, A-1.10) and of the brand loader (A-1.12). Only the Payload
-  client is fixed, in section 6.
+  `build_plan`, `load_existing`, `apply` in `migrate/load.py`, A-1.10). The Payload client (section 6) and the brand
+  loader (section 7) are fixed.
 - What happens to `in_store_collection` (the guide says it is dropped and listed for Patek and Audemars Piguet).
 
 Person A completes sections 1 to 3 and fills this section in the pull request that adds the normalisers. Until then
@@ -131,5 +132,34 @@ Errors: `PayloadError` (has `.status` and `.errors`), `PayloadAuthError` (a refu
   page like Payload does, reads `where` with its own parser, and can script a busy answer or a dropped connection.
 
 **Still open (section 4):** `migrate/load.py` (`content_hash`, `update_data`, `build_writes`, `build_plan`, `load_existing`,
-`apply`, dry run unless `--apply`) and the brand loader. They read the keys of `records.jsonl` and `brands.jsonl` and the
-field names of Person B's watch and brand tables, which are not fixed yet.
+`apply`, dry run unless `--apply`). It reads the keys of `records.jsonl`, which are not fixed yet.
+
+## 7. Brand loader (A-1.12, built and tested)
+
+`src/server/migration/load-brands.ts`, run by `pnpm tsx scripts/load-brands.ts --file <brands.jsonl> [--apply]`:
+
+- `parseBrandsFile(text)` gives `{ brands, rejected, droppedFacts }`.
+- `loadBrands(payload, brands, { user, apply })` gives `{ applied, create, fill, skip, failed, facts }`. Without `apply`
+  it writes nothing.
+- `findImporterAccount(payload)` gives the one `system` user, whose email the audit log records.
+
+**Keys read from each line of `brands.jsonl`** (proposed: A-1.6's normaliser must write these; once the owner agrees them,
+a change needs the owner's yes):
+
+| Key | Required | Value |
+|---|---|---|
+| `handle` | yes | lower case letters, digits, `-`, `_` |
+| `name` | yes | text |
+| `sourceHandle` | no | the Shopify handle; `handle` is used when absent |
+| `shopifyVisibility` | no | `live`, `hidden` or `unknown` |
+| `shopifySource` | no | `metaobject` or `theme_file` |
+| `country`, `origin`, `founded`, `founders`, `ownership`, `story`, `whyCollectible`, `productionNote`, `website`, `instagramHandle`, `inStoreCollectionId`, `dataSourceNote`, `seoTitle`, `seoDescription` | no | text |
+| `facts` | no | list of `{ statement, sourceUrl }`; a fact with no web link is left out and listed |
+
+Every other key is ignored, and `null` or empty text counts as absent.
+
+- A blocked brand is skipped. A brand is found by `sourceHandle`, then by `handle`.
+- An existing brand only has an empty `sourceHandle`, `shopifyVisibility` or `shopifySource` filled. A new brand and its
+  facts are saved together or not at all.
+- **For Person B:** after a brand exists, the access rule lets only the owner change those three fields. To fill the
+  empty ones, that one update runs with `overrideAccess`. Creating runs with the access rules on.
