@@ -19,8 +19,8 @@ __all__ = ["BrandConfig", "ConfigError", "load_config"]
 
 _POLICY = Path(__file__).resolve().parents[2] / "src" / "domain" / "rules" / "brand-policy.json"
 _HANDLE = re.compile(r"[a-z0-9][a-z0-9-]*")
-_TOP = {"brand", "source", "kind", "start_urls", "spacing_seconds", "daily_limit", "max_pages", "max_bytes", "links",
-        "fields", "constants", "photos"}
+_TOP = {"brand", "source", "kind", "start_urls", "file", "spacing_seconds", "daily_limit", "max_pages", "max_bytes",
+        "links", "fields", "constants", "photos"}
 _FIELDS = {"title", "reference", "collection", "case_material", "case_diameter_mm", "case_diameter_text", "case_text",
            "thickness_mm", "dial_colour", "strap", "movement", "calibre", "power_reserve_h", "water_resistance_m",
            "complications", "limited_to", "year_introduced", "year_discontinued", "year_text", "edition_type",
@@ -50,6 +50,7 @@ class BrandConfig:
     fields: dict
     constants: dict
     photos: dict
+    file: Path | None = None
 
 
 def _number(data: dict, key: str, default: int, low: int, high: int) -> int:
@@ -88,9 +89,19 @@ def load_config(path: str | Path) -> BrandConfig:
     if kind not in sources.KINDS:
         raise ConfigError(f"unknown kind {kind!r}; one of: {', '.join(sorted(sources.KINDS))}")
 
-    start = data.get("start_urls")
-    if not isinstance(start, list) or not start:
-        raise ConfigError("start_urls must be a list of addresses")
+    module = sources.KINDS[kind]
+    start, named = data.get("start_urls"), data.get("file")
+    if module.NEEDS == "file":
+        if start is not None:
+            raise ConfigError(f"a {kind} source reads a file, so it takes no start_urls")
+        if not isinstance(named, str) or not named:
+            raise ConfigError("file must name the file to read")
+        start, named = [], Path(path).parent / named
+    else:
+        if named is not None:
+            raise ConfigError(f"a {kind} source takes start_urls, not a file")
+        if not isinstance(start, list) or not start:
+            raise ConfigError("start_urls must be a list of addresses")
     hosts = []
     for url in start:
         try:
@@ -118,7 +129,7 @@ def load_config(path: str | Path) -> BrandConfig:
         raise ConfigError("photo permission is always not_cleared; only the owner clears a photo")
     links = _table(data, "links")
     try:
-        sources.KINDS[kind].check(links, fields, photos)
+        module.check(links, fields, photos)
     except ValueError as error:
         raise ConfigError(str(error)) from error
 
@@ -128,6 +139,6 @@ def load_config(path: str | Path) -> BrandConfig:
         daily_limit=_number(data, "daily_limit", 200, 1, 2000),
         max_pages=_number(data, "max_pages", 100, 1, 5000),
         max_bytes=_number(data, "max_bytes", 5 * 1024 * 1024, 1024, 20 * 1024 * 1024),
-        links=links, fields=fields, constants=constants,
+        links=links, fields=fields, constants=constants, file=named,
         photos={**photos, "hosts": tuple(photos.get("hosts", ()))},
     )

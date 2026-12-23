@@ -92,3 +92,19 @@ the command refuses unless the settings file says `live_allowed = true`.
 `status` is `ok`, `no_data`, `failed` or `blocked`; `failed` and `blocked` carry `reason` and no listings. `listings`
 matches `Listing` in `src/domain/market-note/types.ts`. After a `blocked` line the collector stops (exit `3`). The daily
 quota and the 30-day wait after `no_data` are the scheduler's.
+
+## 5. Settings files and source kinds
+
+Every `configs/<brand>.toml` has `brand`, `source`, `kind`, `start_urls` (a `csv` source has `file` instead),
+`spacing_seconds` (at least 5, default 10), `daily_limit` (default 200), `max_pages` (default 100), `max_bytes`, and the
+tables `[fields]` (record key = where to read it), `[constants]`, `[links]`, `[photos]`. No setting switches off robots.txt
+or a block check. A brand's own prose (`description`, `subtitle`), claims and selling prices cannot be mapped.
+
+| `kind` | `[fields]` values | `[links]` | The `sources` row's host |
+|---|---|---|---|
+| `html_pages` | CSS selectors | `product`, `next` (leave out when `start_urls` are product pages) | the brand's |
+| `wayback` | CSS selectors | none; `start_urls` are the old pages' own addresses | `web.archive.org` |
+| `csv` | column headings (optional) | none | not checked |
+
+A `csv` or `wayback` run never reports anything `missing`. Archive photos of a watch marked discontinued are
+`public_credited`; every other imported photo is `not_cleared`.

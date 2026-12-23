@@ -7,11 +7,10 @@ from collections.abc import Callable
 from zi_importers.common.http import FetchError, Page
 from zi_importers.common.robots import RobotsDisallowed
 from zi_importers.sources import selectors
-from zi_importers.sources.base import Collected, Item, allowed_link, clean_number
+from zi_importers.sources.base import NUMERIC, Collected, Item, allowed_link, clean_number
 
+NEEDS = "urls"
 _LINKS = {"product", "next"}
-NUMERIC = {"case_diameter_mm", "thickness_mm", "power_reserve_h", "water_resistance_m", "limited_to",
-           "year_introduced", "year_discontinued", "retail_price_original"}
 
 
 def check(links: dict, fields: dict, photos: dict) -> None:
@@ -23,6 +22,31 @@ def check(links: dict, fields: dict, photos: dict) -> None:
         raise ValueError("the field map needs a title or a reference")
     for selector in (*links.values(), *fields.values(), *([photos["selector"]] if "selector" in photos else [])):
         selectors.compile_selector(selector)
+
+
+def source_hosts(brand) -> tuple[str, ...]:
+    return brand.hosts
+
+
+def read_fields(brand, tree) -> dict:
+    """The mapped values of one product page, over the brand's constants."""
+    data = dict(brand.constants)
+    for name, selector in brand.fields.items():
+        found = selectors.values(tree, selector)
+        if found:
+            data[name] = clean_number(found[0]) if name in NUMERIC else found[0]
+    return data
+
+
+def read_photos(brand, tree, at: str) -> list[str]:
+    photos: list[str] = []
+    if "selector" in brand.photos:
+        for href in selectors.values(tree, brand.photos["selector"]):
+            # Only listed, never fetched here, so a photo may sit on the brand's image host.
+            link = allowed_link(at, href, (*brand.hosts, *brand.photos.get("hosts", ())))
+            if link and link not in photos:
+                photos.append(link)
+    return photos
 
 
 def collect(brand, fetch: Callable[[str], Page]) -> Collected:
@@ -75,17 +99,5 @@ def collect(brand, fetch: Callable[[str], Page]) -> Collected:
         if got is None:
             continue
         tree, at = got
-        data = dict(brand.constants)
-        for name, selector in brand.fields.items():
-            found = selectors.values(tree, selector)
-            if found:
-                data[name] = clean_number(found[0]) if name in NUMERIC else found[0]
-        photos = []
-        if "selector" in brand.photos:
-            for href in selectors.values(tree, brand.photos["selector"]):
-                # Only listed, never fetched here, so a photo may sit on the brand's image host.
-                link = allowed_link(at, href, (*brand.hosts, *brand.photos.get("hosts", ())))
-                if link and link not in photos:
-                    photos.append(link)
-        result.items.append(Item(data=data, url=url, photos=photos))
+        result.items.append(Item(data=read_fields(brand, tree), url=url, photos=read_photos(brand, tree, at)))
     return result

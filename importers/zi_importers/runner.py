@@ -58,9 +58,10 @@ def build_records(brand: config.BrandConfig, collected) -> tuple[list[dict], lis
     photos: dict[str, list[dict]] = {}
     for item in collected.items:
         data = dict(item.data)
-        data["source_url"] = item.url
-        if "retail_price_original" in data:
-            data["retail_source_url"] = item.url
+        if item.url:
+            data.setdefault("source_url", item.url)
+            if "retail_price_original" in data:
+                data.setdefault("retail_source_url", item.url)
         name = str(data.get("reference") or data.get("title") or "")
         handle = f"{brand.brand}-{load.slug(name)}" if load.slug(name) else ""
         record, found = normalize.normalize_item(data, handle=handle, brand=brand.brand)
@@ -72,13 +73,15 @@ def build_records(brand: config.BrandConfig, collected) -> tuple[list[dict], lis
             rows.append(claims.exception_row("duplicate", brand.brand, handle, None, reason))
             continue
         records[handle] = record
+        credit = brand.photos.get("credit", "") if item.credit is None else item.credit
         photos[handle] = [
-            {"handle": handle, "url": url, "credit": brand.photos.get("credit", ""), "source_url": item.url,
-             "permission": "not_cleared", "position": position}
+            {"handle": handle, "url": url, "credit": credit, "source_url": item.url, "permission": item.permission,
+             "position": position}
             for position, url in enumerate(item.photos)
         ]
     for url, reason in collected.problems:
         rows.append(claims.exception_row("unreadable_page", brand.brand, None, None, reason, value=url, watch_count=None))
+    rows.extend(collected.rows)
     ordered = sorted(records)
     return [records[h] for h in ordered], rows, [photo for h in ordered for photo in photos[h]]
 
@@ -103,7 +106,8 @@ class _Recording:
 def run(brand: config.BrandConfig, *, client: PayloadClient, runs_dir: str | Path, now: str,
         saved: str | Path | None = None) -> Outcome:
     listed = client.find("sources", {"name": {"equals": brand.source}})
-    if len(listed) != 1 or urlsplit(str(listed[0].get("url"))).hostname not in brand.hosts:
+    hosts = sources.KINDS[brand.kind].source_hosts(brand)
+    if len(listed) != 1 or (hosts and urlsplit(str(listed[0].get("url"))).hostname not in hosts):
         return _refused(f"{brand.source!r} is not a listed source for this site; the owner or an editor adds it")
     brands = (client.find("brands", {"sourceHandle": {"equals": brand.brand}})
               or client.find("brands", {"handle": {"equals": brand.brand}}))
