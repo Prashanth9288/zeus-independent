@@ -6,6 +6,7 @@ import { specRows } from '@/features/watch-detail'
 import { watchPath } from '@/lib/seo/paths'
 import type { WatchPage } from '@/server/queries'
 
+import { CompareLimitNote } from './CompareLimitNote'
 import { CompareRemoveLink } from './CompareRemoveLink'
 import { CompareSync } from './CompareSync'
 import { CompareTray } from './CompareTray'
@@ -60,7 +61,7 @@ export function Compare({ watches }: { watches: WatchPage[] }) {
     <section aria-label="Compare watches">
       <h1>Compare watches</h1>
       <CompareSync picks={picks} />
-      {extra > 0 ? <p>{leftOut(extra)}</p> : null}
+      {extra > 0 ? <p>{leftOut(extra)}</p> : <CompareLimitNote shown={picks} />}
       <table>
         <caption>Compare watches</caption>
         <thead>
