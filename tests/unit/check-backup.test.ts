@@ -207,6 +207,11 @@ describe('checkBackup', () => {
 })
 
 describe('toolMessage', () => {
+  it('hides the quoted values of a FATAL line too (a refused login names the user)', () => {
+    const shown = toolMessage('pg_dump: error: connection to server at "db.local" failed: FATAL:  password authentication failed for user "zi_hidden_login"', [])
+    expect(shown).not.toContain('zi_hidden_login')
+    expect(shown).toMatch(/FATAL: {2}password authentication failed for user "<value>"/)
+  })
   it('keeps only the error lines: never a row, a command or a context line', () => {
     const stderr = [
       'pg_restore: error: COPY failed for table "users": ERROR:  invalid input syntax',
