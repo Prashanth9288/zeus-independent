@@ -367,6 +367,11 @@ export async function runRestoreTest(deps: JobDeps, run: JobRun & { testUrl: str
 
 export type Command = 'backup' | 'restore-test' | 'status'
 
+/** The switch: the two jobs run only with ZI_BACKUPS=on exactly (AP-10, AP-28). */
+export function switchedOn(env: Record<string, string | undefined>): boolean {
+  return env.ZI_BACKUPS === 'on'
+}
+
 export function parseCommand(args: readonly string[]): { command: Command; ownerPresent: boolean } {
   const [command, ...rest] = args
   if (command !== 'backup' && command !== 'restore-test' && command !== 'status') {
@@ -411,12 +416,12 @@ async function main(): Promise<void> {
     const folder = backupDir(env.ZI_BACKUP_DIR, repository)
     const { newest, lastRestoreTest } = backupState({ list: () => readdirSync(folder), readText: (file) => readFileSync(file, 'utf8') }, folder)
     const now = new Date()
-    console.log(`Backups are ${env.ZI_BACKUPS === 'on' ? 'switched on' : 'switched off (ZI_BACKUPS is not on)'}.`)
+    console.log(`Backups are ${switchedOn(env) ? 'switched on' : 'switched off (ZI_BACKUPS is not on)'}.`)
     console.log(`Newest backup: ${newest ? `${newest.name}, taken ${newest.takenAt}` : 'none'}; a backup is ${isDue(newest ? new Date(newest.takenAt) : null, now, SCHEDULE.backupEveryHours) ? 'due' : 'not due'}.`)
     console.log(`Last restore test: ${lastRestoreTest?.toISOString() ?? 'none'}; a restore test is ${isDue(lastRestoreTest, now, SCHEDULE.restoreTestEveryHours) ? 'due' : 'not due'}.`)
     return
   }
-  if (env.ZI_BACKUPS !== 'on') {
+  if (!switchedOn(env)) {
     console.log(`Backups are switched off (ZI_BACKUPS is not on): the ${command} did nothing. See ops/backups.md.`)
     return
   }

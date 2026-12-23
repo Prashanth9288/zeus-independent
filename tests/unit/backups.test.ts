@@ -22,6 +22,7 @@ import {
   runBackup,
   runRestoreTest,
   SCHEDULE,
+  switchedOn,
   sha256Of,
   takenAtOf,
   type JobDeps,
@@ -170,6 +171,13 @@ describe('encryptFile and decryptFile (real files)', () => {
   })
 })
 
+describe('switchedOn', () => {
+  it('is on only for ZI_BACKUPS=on exactly', () => {
+    expect(switchedOn({ ZI_BACKUPS: 'on' })).toBe(true)
+    for (const value of [undefined, '', 'ON', 'true', '1', ' on', 'yes']) expect(switchedOn({ ZI_BACKUPS: value })).toBe(false)
+  })
+})
+
 describe('parseCommand and backupDir', () => {
   it('takes one command, and the owner-only switch only for a backup', () => {
     expect(parseCommand(['backup'])).toEqual({ command: 'backup', ownerPresent: false })
@@ -231,6 +239,10 @@ function fake(over: Partial<JobDeps> & { fail?: string; restored?: Counts; sourc
     encrypt: async (plain, encrypted) => {
       steps.push('encrypt')
       if (over.fail === 'encrypt') throw new Error('disk full')
+      if (over.fail === 'encrypt half-way') {
+        files.set(path.basename(encrypted), 'half an encrypted copy')
+        throw new Error('disk full')
+      }
       files.set(path.basename(encrypted), `enc(${files.get(path.basename(plain))})`)
     },
     decrypt: async (encrypted, plain) => {
@@ -327,6 +339,13 @@ describe('runBackup', () => {
       expect([...files.keys()].sort()).toEqual([old, manifestName(old)].sort())
     })
   }
+
+  it('deletes a half-written encrypted copy, so a copy without its manifest never stays', async () => {
+    const { deps, files, alerts } = fake({ fail: 'encrypt half-way' })
+    await expect(runBackup(deps, run)).rejects.toThrow(/disk full/)
+    expect([...files.keys()]).toEqual([])
+    expect(alerts).toHaveLength(1)
+  })
 
   it('fails when the source changed while the copy was taken, and keeps nothing of it', async () => {
     const { deps, files, alerts } = fake({ sourceAfter: { ...counts, watches: 41 } })
