@@ -97,7 +97,17 @@ describe('checkBackup', () => {
       `remove ${path.basename(file)}`,
       'empty test',
     ])
-    expect(calls[1].args).toEqual(restoreArgs(TEST, file))
+    expect(calls[1].args).toEqual(restoreArgs(TEST, file).args)
+  })
+
+  it('gives pg_restore the test address without its password; the password goes in PGPASSWORD only', async () => {
+    const { deps, calls } = fake()
+    await checkBackup(deps, run())
+    const restore = calls[1]
+    expect(restore.args.join(' ')).not.toContain(TEST_PW)
+    expect(restore.args).toContain('--no-password')
+    expect(restore.args.find((a) => a.startsWith('--dbname='))).toBe('--dbname=postgres://zi_tester@127.0.0.1:55433/zi_check_test')
+    expect(restore.env).toEqual({ PGPASSWORD: TEST_PW })
   })
 
   it('gives pg_dump the source address without its password; the password goes in PGPASSWORD only', async () => {
