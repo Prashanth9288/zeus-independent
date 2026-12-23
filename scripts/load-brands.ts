@@ -5,7 +5,8 @@
  *   pnpm tsx scripts/load-brands.ts --file <path to brands.jsonl> --apply    (writes)
  *
  * New brands arrive as drafts with no badge. A brand that is already there is only given its missing Shopify handle,
- * visibility and source. On the real database only Person B runs this, in the B-1.12 session with the owner beside them
+ * visibility and source; where the access rules do not allow that, it is listed for the owner. On the real database only
+ * Person B runs this, in the B-1.12 session with the owner beside them
  * (AP-6, AP-12): first without --apply, then with it.
  */
 
@@ -49,6 +50,7 @@ export function reportLines(report: LoadReport, parsed: ParsedBrands): string[] 
     for (const entry of entries) lines.push(`  ${entry}`)
   }
   section(applied ? 'Brands skipped' : 'Brands to skip', report.skip.map((e) => `${e.handle}: ${e.reason}`))
+  section('Brands left for the owner', report.forOwner.map((e) => `${e.handle}: ${e.reason}`))
   section('Brands that failed', report.failed.map((e) => `${e.handle}: ${e.reason}`))
   section('Lines rejected', parsed.rejected.map((e) => `line ${e.line}: ${e.reason}`))
   section('Facts left out', parsed.droppedFacts.map((e) => `line ${e.line} (${e.handle}): ${e.reason}`))

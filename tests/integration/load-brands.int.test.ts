@@ -3,9 +3,9 @@ import { getPayload, type Payload } from 'payload'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import type { Brand, User } from '@/payload-types'
-import { findImporterAccount, loadBrands, parseBrandsFile, type BrandLine } from '@/server/migration/load-brands'
+import { findImporterAccount, loadBrands, parseBrandsFile, type BrandLine, type LoadReport } from '@/server/migration/load-brands'
 
-import { parseLoadOptions } from '../../scripts/load-brands'
+import { parseLoadOptions, reportLines } from '../../scripts/load-brands'
 
 // A-1.12 (guide slice 13.1): the brand loader against the real tables, save rules (B-1.6) and audit log (B-1.7) on the
 // test database. The tests run in order and share records. Made-up brands and test values only.
@@ -150,6 +150,66 @@ describe('loading brands', () => {
     expect(await brandBy('handle', 'a112-north')).toMatchObject({ name: 'A112 North', shopifyVisibility: 'live', shopifySource: 'metaobject' })
   })
 
+  it('in a dry run, says what it would fill on a hand-made brand and changes nothing', async () => {
+    const hand = await payload.create({ collection: 'brands', data: { handle: 'a112-dry', name: 'Typed by a person' } as Brand })
+    const before = await counts()
+    const line: BrandLine = { handle: 'a112-dry', name: 'x', shopifyVisibility: 'live', shopifySource: 'metaobject' }
+    const report = await loadBrands(payload, [line], { user: system, apply: false })
+    expect(report).toMatchObject({ applied: false, create: [], forOwner: [], failed: [] })
+    expect(report.fill).toEqual([{ handle: 'a112-dry', fields: ['sourceHandle', 'shopifyVisibility', 'shopifySource'] }])
+    const after = (await brandBy('handle', 'a112-dry'))!
+    expect([after.sourceHandle ?? null, after.shopifyVisibility ?? null, after.shopifySource ?? null]).toEqual([null, null, null])
+    expect(after.updatedAt).toBe(hand.updatedAt)
+    expect(await counts()).toEqual(before)
+  })
+
+  it('leaves a brand that has been live to the owner, in a dry run and when applying', async () => {
+    const hand = await payload.create({ collection: 'brands', data: { handle: 'a112-lived', name: 'Was live', status: 'active' } as Brand })
+    await payload.update({ collection: 'brands', id: hand.id, data: { status: 'draft' } })
+    const before = await counts()
+    for (const apply of [false, true]) {
+      const report = await loadBrands(payload, [{ handle: 'a112-lived', name: 'x', shopifyVisibility: 'live' }], { user: system, apply })
+      expect(report).toMatchObject({ create: [], fill: [], failed: [] })
+      expect(report.forOwner).toEqual([{ handle: 'a112-lived', reason: expect.stringMatching(/has been active.*sourceHandle, shopifyVisibility/) }])
+    }
+    expect(await counts()).toEqual(before)
+    const after = (await brandBy('handle', 'a112-lived'))!
+    expect([after.sourceHandle ?? null, after.shopifyVisibility ?? null]).toEqual([null, null])
+  })
+
+  it('leaves a hand-made brand to the owner when Shopify calls it something else', async () => {
+    await payload.create({ collection: 'brands', data: { handle: 'a112-differs', name: 'Hand made' } as Brand })
+    const line: BrandLine = { handle: 'a112-differs', name: 'x', sourceHandle: 'a112-shop-name', shopifySource: 'theme_file' }
+    const before = await counts()
+    for (const apply of [false, true]) {
+      const report = await loadBrands(payload, [line], { user: system, apply })
+      expect(report).toMatchObject({ create: [], fill: [], failed: [] })
+      expect(report.forOwner).toEqual([{ handle: 'a112-differs', reason: expect.stringMatching(/a112-shop-name/) }])
+    }
+    expect(await counts()).toEqual(before)
+    const after = (await brandBy('handle', 'a112-differs'))!
+    expect([after.sourceHandle ?? null, after.shopifySource ?? null]).toEqual([null, null])
+  })
+
+  it('keeps what the owner typed while it was working, and reports only what it really filled', async () => {
+    const hand = await payload.create({ collection: 'brands', data: { handle: 'a112-race', name: 'Race' } as Brand })
+    // The owner saves a visibility after the loader has read the brand and before it writes.
+    const ownerFirst = new Proxy(payload, {
+      get(target, key) {
+        if (key !== 'update') return Reflect.get(target, key)
+        return async (args: Parameters<Payload['update']>[0]) => {
+          await target.update({ collection: 'brands', id: hand.id, data: { shopifyVisibility: 'live' } })
+          return target.update(args)
+        }
+      },
+    })
+    const line: BrandLine = { handle: 'a112-race', name: 'x', shopifyVisibility: 'hidden', shopifySource: 'theme_file' }
+    const report = await loadBrands(ownerFirst, [line], { user: system, apply: true })
+    expect(await brandBy('handle', 'a112-race')).toMatchObject({ sourceHandle: 'a112-race', shopifyVisibility: 'live', shopifySource: 'theme_file' })
+    expect(report.fill).toEqual([{ handle: 'a112-race', fields: ['sourceHandle', 'shopifySource'] }])
+    expect(report.forOwner).toEqual([{ handle: 'a112-race', reason: expect.stringMatching(/shopifyVisibility/) }])
+  })
+
   it('skips an excluded brand, and a handle that belongs to another record', async () => {
     const before = await counts()
     const report = await loadBrands(
@@ -245,6 +305,13 @@ describe('the command', () => {
     for (const bad of [[], ['--apply'], ['--file'], ['--file', '--apply'], ['--file', 'a', '--live'], ['--file', 'a', '--file', 'b'], ['--file', 'a', '--apply', '--apply']]) {
       expect(() => parseLoadOptions(bad), bad.join(' ')).toThrow(/refused/)
     }
+  })
+
+  it('shows the person running it which brands are left for the owner', () => {
+    const report: LoadReport = { applied: false, create: [], fill: [], skip: [], forOwner: [{ handle: 'a112-lived', reason: 'why' }], failed: [], facts: 0 }
+    const printed = reportLines(report, { brands: [], rejected: [], droppedFacts: [] })
+    expect(printed).toContain('Brands left for the owner: 1')
+    expect(printed).toContain('  a112-lived: why')
   })
 
   it("signs the loading in the importer's name, and only when there is exactly one such account", async () => {
