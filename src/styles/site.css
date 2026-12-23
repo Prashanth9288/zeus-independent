@@ -8,9 +8,53 @@
  * them there and nothing else changes (the test keeps the text readable, WCAG AA, whatever the new colours are).
  * Nothing is loaded from another site and no font is downloaded: the font stacks below name fonts a visitor already has.
  *
- * Tailwind 4 (prefix zi, no base styles) and shadcn/ui arrive with their libraries in the dependency pull request; this
- * file then also imports only tailwindcss/theme and tailwindcss/utilities, never the whole package.
+ * Tailwind 4 is here with the prefix zi (a class is written zi:flex). Only its theme and its utilities are loaded, never
+ * the whole package: its base styles would restyle the store theme. The utilities are at the END of this file and in no
+ * cascade layer on purpose: they then win over the .zi- classes above them, and over the store theme's element rules
+ * (a layered rule loses to any rule of the theme). Class names are only looked for in the folders named there.
  */
+@import 'tailwindcss/theme' layer(theme) prefix(zi);
+
+/*
+ * The names Tailwind and shadcn/ui know, pointed at the tokens below. "inline reference" writes no variable of its own,
+ * so each token keeps one value. Tailwind's own colours are removed: zi:text-red-500 builds nothing. As in shadcn,
+ * "muted" and "accent" are soft backgrounds, "muted-foreground" is the muted text, and the brand accent is "brand".
+ */
+@theme inline reference {
+  --color-*: initial;
+  --color-ink: var(--zi-color-ink);
+  --color-paper: var(--zi-color-paper);
+  --color-brand: var(--zi-color-accent);
+  --color-background: var(--zi-color-paper);
+  --color-foreground: var(--zi-color-ink);
+  --color-card: var(--zi-color-paper);
+  --color-card-foreground: var(--zi-color-ink);
+  --color-popover: var(--zi-color-paper);
+  --color-popover-foreground: var(--zi-color-ink);
+  --color-primary: var(--zi-color-ink);
+  --color-primary-foreground: var(--zi-color-paper);
+  --color-secondary: var(--zi-color-line);
+  --color-secondary-foreground: var(--zi-color-ink);
+  --color-muted: var(--zi-color-line);
+  --color-muted-foreground: var(--zi-color-muted);
+  --color-accent: var(--zi-color-line);
+  --color-accent-foreground: var(--zi-color-ink);
+  --color-border: var(--zi-color-line);
+  --color-input: var(--zi-color-line);
+  --color-ring: var(--zi-color-focus);
+  --font-body: var(--zi-font-body);
+  --font-display: var(--zi-font-display);
+  --text-sm: var(--zi-text-sm);
+  --text-base: var(--zi-text-base);
+  --text-lg: var(--zi-text-lg);
+  --text-xl: var(--zi-text-xl);
+  --text-2xl: var(--zi-text-2xl);
+  --leading-tight: var(--zi-leading-tight);
+  --radius-sm: var(--zi-radius);
+  --radius-md: var(--zi-radius);
+  --radius-lg: var(--zi-radius);
+}
+
 .zi-root {
   /* colour tokens (the only place a colour may be written) */
   --zi-color-ink: #1a1714;
@@ -98,6 +142,7 @@
 }
 
 .zi-button {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -160,3 +205,9 @@
     transition: none;
   }
 }
+
+/* Tailwind's utilities, made only for the class names found in our own public code. */
+@tailwind utilities source(none);
+@source '../app/(frontend)';
+@source '../components/ui';
+@source '../features';
