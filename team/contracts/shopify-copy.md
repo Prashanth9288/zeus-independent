@@ -207,3 +207,10 @@ In `zi_importers.migrate.load`:
 A conflict is left for a person: a watch edited since the last import, a watch typed in by hand, a record that brings a
 new hold, or a handle that belongs to another record. `status` is never sent, so a new watch is a draft. Rows of photos,
 market notes, value history and price points are only added; one that differs is counted in `rows_differ`.
+
+## Fresh export for the final refresh (A-3.1)
+
+After the owner's yes (AP-27): run the export and the normaliser as for A-1.9 and A-1.11, into folders of their own date,
+then `python -m zi_importers.migrate.compare_exports` (its options are in the module's text). `summary.md` (counts only)
+goes into the evidence file; `differences.csv` and `sha256.txt` go to the from-A folder with the files. `export/...` and
+`cleaned/...` in `sha256.txt` are the fresh export folder and the three normalised files.
