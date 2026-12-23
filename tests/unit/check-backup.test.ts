@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   checkBackup,
   COUNT_SQL,
+  CLEAR_FOR_RESTORE_SQL,
   EMPTY_TEST_SQL,
   parseOptions,
   pgTools,
@@ -48,8 +49,8 @@ function fake(over: Partial<Deps> & { fail?: string; restored?: Counts } = {}) {
       return counts
     },
     queryTest: async (sql) => {
-      steps.push(sql === EMPTY_TEST_SQL ? 'empty test' : sql)
-      if (over.fail === 'empty' && steps.filter((s) => s === 'empty test').length === 1) throw Object.assign(new Error('x'), { code: '42501' })
+      steps.push(sql === EMPTY_TEST_SQL ? 'empty test' : sql === CLEAR_FOR_RESTORE_SQL ? 'clear test' : sql)
+      if (over.fail === 'empty' && sql === CLEAR_FOR_RESTORE_SQL) throw Object.assign(new Error('x'), { code: '42501' })
     },
     countTest: async () => {
       steps.push('count test')
@@ -74,7 +75,7 @@ describe('checkBackup', () => {
     expect(steps).toEqual([
       'count source',
       'pg_dump.exe',
-      'empty test',
+      'clear test',
       'pg_restore.exe',
       'count test',
       `remove ${path.basename(file)}`,
@@ -166,6 +167,7 @@ describe('the small helpers', () => {
   })
   it('empties only the public schema, never the zi_guard marker', () => {
     expect(EMPTY_TEST_SQL).not.toMatch(/zi_guard/)
+    expect(CLEAR_FOR_RESTORE_SQL).toBe('DROP SCHEMA IF EXISTS public CASCADE;')
     expect(EMPTY_TEST_SQL).toMatch(/DROP SCHEMA IF EXISTS public CASCADE/)
   })
   it('parseOptions takes only the owner-only switch, once', () => {

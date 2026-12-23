@@ -5,8 +5,8 @@
  *
  * 1. Counts brands, watches, photos and users in DATABASE_URL (read-only).
  * 2. Takes a pg_dump -Fc copy of its public schema into data/backups/ (git-ignored: the copy holds password hashes).
- * 3. Empties the test database (DATABASE_URL_TEST, after the same checks the tests make) and restores the copy into it
- *    with exactly restoreArgs (src/lib/restore.ts, B-1.10).
+ * 3. Drops the test database's public schema (DATABASE_URL_TEST, after the same checks the tests make) and restores the
+ *    copy into it with exactly restoreArgs (src/lib/restore.ts, B-1.10); the copy creates the schema again.
  * 4. Counts again in the test database and compares.
  * 5. Always, even after a failure: deletes the copy and empties the test database again.
  *
@@ -30,6 +30,9 @@ export const COUNT_SQL = `SELECT (SELECT count(*) FROM brands)::int AS brands, (
 
 /** What Payload's own reset does to the test database (drizzle dropDatabase): its public schema, nothing else. */
 export const EMPTY_TEST_SQL = 'DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;'
+
+/** Before the restore: the copy of the public schema creates the schema itself, so it must not exist yet. */
+export const CLEAR_FOR_RESTORE_SQL = 'DROP SCHEMA IF EXISTS public CASCADE;'
 
 export const BACKUPS = 'data/backups'
 
@@ -112,9 +115,9 @@ export async function checkBackup(
     if (result.status !== 0) throw new Error(`${what} failed (exit ${result.status}): ${scrub(result.stderr, hidden)}`)
   }
 
-  const emptyTest = async (again: string) => {
+  const emptyTest = async (again: string, sql = EMPTY_TEST_SQL) => {
     try {
-      await deps.queryTest(EMPTY_TEST_SQL)
+      await deps.queryTest(sql)
     } catch (error) {
       throw new Error(`the test database could not be emptied${again} (${(error as { code?: string }).code ?? 'error'})`)
     }
@@ -128,7 +131,7 @@ export async function checkBackup(
     const { address, password } = splitPassword(run.sourceUrl)
     tool(run.tools.pgDump, ['--format=custom', '--schema=public', '--no-owner', '--no-privileges', `--file=${file}`, `--dbname=${address}`], { PGPASSWORD: password }, 'pg_dump')
     deps.log('Took the copy.')
-    await emptyTest('')
+    await emptyTest('', CLEAR_FOR_RESTORE_SQL)
     tool(run.tools.pgRestore, restore, {}, 'pg_restore')
     deps.log('Restored the copy into the test database with restoreArgs.')
     restored = await deps.countTest()
