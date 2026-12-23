@@ -95,8 +95,12 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
   one hop, decided by `redirectChanges`, written after the record itself, so a save that fails leaves no row). A brand a policy rule is keyed on (`isPolicyHandle`) never changes handle.
   A handle another record's redirect still points from is refused; a record may take back its own old handle.
 - **What the importer records:** `sourceHandle`, `shopifyVisibility`, `shopifySource` and `holdReasons` are set when
-  the owner or the importer account creates the record, and changed afterwards only by the owner (anyone else's
-  value is dropped, without an error). `everActive`, `sourceHandle`, `shopifyVisibility` and `shopifySource` are
+  the owner or the importer account creates the record. Afterwards, on a **brand**, the importer account may fill
+  `sourceHandle`, `shopifyVisibility` or `shopifySource` only while that field's stored value is still empty and the
+  brand has never been active (`everActive` false), and `sourceHandle` only with the brand's own `handle` (so the brand
+  loader needs no `overrideAccess`; a different Shopify handle waits for the owner). On a watch, and for `holdReasons`,
+  only the owner changes them afterwards. The owner may always change them; an editor never sets them. Anyone else's
+  value is dropped, without an error. `everActive`, `sourceHandle`, `shopifyVisibility` and `shopifySource` are
   read-only in the admin.
 
 ## Audit log (B-1.7, PRD ADM-6)
