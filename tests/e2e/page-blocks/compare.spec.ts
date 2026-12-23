@@ -13,7 +13,7 @@ const LIVE = ['e2e-cmp-one', 'e2e-cmp-two', 'e2e-cmp-three', 'e2e-cmp-four'] as 
 const DRAFT = 'e2e-cmp-secret'
 const DRAFT_TITLE = 'Unreleased Prototype'
 // A made-up retail price on the first watch: the compare page must never show it.
-const MADE_UP_PRICE = 12345
+const MADE_UP_PRICE = 97531
 
 const title = (handle: string) => `Model ${handle.replace('e2e-cmp-', '')}`
 const name = (handle: string) => `E2E Atelier ${title(handle)}`
@@ -51,7 +51,7 @@ test.beforeAll(async () => {
       status: 'active',
       reference: `E2E-${n + 1}`,
       caseDiameterMm: 38 + n,
-      ...(n === 0 ? { retailPriceUsd: MADE_UP_PRICE, retailCurrency: 'USD' } : {}),
+      ...(n === 0 ? { retailPriceUsd: MADE_UP_PRICE, retailCurrency: 'USD', retailSourceUrl: 'https://example.com/e2e-retail' } : {}),
     } as Watch)
   }
   await save({ handle: DRAFT, title: DRAFT_TITLE, status: 'draft' } as Watch)
@@ -61,6 +61,12 @@ const columns = (page: Page) => page.locator('table thead th[scope="col"] a')
 
 async function expectColumns(page: Page, handles: string[]) {
   await expect(columns(page)).toHaveText(handles.map(name))
+}
+
+// The browser's choice, once the page has saved it (CompareSync saves it after the page comes to life).
+async function expectStored(page: Page, handles: string[]) {
+  const picks = handles.map((handle) => ({ brandHandle: BRAND, handle }))
+  await expect.poll(async () => JSON.parse((await page.evaluate(() => window.localStorage.getItem('zi-compare'))) ?? '[]')).toEqual(picks)
 }
 
 test.describe('compare page', () => {
@@ -88,14 +94,15 @@ test.describe('compare page', () => {
     await expectColumns(page, [LIVE[2], LIVE[0], LIVE[1]])
     await expect(page.getByRole('row', { name: /Diameter/ })).toContainText(['40 mm', '38 mm', '39 mm'].join(''))
     // The browser's choice follows the address.
-    const stored = await page.evaluate(() => window.localStorage.getItem('zi-compare'))
-    expect(JSON.parse(stored ?? '[]')).toEqual([LIVE[2], LIVE[0], LIVE[1]].map((handle) => ({ brandHandle: BRAND, handle })))
+    await expectStored(page, [LIVE[2], LIVE[0], LIVE[1]])
   })
 
   test('a fourth watch is refused, with a message a person can read', async ({ page }) => {
     await page.goto(href(...LIVE))
     await expectColumns(page, [LIVE[0], LIVE[1], LIVE[2]])
-    await expect(page.getByText('Only three watches can be compared at once; 1 more was left out.')).toBeVisible()
+    // getCompareWatches returns at most three, so the page itself must notice that the address asked for more.
+    await expect(page.getByRole('status')).toHaveText('Only three watches can be compared at once; the others were left out.')
+    await expectStored(page, [LIVE[0], LIVE[1], LIVE[2]])
     await expect(page.locator('main')).not.toContainText(name(LIVE[3]))
   })
 
@@ -121,8 +128,10 @@ test.describe('compare page', () => {
     await expectColumns(page, [LIVE[0], LIVE[1], LIVE[2]])
     const text = await page.locator('body').innerText()
     expect(text).not.toMatch(/price|retail|estimate|under retail|\$|€|£|USD|EUR|GBP|INR|₹/i)
-    expect(text).not.toMatch(/12[,.\s]?345/)
-    expect(await page.content()).not.toMatch(/12[,.]?345/)
+    expect(text).not.toMatch(/97[,.\s\u00a0\u202f]?531/)
+    // Nor in the page sent, written out or as a raw value in the page's data.
+    const sent = await page.content()
+    expect(sent).not.toMatch(/97[,.\s\u00a0\u202f]531|[:=]\s*"?97531\b|retailPrice/)
   })
 
   test('keyboard only: Tab reaches every control with a visible focus, Enter and Space work', async ({ page }) => {
@@ -154,6 +163,7 @@ test.describe('compare page', () => {
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(href(LIVE[0], LIVE[1]))
     await expectColumns(page, [LIVE[0], LIVE[1]])
+    await expectStored(page, [LIVE[0], LIVE[1]])
 
     // The bare compare page keeps the choice in its tray; Space on its button clears the choice.
     await page.goto('/compare')
@@ -164,12 +174,13 @@ test.describe('compare page', () => {
     await expect(clear).toBeFocused()
     await page.keyboard.press('Space')
     await expect(tray).toHaveCount(0)
-    expect(JSON.parse((await page.evaluate(() => window.localStorage.getItem('zi-compare'))) ?? '[]')).toEqual([])
+    await expectStored(page, [])
   })
 
   test('the tray link opens the comparison with Enter', async ({ page }) => {
     await page.goto(href(LIVE[0], LIVE[1]))
     await expectColumns(page, [LIVE[0], LIVE[1]])
+    await expectStored(page, [LIVE[0], LIVE[1]])
     await page.goto('/compare')
     const link = page.getByRole('link', { name: 'Compare 2 watches' })
     for (let n = 0; n < 5 && !(await link.evaluate((el) => el === document.activeElement)); n++) await page.keyboard.press('Tab')
@@ -185,6 +196,8 @@ test.describe('compare page', () => {
     const crawler = await request.get(href(LIVE[0], LIVE[1]), { headers: { 'user-agent': 'Googlebot/2.1 (+http://www.google.com/bot.html)' } })
     expect(await crawler.text()).toMatch(/<meta name="robots" content="noindex[^"]*"/)
 
+    // A smoke check: while indexing is off (until AP-31) the sitemap is empty whatever it would hold. The rule itself,
+    // with indexing on, is Person A's unit test tests/unit/pages/compare-route.test.tsx.
     const sitemap = await request.get('/sitemap.xml')
     expect(sitemap.status()).toBe(200)
     expect(await sitemap.text()).not.toContain('/compare')
@@ -199,8 +212,10 @@ test.describe('compare page', () => {
       await page.setViewportSize({ width, height: 900 })
       await page.goto(href(LIVE[0], LIVE[1], LIVE[2]))
       await expectColumns(page, [LIVE[0], LIVE[1], LIVE[2]])
+      await expectStored(page, [LIVE[0], LIVE[1], LIVE[2]])
       await page.screenshot({ path: testInfo.outputPath(`compare-3-watches-${width}.png`), fullPage: true })
       await page.goto('/compare')
+      await expect(page.getByRole('navigation', { name: 'Chosen watches' })).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath(`compare-tray-${width}.png`), fullPage: true })
     }
   })
