@@ -21,8 +21,35 @@ export const ownerFlag: { create: FieldAccess; update: FieldAccess } = {
 
 // B-1.6 (plan v2 Task 8 step 4): where a record came from (sourceHandle, shopifyVisibility, shopifySource) and why it
 // is held (holdReasons). Set when the owner or the importer account creates the record; changed afterwards only by
-// the owner. For anyone else Payload keeps the stored value (or the default on create).
+// the owner. For anyone else Payload keeps the stored value (or the default on create). Brands use importerFills
+// below for the three source fields.
 export const importerRecorded: { create: FieldAccess; update: FieldAccess } = {
   create: ({ req }) => can(req.user?.role, 'brand-flags:write') || req.user?.role === 'system',
   update: ({ req }) => can(req.user?.role, 'brand-flags:write'),
 }
+
+// B-1.6 follow-up for A-1.12 (review of PR #61): where a brand came from (sourceHandle, shopifyVisibility,
+// shopifySource). Like importerRecorded, except that the importer account may also fill the field on an existing brand
+// while all of these hold, so the brand loader never needs overrideAccess:
+// - the stored value is still empty (Payload passes the stored record as doc, so a value already stored when the
+//   importer saves is never overwritten; Payload takes no row lock, so an owner save landing between that read and
+//   the write is the one narrow race left);
+// - the brand has never been active (everActive): a brand that has been live belongs to the owner, and clearing a
+//   field on it really detaches it from the import;
+// - sourceHandle is filled only with the brand's own handle: a different Shopify handle on a hand-made brand waits
+//   for the owner, so a wrong line cannot claim the record for another brand.
+// Without a stored record (Payload's admin permission preview) the importer gets no fill right. holdReasons keeps
+// importerRecorded: a hold the owner cleared must not come back with the next import. Watches keep importerRecorded
+// for all four fields until a watch loader needs to fill them.
+type SourceField = 'sourceHandle' | 'shopifyVisibility' | 'shopifySource'
+const isEmpty = (value: unknown) => value === null || value === undefined || value === ''
+export const importerFills = (field: SourceField): { create: FieldAccess; update: FieldAccess } => ({
+  create: importerRecorded.create,
+  update: ({ req, doc, siblingData }) => {
+    if (can(req.user?.role, 'brand-flags:write')) return true
+    if (req.user?.role !== 'system' || !doc) return false
+    const stored = doc as Record<string, unknown>
+    if (stored.everActive === true || !isEmpty(stored[field])) return false
+    return field !== 'sourceHandle' || (siblingData as Record<string, unknown> | undefined)?.sourceHandle === stored.handle
+  },
+})
