@@ -1,0 +1,19 @@
+# Settings of the market listing collector (A-5.2).
+#
+# NO LIVE LOOKUP IS ALLOWED until the owner has confirmed that the site's terms allow automated lookups (AP-37). Keep
+# live_allowed = false until then. The selectors below are placeholders: nobody has been allowed to read the site, so they
+# must be written from a saved page once AP-37 is given.
+search_url = "https://www.everywatch.com/watch-listing?keyword={query}"
+live_allowed = false
+cap = 40                 # lookups in one run; the daily quota is the scheduler's
+spacing_seconds = 60
+daily_limit = 60         # requests to the site in a day, robots.txt included
+
+[selectors]
+section = "section.direct-matches"
+listing = "article.listing"
+price = ".price"
+link = "a.listing-link@href"
+reference = ".ref"
+seller = ".seller"
+retail = ".retail"

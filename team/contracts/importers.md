@@ -78,7 +78,9 @@ the command refuses unless the settings file says `live_allowed = true`.
 {"handle": "<watch handle>", "brand": "<brand handle>", "reference": "5711/1A", "modelKey": null, "scope": "reference"}
 ```
 
-`scope` is `reference` or `model` (model needs `modelKey`).
+`scope` is `reference` or `model`. A model item needs `modelKey` and also `modelName` (the model's name as dealers write
+it): the search is for that name, and a listing gets the watch's `modelKey` only when its text holds the name, so a listing
+of another model is dropped by the engine.
 
 **Result line** (one per queue item that was looked up, appended):
 
@@ -89,7 +91,9 @@ the command refuses unless the settings file says `live_allowed = true`.
                "url": "https://...", "seenOn": "2026-12-23"}]}
 ```
 
-`status` is `ok`, `no_data`, `failed` or `blocked`; `failed` and `blocked` carry `reason` and no listings. `listings`
+`status` is `ok`, `no_data`, `failed` or `blocked`; `failed` and `blocked` carry `reason` and no listings. `dropped` counts
+what was left out (`placeholder`, `not_usd`, `no_link`). A watch with an `ok` or `no_data` line for today is not looked up
+again. `listings`
 matches `Listing` in `src/domain/market-note/types.ts`. After a `blocked` line the collector stops (exit `3`). The daily
 quota and the 30-day wait after `no_data` are the scheduler's.
 
