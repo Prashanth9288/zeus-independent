@@ -183,3 +183,27 @@ files. Functions: `normalise_export(folder)`, `normalize_brand(node, facts=...)`
 
 No line of either `.jsonl` file has a status, badge or percentage field. A text that makes such a claim is left out and
 listed. `in_store_collection` is dropped and listed for Patek Philippe and Audemars Piguet.
+
+## 9. Loader functions (A-1.10, built)
+
+`python -m zi_importers.migrate.load --records <records.jsonl> [--apply]`. A dry run unless `--apply`. Needs
+`PAYLOAD_SYSTEM_API_KEY` and `ZI_SERVER_URL`. Exit 1 when a record was rejected, a write failed or the server did not keep
+a value. The brands are loaded first (section 7).
+
+In `zi_importers.migrate.load`:
+
+| Function | What it does |
+|---|---|
+| `content_hash(doc)` | hash of the fields an import may update; the order, `40` against `40.0`, a date with a time and a table default do not change it |
+| `update_data(data, doc)` | the fields of `data` that differ; a value the source no longer has is not cleared |
+| `build_writes(record, brand=, collection=)` | the watch data and its related rows |
+| `load_existing(client)` | brands, watches, watch collections and the related rows |
+| `build_plan(records, existing, run_id=, today=)` | what would change; writes nothing |
+| `apply(client, plan)` | writes the plan, then reads every written watch back |
+
+`Plan.diff()` returns `{create, update, conflicts, unchanged, missing, rows_differ}`; `update` items are
+`{handle, fields}` and `conflicts` items are `{handle, reason, fields}`.
+
+A conflict is left for a person: a watch edited since the last import, a watch typed in by hand, a record that brings a
+new hold, or a handle that belongs to another record. `status` is never sent, so a new watch is a draft. Rows of photos,
+market notes, value history and price points are only added; one that differs is counted in `rows_differ`.
