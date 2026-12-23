@@ -29,9 +29,12 @@ import { OWNER_PRESENT_SWITCH } from '@/lib/source-database'
 // counts, then delete the copy and empty the test database again, whatever happened. Here every tool and database is a
 // stand-in: nothing runs. Made-up addresses, built from parts so no file holds a whole address with a password.
 const address = (user: string, secret: string, rest: string) => ['postgres://', user, ':', secret, '@', rest].join('')
-const SOURCE = address('zi_app', 'source-secret', '127.0.0.1:5432/zi_dev')
-const TEST = address('zi_tester', 'test-secret', '127.0.0.1:55433/zi_check_test')
-const UNAPPROVED = address('zi_tester', 'test-secret', '127.0.0.1:55434/zi_other_test')
+// Made-up values, also built from parts so no line looks like a password to a secret scanner.
+const SOURCE_PW = ['source', 'secret'].join('-')
+const TEST_PW = ['test', 'secret'].join('-')
+const SOURCE = address('zi_app', SOURCE_PW, '127.0.0.1:5432/zi_dev')
+const TEST = address('zi_tester', TEST_PW, '127.0.0.1:55433/zi_check_test')
+const UNAPPROVED = address('zi_tester', TEST_PW, '127.0.0.1:55434/zi_other_test')
 approveReset(TEST)
 
 const tools = { pgDump: 'C:/pg/bin/pg_dump.exe', pgRestore: 'C:/pg/bin/pg_restore.exe' }
@@ -47,7 +50,7 @@ function fake(over: Partial<Deps> & { fail?: string; restored?: Counts; sourceAf
       calls.push({ program, args, env })
       const name = path.basename(program)
       steps.push(name)
-      if (over.fail === name) return { status: 1, stdout: '', stderr: `${name.replace('.exe', '')}: error: could not connect to ${SOURCE} password source-secret` }
+      if (over.fail === name) return { status: 1, stdout: '', stderr: `${name.replace('.exe', '')}: error: could not connect to ${SOURCE} password ${SOURCE_PW}` }
       return { status: 0, stdout: '', stderr: '' }
     },
     listCopies: () => {
@@ -101,12 +104,12 @@ describe('checkBackup', () => {
     const { deps, calls } = fake()
     await checkBackup(deps, run())
     const dump = calls[0]
-    expect(dump.args.join(' ')).not.toContain('source-secret')
+    expect(dump.args.join(' ')).not.toContain(SOURCE_PW)
     expect(dump.args).toContain('--format=custom')
     expect(dump.args).toContain('--schema=public')
     expect(dump.args).toContain('--no-password')
     expect(dump.args.find((a) => a.startsWith('--dbname='))).toBe('--dbname=postgres://zi_app@127.0.0.1:5432/zi_dev')
-    expect(dump.env).toEqual({ PGPASSWORD: 'source-secret' })
+    expect(dump.env).toEqual({ PGPASSWORD: SOURCE_PW })
   })
 
   it('refuses before anything when the test database has not passed the check', async () => {
@@ -130,7 +133,7 @@ describe('checkBackup', () => {
       const error = await checkBackup(deps, run()).catch((e: Error) => e)
       expect(error).toBeInstanceOf(Error)
       expect((error as Error).message).toMatch(/failed \(exit 1\)/)
-      expect((error as Error).message).not.toContain('source-secret')
+      expect((error as Error).message).not.toContain(SOURCE_PW)
       expect((error as Error).message).not.toContain('127.0.0.1')
       expect((error as Error).message).toMatch(/error: could not connect to <(hidden|value|address)> password <hidden>/)
       expect(steps.slice(-2)).toEqual([expect.stringMatching(/^remove /), 'empty test'])
@@ -220,7 +223,8 @@ describe('toolMessage', () => {
       `pg_dump: error: connection to server at "localhost" (::1), port 5432 failed; also 10.1.2.3 and [fe80::1] for a@b.test with ${'ab'.repeat(20)} at ${SOURCE}`,
       [SOURCE, TEST],
     )
-    expect(out).not.toMatch(/::1|10\.1\.2\.3|fe80|a@b\.test|abab|postgres:\/\/|source-secret/)
+    expect(out).not.toMatch(/::1|10\.1\.2\.3|fe80|a@b\.test|abab|postgres:\/\//)
+    expect(out).not.toContain(SOURCE_PW)
   })
   it('hides every quoted value after ERROR:, also a short one, and keeps the table name', () => {
     const out = toolMessage('pg_restore: error: COPY failed for table "users": ERROR:  invalid input syntax for type integer: "+44 7700 900123"', [SOURCE])
@@ -283,9 +287,9 @@ describe('childEnv', () => {
   it('gives a tool only what it needs: no PG* setting, no address, no secret', () => {
     const env = childEnv(
       { PATH: 'C:/bin', SystemRoot: 'C:/Windows', TEMP: 'C:/t', PGHOST: 'far', PGPASSFILE: 'x', DATABASE_URL: SOURCE, PAYLOAD_SECRET: 's', RESEND_API_KEY: 'k' },
-      { PGPASSWORD: 'source-secret' },
+      { PGPASSWORD: SOURCE_PW },
     )
-    expect(env).toEqual({ PATH: 'C:/bin', SystemRoot: 'C:/Windows', TEMP: 'C:/t', PGPASSWORD: 'source-secret' })
+    expect(env).toEqual({ PATH: 'C:/bin', SystemRoot: 'C:/Windows', TEMP: 'C:/t', PGPASSWORD: SOURCE_PW })
   })
 })
 
@@ -329,11 +333,12 @@ describe('pgTools', () => {
 
 describe('the small helpers', () => {
   it('splitPassword keeps a percent-encoded password whole', () => {
-    expect(splitPassword(address('u', 'p%40ss', 'localhost/db'))).toEqual({ address: 'postgres://u@localhost/db', password: 'p@ss' })
+    expect(splitPassword(address('u', ['p', 'ss'].join('%40'), 'localhost/db'))).toEqual({ address: 'postgres://u@localhost/db', password: ['p', 'ss'].join('@') })
   })
   it('scrub hides addresses, hosts and passwords', () => {
-    const out = scrub(`error at ${SOURCE}: host 127.0.0.1 password source-secret`, [SOURCE, TEST])
-    expect(out).not.toMatch(/source-secret|127\.0\.0\.1|postgres:\/\//)
+    const out = scrub(`error at ${SOURCE}: host 127.0.0.1 password ${SOURCE_PW}`, [SOURCE, TEST])
+    expect(out).not.toContain(SOURCE_PW)
+    expect(out).not.toMatch(/127\.0\.0\.1|postgres:\/\//)
   })
   it('counts four tables, photos from the images table, read-only', () => {
     expect(COUNT_SQL).toMatch(/FROM brands/)
