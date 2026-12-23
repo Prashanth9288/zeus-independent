@@ -35,7 +35,7 @@ from typing import Any
 from zi_importers.common.payload_client import PayloadAuthError, PayloadClient, PayloadError
 
 __all__ = ["ApplyReport", "Existing", "Plan", "Write", "apply", "build_plan", "build_writes", "content_hash",
-           "load_existing", "main", "update_data"]
+           "load_existing", "main", "slug", "update_data"]
 
 # records.jsonl key -> field of the watches table: the values a later import may update.
 _CONTENT = {
@@ -133,6 +133,7 @@ class Write:
     brand: Any
     id: Any = None
     collection: tuple[Any, str] | None = None  # (brand id, collection name) of a collection still to be made
+    changes: dict = field(default_factory=dict)  # field -> {"from", "to"} of an update
 
 
 @dataclass
@@ -151,8 +152,8 @@ class Plan:
         """The shape an import run stores (contract importers.md)."""
         return {
             "create": [write.handle for write in self.create],
-            "update": [{"handle": write.handle, "fields": sorted(set(write.data) - {"importHash", "importRunId",
-                        "importedAt"})} for write in self.update],
+            "update": [{"handle": write.handle, "fields": sorted(write.changes), "changes": write.changes}
+                       for write in self.update],
             "conflicts": self.conflicts,
             "unchanged": self.unchanged,
             "missing": self.missing,
@@ -186,7 +187,11 @@ def _key(table: str, row: Mapping[str, Any]) -> tuple:
     return tuple(_plain(name, row.get(name)) for name in _ROW_KEYS[table])
 
 
-def _slug(name: str) -> str:
+def _reference(value: Any) -> str:
+    return re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
+
+
+def slug(name: str) -> str:
     plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii").lower()
     return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")
 
@@ -211,8 +216,13 @@ def _new_rows(watch_id: Any, handle: str, children: Mapping[str, list[dict]], ha
     return wanted
 
 
-def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_id: str, today: str) -> Plan:
-    """What loading the records would change. Reads nothing and writes nothing."""
+def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_id: str, today: str,
+               match_reference: bool = False) -> Plan:
+    """What loading the records would change. Reads nothing and writes nothing.
+
+    ``match_reference`` is for sources other than the Shopify copy: a record with no source handle that matches no watch
+    by handle is matched by brand and reference, so a watch already here is not made twice.
+    """
     plan = Plan()
     brands: dict[str, dict] = {}
     for doc in existing.brands:
@@ -221,6 +231,11 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
     by_source = {doc["sourceHandle"]: doc for doc in existing.watches if doc.get("sourceHandle")}
     by_handle = {doc.get("handle"): doc for doc in existing.watches}
     collections = {(_id(doc.get("brand")), str(doc.get("name")).casefold()): doc["id"] for doc in existing.collections}
+    by_reference: dict[tuple, list[dict]] = {}
+    for doc in existing.watches:
+        if _reference(doc.get("reference")):
+            by_reference.setdefault((_id(doc.get("brand")), _reference(doc.get("reference"))), []).append(doc)
+    matched: set[Any] = set()
     rows: dict[tuple, list[dict]] = {}
     for table, docs in existing.rows.items():
         for doc in docs:
@@ -255,13 +270,22 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
             write.collection = planned.setdefault(key, (brand["id"], name))
 
         doc = by_source.get(source) or by_handle.get(handle)
+        if doc is None and match_reference and not record.get("source_handle"):
+            same = by_reference.get((brand["id"], _reference(record.get("reference"))), [])
+            if len(same) > 1:
+                matched.update(item["id"] for item in same)
+                plan.conflicts.append({"handle": handle, "reason": "more than one watch has this reference", "fields": []})
+                continue
+            doc = same[0] if same else None
         if doc is None:
             data["importHash"] = None  # filled in once the collection has its id
             data["importRunId"], data["importedAt"] = run_id, today
             plan.create.append(write)
             continue
         write.id = doc["id"]
-        if doc.get("sourceHandle") and doc["sourceHandle"] != source:
+        matched.add(doc["id"])
+        if _id(doc.get("brand")) != brand["id"] or (
+                record.get("source_handle") and doc.get("sourceHandle") and doc["sourceHandle"] != source):
             plan.conflicts.append({"handle": handle, "reason": "the handle belongs to another record", "fields": []})
             continue
         changes = update_data(data, doc)
@@ -275,10 +299,16 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
         else:
             reason = ""
         if reason:
-            plan.conflicts.append({"handle": handle, "reason": reason, "fields": sorted(changes)})
+            conflict = {"handle": handle, "reason": reason, "fields": sorted(changes)}
+            if doc.get("handle") != handle:
+                conflict["existing"] = doc.get("handle")
+            plan.conflicts.append(conflict)
             continue
         write.children = _new_rows(doc["id"], handle, children, rows, plan)
         if changes:
+            write.changes = {name: {"from": _plain(name, doc.get(name)),
+                                    "to": write.collection[1] if name == "watchCollection" and write.collection
+                                    else _plain(name, value)} for name, value in changes.items()}
             write.data = {**changes, "importRunId": run_id, "importedAt": today,
                           "importHash": content_hash({**doc, **changes})}
             plan.update.append(write)
@@ -291,10 +321,11 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
     for brand_id, name in planned.values():
         if (brand_id, name) in wanted:
             owner = next(doc for doc in existing.brands if doc["id"] == brand_id)
-            handle = f"{owner.get('sourceHandle') or owner.get('handle')}-{_slug(name)}"
+            handle = f"{owner.get('sourceHandle') or owner.get('handle')}-{slug(name)}"
             plan.collections.append({"brand": brand_id, "name": name, "handle": handle})
-    plan.missing = sorted(doc["sourceHandle"] for doc in existing.watches
-                          if doc.get("importHash") and doc.get("sourceHandle") and doc["sourceHandle"] not in seen
+    plan.missing = sorted(doc.get("sourceHandle") or doc.get("handle") for doc in existing.watches
+                          if doc.get("importHash") and (match_reference or doc.get("sourceHandle"))
+                          and doc["id"] not in matched and doc.get("sourceHandle") not in seen
                           and _id(doc.get("brand")) in covered)
     return plan
 

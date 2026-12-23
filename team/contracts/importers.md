@@ -1,0 +1,94 @@
+# Importers contract (A-5.1)
+
+Writer: Person A. Reader: Person B (import preview, scheduler, market-note writer). **Proposed: built ahead on Person A's
+instruction and not yet agreed by the owner or Person B.** A change arrives only by a pull request from Person A.
+
+All commands run from `importers/` (`uv run --directory importers python -m ...`). Files under `data/` are git-ignored.
+
+## 1. Brand importer
+
+```
+python -m zi_importers.runner --config configs/<brand>.toml [--saved <folder>] [--runs data/runs]
+python -m zi_importers.runner --apply-run <import run id> [--runs data/runs]
+```
+
+Needs `PAYLOAD_SYSTEM_API_KEY` and `ZI_SERVER_URL`. `--saved` reads saved pages (`pages.json` maps each address to a
+file) and asks no site anything.
+
+Before a run: the brand is loaded, and the `sources` table holds a row whose `name` is the settings file's `source` and
+whose `url` is on the same host. Its `dailyLimit` caps the run.
+
+**A run never writes a watch.** It creates an `import-runs` row and ends it with one of the six statuses:
+
+| Status | Meaning |
+|---|---|
+| `running` | the run is collecting |
+| `applied` | nothing to change (closed at once), or an approved difference was written |
+| `pending_approval` | there is a difference; a person reads it and sets the row to `approved` |
+| `approved` | set by a person only; the importer never sets it |
+| `blocked` | the site showed a bot or human check: the brand needs owner-supplied data |
+| `failed` | the run or the write did not finish |
+
+`--apply-run` writes only a row whose status is `approved`, only when the run's `records.jsonl` is unchanged, and only when
+the difference computed now equals the stored one; otherwise the row goes back to `pending_approval` with the new
+difference. The table itself does not stop another account from setting `approved`, so approval is a person's job in the
+admin.
+
+**Exit codes:** `0` finished, `1` failed or refused, `2` wrong usage, `3` stopped at a bot or human check.
+
+## 2. `ImportRuns.diff`
+
+```json
+{
+  "create": ["<watch handle>"],
+  "update": [{"handle": "...", "fields": ["caseDiameterMm"], "changes": {"caseDiameterMm": {"from": 38, "to": 39}}}],
+  "conflicts": [{"handle": "...", "reason": "...", "fields": ["..."], "existing": "<handle here, when different>"}],
+  "unchanged": ["<watch handle>"],
+  "missing": ["<handle of a watch imported before and not seen now>"],
+  "rows_differ": [{"handle": "...", "collection": "images", "missing": 0, "different": 1}]
+}
+```
+
+A run is "empty" when `create`, `update`, `conflicts`, `missing` and `rows_differ` are all empty. `missing` is left empty
+when any page could not be read. Nothing is ever deleted.
+
+## 3. Run folder `data/runs/<run id>/`
+
+`records.jsonl` (shape: shopify-copy.md section 8, without the Shopify keys), `photos.jsonl`
+(`{handle, url, credit, source_url, permission, position}`: addresses only, copied by A-5.4), `exceptions.csv` (the kinds
+of shopify-copy.md plus `unreadable_page`), `result.json` (`brand, source, run_id, status, finished_at, complete,
+records_sha256`; for a blocked run also `needs_owner_data, reason, url, detected_at`).
+
+A watch is matched by handle, then by brand and reference (case and punctuation ignored). A new watch's handle is
+`<brand>-<reference or name>`. Edited-by-hand and typed-in watches are conflicts.
+
+## 4. Market listing collector (A-5.2)
+
+```
+python -m zi_importers.market.collect --queue data/market/queue.jsonl --results data/market/results.jsonl
+    [--config configs/market.toml] [--saved <folder>] [--cap <lookups>]
+```
+
+No live lookup is made until the owner has confirmed that the listing site's terms allow it (AP-37): without `--saved`
+the command refuses unless the settings file says `live_allowed = true`.
+
+**Queue item** (one JSON object per line, written by the scheduler):
+
+```json
+{"handle": "<watch handle>", "brand": "<brand handle>", "reference": "5711/1A", "modelKey": null, "scope": "reference"}
+```
+
+`scope` is `reference` or `model` (model needs `modelKey`).
+
+**Result line** (one per queue item that was looked up, appended):
+
+```json
+{"handle": "...", "brand": "...", "reference": "...", "modelKey": null, "scope": "reference",
+ "lookedUpOn": "2026-12-23", "status": "ok",
+ "listings": [{"reference": "...", "modelKey": null, "priceUsd": 12345, "shownRetailUsd": null,
+               "url": "https://...", "seenOn": "2026-12-23"}]}
+```
+
+`status` is `ok`, `no_data`, `failed` or `blocked`; `failed` and `blocked` carry `reason` and no listings. `listings`
+matches `Listing` in `src/domain/market-note/types.ts`. After a `blocked` line the collector stops (exit `3`). The daily
+quota and the 30-day wait after `no_data` are the scheduler's.
