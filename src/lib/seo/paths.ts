@@ -17,3 +17,6 @@ export const brandPath = (brandHandle: string): string => `/brands/${segment(bra
 /** A watch's page, under its brand. */
 export const watchPath = (brandHandle: string, handle: string): string =>
   `/brands/${segment(brandHandle)}/${segment(handle)}`
+
+/** The compare page (B-6.9); the watches chosen are in ?w=. Never in the sitemap. */
+export const comparePath = (): string => '/compare'
