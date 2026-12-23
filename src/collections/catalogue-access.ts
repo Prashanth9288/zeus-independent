@@ -26,3 +26,15 @@ export const importerRecorded: { create: FieldAccess; update: FieldAccess } = {
   create: ({ req }) => can(req.user?.role, 'brand-flags:write') || req.user?.role === 'system',
   update: ({ req }) => can(req.user?.role, 'brand-flags:write'),
 }
+
+// B-1.6 follow-up for A-1.12 (review of PR #61): where a record came from (sourceHandle, shopifyVisibility,
+// shopifySource). Like importerRecorded, except that the importer account may also fill the field on an existing
+// record while the stored value is still empty, so the loaders never need overrideAccess. Payload passes the stored
+// record as doc, so a value the owner saved in the meantime is never overwritten. holdReasons keeps importerRecorded:
+// a hold the owner cleared must not come back with the next import.
+const isEmpty = (value: unknown) => value === null || value === undefined || value === ''
+export const importerFills = (field: 'sourceHandle' | 'shopifyVisibility' | 'shopifySource'): { create: FieldAccess; update: FieldAccess } => ({
+  create: importerRecorded.create,
+  update: ({ req, doc }) =>
+    can(req.user?.role, 'brand-flags:write') || (req.user?.role === 'system' && isEmpty((doc as Record<string, unknown> | undefined)?.[field])),
+})
