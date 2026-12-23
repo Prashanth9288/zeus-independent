@@ -332,3 +332,14 @@ file names, not the export names). If B-1.3 needs different ones, ask through an
   its brand's page when that is active, otherwise to the hub.
 - **Old pages.** `/pages/zi-brand/{handle}` and `/pages/zi-watch/{handle}` are metaobject entries: taking one off sets it to
   draft. `/pages/zeus-independent` is an ordinary page and is unpublished.
+
+## Taking the old metaobjects off (A-4.2)
+
+```
+python -m zi_importers.migrate.archive_metaobjects --export data/export/<date>              dry run, asks nothing
+python -m zi_importers.migrate.archive_metaobjects --export data/export/<date> --apply [--live]
+python -m zi_importers.migrate.archive_metaobjects --undo <record file> --apply [--live]
+```
+
+"Archive" here means **unpublish** (status draft); nothing is deleted. That meaning is Person A's proposal. It stops if
+the store holds a `zi_` record the export does not, or if it cannot write its record file.
