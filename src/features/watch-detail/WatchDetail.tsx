@@ -43,9 +43,13 @@ export function stockLinkFor(brand: Pick<BrandSummary, 'handle' | 'stockUrl'>): 
   return url
 }
 
-type Spec = [label: string, value: string | null]
+export type Spec = [label: string, value: string | null]
 
-function specs(w: WatchDetailData): Spec[] {
+/**
+ * Every specification row in page order, with null for a fact we do not have. The watch page shows only the filled
+ * rows (specs below); the compare table (B-6.9) uses all of them so the columns line up.
+ */
+export function specRows(w: WatchDetailData): Spec[] {
   const mm = (n: number | null) => (n === null ? null : `${n} mm`)
   const years =
     w.yearText ??
@@ -69,7 +73,11 @@ function specs(w: WatchDetailData): Spec[] {
     ['Edition', w.limitedTo === null ? null : `Limited to ${w.limitedTo} pieces`],
     ['Years', years],
   ]
-  return rows.filter(([, value]) => value !== null && value !== '')
+  return rows
+}
+
+function specs(w: WatchDetailData): Spec[] {
+  return specRows(w).filter(([, value]) => value !== null && value !== '')
 }
 
 const usable = (n: number | null): n is number => n !== null && Number.isFinite(n) && n >= 0

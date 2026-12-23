@@ -78,6 +78,30 @@ function stored(fields: readonly Field[], doc: unknown): Doc {
   return Object.fromEntries(Object.entries(plain).filter(([key]) => !BOOKKEEPING.has(key)))
 }
 
+/**
+ * B-6.12: the changes with every value of a field marked custom.personal (a visitor's name, number or email) replaced
+ * by '[personal]', and an empty side kept empty. Nobody can delete an audit row, so a personal value copied into one
+ * would outlive the retention job. Masked after the comparison, so a change is still recorded as a change. Top-level
+ * fields only: no table keeps a personal field inside a group or an array.
+ */
+export function maskPersonal(
+  fields: readonly Field[],
+  changes: Record<string, { from: unknown; to: unknown }>,
+): Record<string, { from: unknown; to: unknown }> {
+  const personal = new Set(
+    fields
+      .filter((field) => 'name' in field && (field as { custom?: { personal?: unknown } }).custom?.personal === true)
+      .map((field) => (field as { name: string }).name),
+  )
+  if (personal.size === 0) return changes
+  const mask = (value: unknown) => (value === null || value === undefined ? value : '[personal]')
+  return Object.fromEntries(
+    Object.entries(changes).map(([key, change]) =>
+      personal.has(key) ? [key, { from: mask(change.from), to: mask(change.to) }] : [key, change],
+    ),
+  )
+}
+
 /** The same keys as `doc`, every value null: the empty side of a create or a delete. */
 const emptyLike = (doc: Doc): Doc => Object.fromEntries(Object.keys(doc).map((key) => [key, null]))
 
@@ -127,9 +151,9 @@ async function passwordChanged(req: PayloadRequest, slug: string, id: unknown, p
 export const auditAfterChange: CollectionAfterChangeHook = async ({ collection, doc, previousDoc, operation, req }) => {
   const after = stored(collection.fields, doc)
   if (operation === 'create') {
-    await record(req, collection.slug, doc.id, 'create', diffDocs(emptyLike(after), after))
+    await record(req, collection.slug, doc.id, 'create', maskPersonal(collection.fields, diffDocs(emptyLike(after), after)))
   } else {
-    const changes = diffDocs(stored(collection.fields, previousDoc), after)
+    const changes = maskPersonal(collection.fields, diffDocs(stored(collection.fields, previousDoc), after))
     if (collection.auth && (await passwordChanged(req, collection.slug, doc.id, previousDoc)))
       changes.password = { from: '[hidden]', to: '[hidden]' }
     await record(req, collection.slug, doc.id, 'update', changes)
@@ -139,7 +163,7 @@ export const auditAfterChange: CollectionAfterChangeHook = async ({ collection, 
 
 export const auditAfterDelete: CollectionAfterDeleteHook = async ({ collection, doc, id, req }) => {
   const before = stored(collection.fields, doc)
-  await record(req, collection.slug, doc?.id ?? id, 'delete', diffDocs(before, emptyLike(before)))
+  await record(req, collection.slug, doc?.id ?? id, 'delete', maskPersonal(collection.fields, diffDocs(before, emptyLike(before))))
   return doc
 }
 
