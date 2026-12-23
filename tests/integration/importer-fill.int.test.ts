@@ -4,11 +4,13 @@ import { beforeAll, expect, it } from 'vitest'
 
 import type { Brand, User, Watch } from '@/payload-types'
 
-// B-1.6 follow-up for A-1.12 (review of PR #61): the importer account may fill where a record came from
-// (sourceHandle, shopifyVisibility, shopifySource) on an existing record only while the stored value is still empty,
-// so the loader never needs overrideAccess. A value already stored is changed only by the owner; an editor never
-// sets one; why a watch is held (holdReasons) stays owner-only after create. Every value is read back from the
-// database, because Payload drops a field an account may not write without any error. Test values only.
+// B-1.6 follow-up for A-1.12 (review of PR #61): the importer account may fill where a brand came from
+// (sourceHandle, shopifyVisibility, shopifySource) on an existing brand only while the stored value is still empty
+// and the brand has never been active, and may fill sourceHandle only with the brand's own handle, so the brand
+// loader never needs overrideAccess. A value already stored is changed only by the owner; an editor never sets one.
+// Watches keep the older rule (no watch loader fills them yet), and holdReasons stays owner-only after create. Every
+// value is read back from the database, because Payload drops a field an account may not write without any error.
+// Test values only, for the disposable test database.
 const PASSWORD = 'long-enough-password-1'
 const payload = await getPayload({ config })
 
@@ -33,49 +35,72 @@ const recorded = (doc: { sourceHandle?: string | null; shopifyVisibility?: strin
   shopifyVisibility: doc.shopifyVisibility ?? null,
   shopifySource: doc.shopifySource ?? null,
 })
-const fill = { sourceHandle: 'fill-src', shopifyVisibility: 'live' as const, shopifySource: 'metaobject' as const }
+const nothing = { sourceHandle: null, shopifyVisibility: null, shopifySource: null }
+const handMade = (handle: string, extra: Partial<Brand> = {}) =>
+  payload.create({ collection: 'brands', user: owner, overrideAccess: false, data: brandData({ handle, name: handle, ...extra }) })
+const asSystem = (id: number, data: Partial<Brand>) => payload.update({ collection: 'brands', id, data, user: system, overrideAccess: false })
+const storedBrand = async (id: number) => recorded(await payload.findByID({ collection: 'brands', id }))
 
 it('the importer fills the empty source fields of a brand made by hand', async () => {
-  const brand = await payload.create({ collection: 'brands', user: owner, overrideAccess: false, data: brandData({ handle: 'fill-a', name: 'Fill A' }) })
-  expect(recorded(await payload.findByID({ collection: 'brands', id: brand.id }))).toEqual({ sourceHandle: null, shopifyVisibility: null, shopifySource: null })
+  const brand = await handMade('fill-a')
+  expect(await storedBrand(brand.id)).toEqual(nothing)
 
-  await payload.update({ collection: 'brands', id: brand.id, data: fill, user: system, overrideAccess: false })
+  await asSystem(brand.id, { sourceHandle: 'fill-a', shopifyVisibility: 'live', shopifySource: 'metaobject' })
 
-  expect(recorded(await payload.findByID({ collection: 'brands', id: brand.id }))).toEqual(fill)
+  expect(await storedBrand(brand.id)).toEqual({ sourceHandle: 'fill-a', shopifyVisibility: 'live', shopifySource: 'metaobject' })
 })
 
 it('the importer fills only the fields that are empty and never overwrites a stored value', async () => {
-  const brand = await payload.create({
-    collection: 'brands',
-    user: owner,
-    overrideAccess: false,
-    data: brandData({ handle: 'fill-b', name: 'Fill B', shopifyVisibility: 'hidden' }),
-  })
+  const brand = await handMade('fill-b', { shopifyVisibility: 'hidden' })
 
-  await payload.update({ collection: 'brands', id: brand.id, data: { ...fill, sourceHandle: 'fill-b-src' }, user: system, overrideAccess: false })
+  await asSystem(brand.id, { sourceHandle: 'fill-b', shopifyVisibility: 'live', shopifySource: 'metaobject' })
+  expect(await storedBrand(brand.id)).toEqual({ sourceHandle: 'fill-b', shopifyVisibility: 'hidden', shopifySource: 'metaobject' })
 
-  expect(recorded(await payload.findByID({ collection: 'brands', id: brand.id }))).toEqual({
-    sourceHandle: 'fill-b-src',
-    shopifyVisibility: 'hidden',
-    shopifySource: 'metaobject',
-  })
-  await payload.update({ collection: 'brands', id: brand.id, data: { sourceHandle: 'changed', shopifySource: 'theme_file' }, user: system, overrideAccess: false })
-  expect(recorded(await payload.findByID({ collection: 'brands', id: brand.id }))).toMatchObject({ sourceHandle: 'fill-b-src', shopifySource: 'metaobject' })
+  await asSystem(brand.id, { sourceHandle: 'changed', shopifySource: 'theme_file' })
+  expect(await storedBrand(brand.id)).toEqual({ sourceHandle: 'fill-b', shopifyVisibility: 'hidden', shopifySource: 'metaobject' })
+})
+
+it("the importer fills sourceHandle only with the brand's own handle; a different one waits for the owner", async () => {
+  const brand = await handMade('fill-e')
+
+  await asSystem(brand.id, { sourceHandle: 'someone-else', shopifyVisibility: 'live' })
+  expect(await storedBrand(brand.id)).toEqual({ sourceHandle: null, shopifyVisibility: 'live', shopifySource: null })
+
+  await payload.update({ collection: 'brands', id: brand.id, data: { sourceHandle: 'fill-e-shopify' }, user: owner, overrideAccess: false })
+  expect((await storedBrand(brand.id)).sourceHandle).toBe('fill-e-shopify')
+})
+
+it('the importer fills nothing on a brand that has ever been active, even after it went back to draft', async () => {
+  const brand = await payload.create({ collection: 'brands', data: brandData({ handle: 'fill-f', name: 'Fill F', status: 'active' }) })
+  await payload.update({ collection: 'brands', id: brand.id, data: { status: 'draft' }, user: owner, overrideAccess: false })
+  const stored = await payload.findByID({ collection: 'brands', id: brand.id })
+  expect(stored).toMatchObject({ everActive: true, status: 'draft' })
+  expect(recorded(stored)).toEqual(nothing)
+
+  await asSystem(brand.id, { sourceHandle: 'fill-f', shopifyVisibility: 'live', shopifySource: 'metaobject' })
+
+  expect(await storedBrand(brand.id)).toEqual(nothing)
 })
 
 it('an editor cannot fill an empty source field; the owner still sets and changes them', async () => {
-  const brand = await payload.create({ collection: 'brands', user: owner, overrideAccess: false, data: brandData({ handle: 'fill-c', name: 'Fill C' }) })
+  const brand = await handMade('fill-c')
 
-  await payload.update({ collection: 'brands', id: brand.id, data: { ...fill, sourceHandle: 'fill-c-src' }, user: editor, overrideAccess: false })
-  expect(recorded(await payload.findByID({ collection: 'brands', id: brand.id }))).toEqual({ sourceHandle: null, shopifyVisibility: null, shopifySource: null })
+  await payload.update({
+    collection: 'brands',
+    id: brand.id,
+    data: { sourceHandle: 'fill-c', shopifyVisibility: 'live', shopifySource: 'metaobject' },
+    user: editor,
+    overrideAccess: false,
+  })
+  expect(await storedBrand(brand.id)).toEqual(nothing)
 
   await payload.update({ collection: 'brands', id: brand.id, data: { sourceHandle: 'fill-c-owner', shopifyVisibility: 'hidden' }, user: owner, overrideAccess: false })
   await payload.update({ collection: 'brands', id: brand.id, data: { shopifyVisibility: 'live' }, user: owner, overrideAccess: false })
-  expect(recorded(await payload.findByID({ collection: 'brands', id: brand.id }))).toMatchObject({ sourceHandle: 'fill-c-owner', shopifyVisibility: 'live' })
+  expect(await storedBrand(brand.id)).toMatchObject({ sourceHandle: 'fill-c-owner', shopifyVisibility: 'live' })
 })
 
-it('the same fill rule holds for watches, and holdReasons stays owner-only after create', async () => {
-  const brand = await payload.create({ collection: 'brands', user: owner, overrideAccess: false, data: brandData({ handle: 'fill-d', name: 'Fill D' }) })
+it('watches keep the older rule: the importer cannot fill the source fields or holdReasons of an existing watch', async () => {
+  const brand = await handMade('fill-d')
   const piece = await payload.create({
     collection: 'watches',
     user: owner,
@@ -86,14 +111,17 @@ it('the same fill rule holds for watches, and holdReasons stays owner-only after
   await payload.update({
     collection: 'watches',
     id: piece.id,
-    data: { ...fill, sourceHandle: 'fill-d-1-src', holdReasons: ['description quotes a price not yet checked'] },
+    data: {
+      sourceHandle: 'fill-d-1',
+      shopifyVisibility: 'live',
+      shopifySource: 'metaobject',
+      holdReasons: ['description quotes a price not yet checked'],
+    },
     user: system,
     overrideAccess: false,
   })
 
   const stored = await payload.findByID({ collection: 'watches', id: piece.id })
-  expect(recorded(stored)).toEqual({ ...fill, sourceHandle: 'fill-d-1-src' })
+  expect(recorded(stored)).toEqual(nothing)
   expect(stored.holdReasons ?? []).toEqual([])
-  await payload.update({ collection: 'watches', id: piece.id, data: { shopifyVisibility: 'hidden' }, user: system, overrideAccess: false })
-  expect((await payload.findByID({ collection: 'watches', id: piece.id })).shopifyVisibility).toBe('live')
 })
