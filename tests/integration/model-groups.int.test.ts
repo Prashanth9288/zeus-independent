@@ -49,8 +49,11 @@ const tableCounts = async () =>
   ).rows[0]
 
 beforeAll(async () => {
+  // The first account on an empty database always becomes the owner, so the owner comes first and the editor second.
+  await payload.create({ collection: 'users', data: { email: 'owner-model-groups@example.test', password: 'long-enough-password-1', role: 'owner' } })
   const made = await payload.create({ collection: 'users', data: { email: 'editor-model-groups@example.test', password: 'long-enough-password-1', role: 'editor' } })
   editor = { ...(await payload.findByID({ collection: 'users', id: made.id })), collection: 'users' }
+  expect(editor.role).toBe('editor')
   await brand('mg-atelier')
   await brand('mg-maison')
   await collection('mg-atelier-heritage', 'mg-atelier')

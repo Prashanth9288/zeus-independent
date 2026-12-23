@@ -11,10 +11,10 @@
  * The report lists watch handles, references and statuses only; data/ is git-ignored and an existing report is never
  * overwritten.
  */
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { OWNER_PRESENT_SWITCH, sourceDatabaseProblems } from '../src/lib/source-database'
+import { isLocalDatabase, OWNER_PRESENT_SWITCH, sourceDatabaseProblems } from '../src/lib/source-database'
 import { proposeModelGroups, readWatchRows, renderReport, type SqlClient } from '../src/server/migration/model-groups'
 
 export type Options = { out: string | null; ownerPresent: boolean }
@@ -35,7 +35,10 @@ export function parseOptions(args: readonly string[]): Options {
     } else if (arg === OWNER_PRESENT_SWITCH) {
       options.ownerPresent = true
     } else {
-      throw new Error(`refused: unknown argument ${JSON.stringify(arg)} (only --out <file under ${REPORTS}/>; there is no --apply)`)
+      // Named by position only: an address pasted by mistake as an argument is never printed.
+      throw new Error(
+        `refused: argument ${i + 1}${arg === '--apply' ? ' (--apply)' : ''} is unknown (only --out <file under ${REPORTS}/>; there is no --apply)`,
+      )
     }
   }
   return options
@@ -45,10 +48,18 @@ export function parseOptions(args: readonly string[]): Options {
 export function reportPath(out: string | null, root: string, now: Date): string {
   const reports = path.resolve(root, REPORTS)
   const file = path.resolve(root, out ?? path.join(REPORTS, `model-groups-${now.toISOString().replace(/[:.]/g, '-')}.md`))
-  if (path.dirname(file) !== reports || path.extname(file) !== '.md') {
+  // A : in the name would write a hidden Windows data stream instead of a report file.
+  if (path.dirname(file) !== reports || path.extname(file) !== '.md' || path.basename(file).includes(':')) {
     throw new Error(`refused: the report must be a .md file directly inside ${REPORTS}/`)
   }
   return file
+}
+
+/** A link or junction at data/ or data/reports/ would send the report to another folder. */
+export function assertNoLink(root: string): void {
+  for (const folder of ['data', REPORTS]) {
+    if (lstatSync(path.resolve(root, folder)).isSymbolicLink()) throw new Error(`refused: ${folder} is a link to another folder`)
+  }
 }
 
 export async function proposeToFile(client: SqlClient, file: string, meta: { generatedAt: string; database: string }) {
@@ -71,15 +82,19 @@ async function main(): Promise<void> {
   if (problems.length > 0) throw new Error(`refused: ${problems.join('; ')}`)
   const now = new Date()
   const file = reportPath(options.out, process.cwd(), now)
+  mkdirSync(path.dirname(file), { recursive: true })
+  assertNoLink(process.cwd())
 
   const { default: pg } = await import('pg')
   // The whole session is read-only as well, so even a statement added here by mistake could not write.
   const client = new pg.Client({ connectionString: url, options: '-c default_transaction_read_only=on', connectionTimeoutMillis: 10_000 })
+  // A dropped connection is reported by its code only: the driver's own message can quote the host.
+  client.on('error', (error: Error & { code?: string }) => console.error(`connection lost (${error.code ?? 'error'})`))
   await client.connect()
   try {
     const { counts } = await proposeToFile(client, file, {
       generatedAt: now.toISOString(),
-      database: options.ownerPresent ? 'real (owner present, AP-6)' : 'local',
+      database: isLocalDatabase(url!) ? 'local' : 'real (owner present, AP-6)',
     })
     console.log(
       `Read ${counts.watches} watches: ${counts.groups} proposed groups (${counts.grouped} watches, ${counts.needsAttention} need a look, ` +

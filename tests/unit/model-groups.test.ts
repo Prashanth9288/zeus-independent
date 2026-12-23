@@ -131,6 +131,21 @@ describe('proposeModelGroups', () => {
     expect(result.counts.alreadyApproved).toBe(1)
   })
 
+  it('counts a group as approved when every watch carries one key typed by hand, used nowhere else', () => {
+    const result = proposeModelGroups([row('a', { modelKey: 'HC-1' }), row('b', { modelKey: 'HC-1' })])
+    expect(result.groups[0]).toMatchObject({ alreadyApproved: true, needsAttention: [] })
+    const shared = proposeModelGroups([row('a', { modelKey: 'HC-1' }), row('b', { modelKey: 'HC-1' }), row('x', { title: 'Other', modelKey: 'HC-1' })])
+    expect(shared.groups[0].alreadyApproved).toBe(false)
+    const partly = proposeModelGroups([row('a', { modelKey: 'HC-1' }), row('b')])
+    expect(partly.groups[0].alreadyApproved).toBe(false)
+  })
+
+  it('lists a model name with no letter or digit as unresolved: it gives no key', () => {
+    const result = proposeModelGroups([row('a', { title: '★ ☆' }), row('b', { title: '★ ☆' })])
+    expect(result.groups).toHaveLength(0)
+    expect(result.unresolved[0]).toEqual({ handle: 'a', reason: 'its model name has no letter or digit to make a key from' })
+  })
+
   it('makes a key from letters and digits only', () => {
     const result = proposeModelGroups([row('a', { title: 'Ça & Là: No. 5' }), row('b', { title: 'ça & là: no. 5' })])
     expect(result.groups[0].proposedKey).toMatch(/^[a-z0-9-]+$/)
@@ -178,6 +193,17 @@ describe('readWatchRows', () => {
     expect(sent.at(-1)).toBe('ROLLBACK')
   })
 
+  it('reports the read error, not a failed ROLLBACK after it', async () => {
+    const client = {
+      query: async (sql: string) => {
+        if (sql === WATCH_ROWS_SQL) throw new Error('read failed')
+        if (sql === 'ROLLBACK') throw new Error('rollback failed')
+        return { rows: [] }
+      },
+    }
+    await expect(readWatchRows(client)).rejects.toThrow('read failed')
+  })
+
   it('selects only and names no table it could change', () => {
     expect(WATCH_ROWS_SQL.trim()).toMatch(/^SELECT /)
     expect(WATCH_ROWS_SQL).not.toMatch(/\b(INSERT|UPDATE|DELETE|TRUNCATE|DROP|ALTER|CREATE|GRANT)\b/i)
@@ -199,5 +225,16 @@ describe('renderReport', () => {
   it('escapes a | in a title so the table keeps its columns', () => {
     const result = proposeModelGroups([row('a', { title: 'A | B' }), row('b', { title: 'a | b' })])
     expect(renderReport(result, { generatedAt: 'x', database: 'local' })).toContain('a \\| b')
+  })
+
+  it('keeps a scraped title from adding a line, a link, an image or HTML to the report', () => {
+    const title = 'A\r![x](https://example.com/b) <img> \\| [y](z)'
+    const result = proposeModelGroups([row('a', { title }), row('b', { title })])
+    const report = renderReport(result, { generatedAt: 'x', database: 'local' })
+    const line = report.split('\n').find((l) => l.startsWith('Brand '))!
+    expect(line).toContain('\\!\\[x\\]\\(https://example.com/b\\)')
+    expect(line).toContain('\\<img\\>')
+    expect(line).toContain('\\\\\\|')
+    expect(line).not.toMatch(/\r/)
   })
 })

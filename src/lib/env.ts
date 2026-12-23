@@ -55,7 +55,7 @@ export function readServerUrl(source: Record<string, string | undefined> = proce
 }
 
 /** Refuses an address the driver would not read as it looks. */
-function databaseAddressProblem(value: string): string | undefined {
+export function databaseAddressProblem(value: string): string | undefined {
   if (!value) return 'DATABASE_URL is missing'
   if (value !== value.trim() || /^["']|["']$/.test(value) || value.includes('<')) {
     return 'DATABASE_URL has spaces or quotes around it, or still holds a placeholder'

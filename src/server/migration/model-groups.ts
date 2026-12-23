@@ -39,7 +39,10 @@ export type ProposedGroup = {
   watches: GroupedWatch[]
   /** The modelKeys the group's watches carry today, without duplicates; empty when none has one. */
   existingKeys: string[]
-  /** Every watch already carries exactly the proposed key: a person approved this group before. */
+  /**
+   * A person approved this group before: every watch carries one and the same key (the proposed one or a key typed by
+   * hand) and no other watch of the brand carries it.
+   */
   alreadyApproved: boolean
   /** Reasons a person must look before approving. Empty when the group is clean. */
   needsAttention: string[]
@@ -87,6 +90,7 @@ export function proposeModelGroups(rows: readonly WatchRow[]): Proposal {
     if (row.collectionId == null || !row.collectionHandle) reason = 'no collection'
     else if (row.collectionBrandId !== row.brandId) reason = 'its collection belongs to another brand'
     else if (!modelName) reason = 'no model name (empty title)'
+    else if (slug(modelName) === '') reason = 'its model name has no letter or digit to make a key from'
     if (reason) {
       unresolved.push({ handle: row.handle, reason })
       continue
@@ -116,7 +120,7 @@ export function proposeModelGroups(rows: readonly WatchRow[]): Proposal {
       modelName: bucket.modelName,
       watches: bucket.rows.map((r) => ({ handle: r.handle, reference: r.reference, status: r.status, modelKey: r.modelKey })),
       existingKeys,
-      alreadyApproved: bucket.rows.every((r) => r.modelKey === proposedKey),
+      alreadyApproved: false,
       needsAttention: [],
     })
   }
@@ -138,6 +142,8 @@ export function proposeModelGroups(rows: readonly WatchRow[]): Proposal {
       attention.push(`the proposed key is already set on a watch outside this group: ${takers.map((r) => r.handle).join(', ')}`)
     }
     if ((keyCount.get(group.proposedKey) ?? 0) > 1) attention.push('another group would get the same proposed key')
+    const shared = group.existingKeys.length === 1 && group.watches.every((w) => w.modelKey === group.existingKeys[0])
+    group.alreadyApproved = shared && !outside.some((r) => r.brandId === group.brandId && r.modelKey === group.existingKeys[0])
     const references = group.watches.map((w) => plainReference(w.reference))
     for (const reference of unique(references.filter((r): r is string => r !== null))) {
       if (references.filter((r) => r === reference).length > 1) attention.push(`two or more watches share the reference ${reference}`)
@@ -194,11 +200,16 @@ export async function readWatchRows(client: SqlClient): Promise<WatchRow[]> {
       modelKey: text(r.model_key),
     }))
   } finally {
-    await client.query('ROLLBACK')
+    // A failed ROLLBACK must not hide the error of the read itself; the session closes right after anyway.
+    await client.query('ROLLBACK').catch(() => {})
   }
 }
 
-const cell = (value: string | null | undefined) => (value ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
+/** Text for one table cell: one line, and no character Markdown would read as a link, an image, HTML or a column. */
+const cell = (value: string | null | undefined) =>
+  (value ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[\\`*_[\]()<>!|#]/g, (mark) => `\\${mark}`)
 
 /** The proposal as a Markdown report for the person who approves it. */
 export function renderReport(proposal: Proposal, meta: { generatedAt: string; database: string }): string {

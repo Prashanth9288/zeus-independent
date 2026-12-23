@@ -173,8 +173,12 @@ field of `brands` (`activateBrand`, a ui field that stores nothing), not in the 
 - The proposed value is `<watch-collections.handle>--<model name as a slug>`: lower-case letters and digits, accents
   dropped, every other run of characters one `-`. Example: collection `atelier-heritage`, title `Heritage Chronograph`
   gives `atelier-heritage--heritage-chronograph`. Collection handles are unique and start with the brand, so the key is
-  unique across brands. A person may still type another value for a group (the market-note rules compare modelKeys in
-  upper case without punctuation, `src/domain/market-note/rules.ts`); what matters is that every watch of one group
-  carries the same value.
+  unique across brands. A person may still type another value for a group; what matters is that every watch of one
+  group carries the same value, and the proposal then counts the group as approved.
+- **Market notes (Person A's listing collector, A-5.x).** `src/domain/market-note/rules.ts` compares a listing's
+  `modelKey` with the watch's `modelKey` (upper case, punctuation ignored); a listing whose key differs is dropped as
+  `model_mismatch`. So a listing must carry the watch's `modelKey` value exactly as stored here, not a dealer's own
+  model code. Until the collector's format is agreed with Person A, groups of model-scope brands are approved only
+  after that agreement.
 - `getWatchPage` lists as "Other versions of this model" the other **active** watches of the same brand with the same
   `modelKey` (`src/server/queries/read.ts`).
