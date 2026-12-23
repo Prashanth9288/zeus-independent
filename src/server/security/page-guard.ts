@@ -32,11 +32,11 @@ export function readPageGuardMode(env: GuardEnv): PageGuardMode {
   return 'signature'
 }
 
-// Paths with their own rules. /api/enquiry-click and /api/health are public; the rest of /api is Payload's API and our
-// admin-only routes, each with its own access check.
+// Paths with their own rules. /api/enquiry-click, /api/quote-lead (B-6.12, 404 until switched on) and /api/health are
+// public; the rest of /api is Payload's API and our admin-only routes, each with its own access check.
 const isAdmin = (path: string) => path === '/admin' || path.startsWith('/admin/')
 const isApi = (path: string) => path === '/api' || path.startsWith('/api/')
-const isPublicApi = (path: string) => path === '/api/enquiry-click' || path === '/api/health'
+const isPublicApi = (path: string) => path === '/api/enquiry-click' || path === '/api/quote-lead' || path === '/api/health'
 // Only the built files and the image optimiser; every other /_next/ path is guarded like a page.
 const isStaticFile = (path: string) => path.startsWith('/_next/static/') || path === '/_next/image' || path === '/favicon.ico'
 // The App Proxy adds these to every request it forwards; a direct visitor has no reason to send them.

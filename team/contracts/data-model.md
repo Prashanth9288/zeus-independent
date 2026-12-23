@@ -31,7 +31,7 @@ finds records by it, so a rename never creates a duplicate.
 | `fx-rates` | `currency`, `date`, `perUsd`, `source` |
 | `sources` | `name` (unique), `url`, `robotsNote`, `dailyLimit` |
 | `import-runs` | `brand`, `source` (to `sources`), `startedAt`, `finishedAt`, `status`, `diff` (JSON); plus the import preview (a display-only field, contract C8) |
-| `leads` | personal data: `type` (`enquiry`, `sell`), `code`, `watch`, `brand`, `page`, `country`, `currency`, `utmSource`, `name`, `contact`, `consentAt`, `assignedTo` (to `users`) |
+| `leads` | personal data: `type` (`enquiry`, `sell`, `quote`), `code`, `watch`, `brand`, `page`, `country`, `currency`, `utmSource`, `name`, `contact`, `whatsapp`, `email`, `consentAt`, `consentWording`, `assignedTo` (to `users`); `name`, `contact`, `whatsapp` and `email` are personal (the audit log keeps only that they changed) |
 
 **Import-run status (contract C10 repeats these):** exactly `running`, `blocked`, `failed`, `pending_approval`,
 `approved`, `applied`. A run whose difference is empty goes straight to `applied`. A brand 'needs owner data' exactly

@@ -424,7 +424,7 @@ export interface ImportRun {
  */
 export interface Lead {
   id: number;
-  type: 'enquiry' | 'sell';
+  type: 'enquiry' | 'sell' | 'quote';
   code: string;
   watch?: (number | null) | Watch;
   brand?: (number | null) | Brand;
@@ -434,7 +434,10 @@ export interface Lead {
   utmSource?: string | null;
   name?: string | null;
   contact?: string | null;
+  whatsapp?: string | null;
+  email?: string | null;
   consentAt?: string | null;
+  consentWording?: string | null;
   assignedTo?: (number | null) | User;
   updatedAt: string;
   createdAt: string;
@@ -879,7 +882,10 @@ export interface LeadsSelect<T extends boolean = true> {
   utmSource?: T;
   name?: T;
   contact?: T;
+  whatsapp?: T;
+  email?: T;
   consentAt?: T;
+  consentWording?: T;
   assignedTo?: T;
   updatedAt?: T;
   createdAt?: T;

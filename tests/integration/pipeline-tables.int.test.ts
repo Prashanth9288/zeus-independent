@@ -163,7 +163,7 @@ describe('the option values match the contract (the importers and B-2.2 write th
     ['market-notes', 'position', ['above', 'around', 'below']],
     ['market-notes', 'scope', ['reference', 'model']],
     ['price-points', 'kind', ['auction', 'dealer_listing', 'brand_list_price']],
-    ['leads', 'type', ['enquiry', 'sell']],
+    ['leads', 'type', ['enquiry', 'sell', 'quote']],
   ])('%s.%s', (slug, name, values) => {
     expect(options(slug, name)).toEqual(values)
   })
@@ -184,7 +184,7 @@ describe('the field names match the contract', () => {
     'fx-rates': ['currency', 'date', 'perUsd', 'source'],
     sources: ['name', 'url', 'robotsNote', 'dailyLimit'],
     'import-runs': ['brand', 'source', 'startedAt', 'finishedAt', 'status', 'diff'],
-    leads: ['type', 'code', 'watch', 'brand', 'page', 'country', 'currency', 'utmSource', 'name', 'contact', 'consentAt', 'assignedTo'],
+    leads: ['type', 'code', 'watch', 'brand', 'page', 'country', 'currency', 'utmSource', 'name', 'contact', 'whatsapp', 'email', 'consentAt', 'consentWording', 'assignedTo'],
   }
   it.each(Object.keys(FIELDS))('%s has exactly the contract fields (the display-only preview is not a stored field)', (slug) => {
     const names = payload.collections[slug as Table].config.flattenedFields
