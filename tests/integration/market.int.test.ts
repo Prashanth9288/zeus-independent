@@ -108,6 +108,44 @@ describe('the daily job on the real tables', () => {
   })
 })
 
+describe('one lookup is saved all or nothing', () => {
+  it('a watch the save rules refuse leaves no note and no log row, and the next line is still written', async () => {
+    const brand = (await payload.create({ collection: 'brands', data: { handle: 'b52-older', name: 'B52 Older', status: 'active' } as Brand })).id
+    // An older row straight in the table: a retail price without its source link, which a normal save refuses.
+    const refused = (await payload.db.create({
+      collection: 'watches',
+      data: { handle: 'b52-refused', brand, title: 'Refused', reference: 'B52-9', status: 'active', retailPriceUsd: 1000, sourceUrl: 'https://example.com/w' },
+    })).id as number
+    const fine = (await payload.db.create({
+      collection: 'watches',
+      data: { handle: 'b52-fine', brand, title: 'Fine', reference: 'B52-8', status: 'active', sourceUrl: 'https://example.com/w' },
+    })).id as number
+    const listing = (reference: string, n: number) => ({ reference, modelKey: null, priceUsd: 10_000 + n * 1_000, url: `https://dealer.example/b52-older/${reference}/${n}` })
+    const day = '2026-12-03'
+    const store = payloadMarketStore(payload)
+    const quiet = console.error
+    console.error = () => {}
+    const summary = await recordResults(store, day, {
+      lines: [
+        { watch: 'b52-refused', listings: [0, 1, 2].map((n) => listing('B52-9', n)) },
+        { watch: 'b52-fine', listings: [0, 1, 2].map((n) => listing('B52-8', n)) },
+      ],
+      blocked: null,
+    }).finally(() => {
+      console.error = quiet
+    })
+    expect(summary).toMatchObject({ looked: 1, notes: 1, failed: ['b52-refused'] })
+    const count = async (collection: 'market-notes' | 'lookup-log', watch: number) =>
+      (await payload.count({ collection, where: { watch: { equals: watch } }, overrideAccess: true })).totalDocs
+    expect(await count('market-notes', refused)).toBe(0)
+    expect(await count('lookup-log', refused)).toBe(0)
+    expect(await count('market-notes', fine)).toBe(1)
+    expect(await count('lookup-log', fine)).toBe(1)
+    // Nothing of the refused lookup was kept, so the watch is taken again.
+    expect((await planToday(store, day)).items.map((i) => i.watch)).toContain('b52-refused')
+  })
+})
+
 describe('the market routes and the real sign-in check', () => {
   const deps = { authenticate: async (headers: Headers) => (await payload.auth({ headers })).user, today: () => '2026-12-02', store: payloadMarketStore(payload) }
   const post = (headers: Record<string, string>) =>

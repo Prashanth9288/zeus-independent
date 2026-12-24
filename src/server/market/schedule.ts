@@ -61,7 +61,8 @@ export type QueueItem = {
   brand: string
   reference: string | null
   modelKey: string | null
-  /** new: never looked up; market or retail: that refresh day has come. */
+  /** new: never looked up; market: the market refresh day (or the end of a no-data wait) has come; retail: the
+   *  retail refresh day has come. */
   due: 'new' | 'market' | 'retail'
 }
 
@@ -104,6 +105,11 @@ export function addDays(day: string, days: number): string {
 
 const hasText = (value: string | null): boolean => typeof value === 'string' && value.trim() !== ''
 
+/** Lookups (blocked rows left out) already made on the given day: they count against that day's quota. */
+export function lookupsOn(past: readonly LookupRow[], day: string): number {
+  return past.filter((row) => row.date === day && row.outcome !== 'blocked').length
+}
+
 /** Walks each brand's runs in day order: two empty runs in a row start a skip; a run with a note ends it. */
 export function brandStates(past: readonly LookupRow[]): Map<string, BrandState> {
   const runs = new Map<string, Map<string, boolean>>()
@@ -145,6 +151,8 @@ export function buildDailyQueue(input: {
   const { watches, clicks, past, today, quota = DAILY_QUOTA } = input
   const todays = past.filter((row) => row.date === today)
   if (todays.some((row) => row.outcome === 'blocked')) return { items: [], blocked: true, exhausted: [] }
+  // A second run the same day gets only what is left of the day's quota.
+  const left = Math.max(0, quota - lookupsOn(past, today))
 
   const lookedUpToday = new Set(todays.map((row) => row.watchId))
   const states = brandStates(past)
@@ -160,8 +168,9 @@ export function buildDailyQueue(input: {
     let due: QueueItem['due']
     let dueOn: string
     if (market === null && retail === null) {
-      due = 'new'
-      dueOn = ''
+      // Never looked up, or the last lookup found no data: then the end of the wait is its due day.
+      due = noData === null ? 'new' : 'market'
+      dueOn = noData ?? ''
     } else if (retail !== null && (market === null || retail < market)) {
       due = 'retail'
       dueOn = retail
@@ -187,7 +196,7 @@ export function buildDailyQueue(input: {
       (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : 0) ||
       (a.item.watch < b.item.watch ? -1 : a.item.watch > b.item.watch ? 1 : 0),
   )
-  return { items: candidates.slice(0, Math.max(0, quota)).map((c) => c.item), blocked: false, exhausted: [...skipped].sort() }
+  return { items: candidates.slice(0, left).map((c) => c.item), blocked: false, exhausted: [...skipped].sort() }
 }
 
 /** The refresh days a watch gets after a lookup. Only the days given change; the rest are kept. */

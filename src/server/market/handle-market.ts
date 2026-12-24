@@ -1,4 +1,5 @@
 import { planToday, readResults, recordResults, type MarketStore } from './results'
+import { addDays } from './schedule'
 
 // B-5.2: what the two market routes do with a request, kept apart from the route files so it can be tested without a
 // database or a running server. The daily job (AP-34) calls them with the system account's API key:
@@ -31,6 +32,31 @@ async function isSystem(request: Request, deps: MarketRouteDeps): Promise<boolea
 const isJson = (contentType: string | null): boolean =>
   (contentType ?? '').split(';', 1)[0].trim().toLowerCase() === 'application/json'
 
+/** Reads the body as text, stopping as soon as it passes the limit (a body without a stated length included). */
+async function readLimited(request: Request, limit: number): Promise<string | null> {
+  if (!request.body) return ''
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > limit) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  const all = new Uint8Array(size)
+  let at = 0
+  for (const chunk of chunks) {
+    all.set(chunk, at)
+    at += chunk.byteLength
+  }
+  return new TextDecoder().decode(all)
+}
+
 export async function handleMarketQueue(request: Request, deps: MarketRouteDeps): Promise<Response> {
   if (!(await isSystem(request, deps))) return answer(403, { ok: false, error: SYSTEM_ONLY })
   const date = deps.today()
@@ -46,11 +72,12 @@ export async function handleMarketQueue(request: Request, deps: MarketRouteDeps)
 export async function handleMarketResults(request: Request, deps: MarketRouteDeps): Promise<Response> {
   if (!(await isSystem(request, deps))) return answer(403, { ok: false, error: SYSTEM_ONLY })
   if (!isJson(request.headers.get('content-type'))) return answer(415, { ok: false, error: 'Send the results as JSON.' })
-  const stated = Number(request.headers.get('content-length') ?? '0')
-  if (stated > MAX_RESULTS_BYTES) return answer(413, { ok: false, error: 'The results are too large.' })
+  const stated = request.headers.get('content-length')
+  if (stated !== null && !/^\d+$/.test(stated)) return answer(400, { ok: false, error: 'The stated length is not a number.' })
+  if (stated !== null && Number(stated) > MAX_RESULTS_BYTES) return answer(413, { ok: false, error: 'The results are too large.' })
 
-  const text = await request.text()
-  if (new TextEncoder().encode(text).length > MAX_RESULTS_BYTES) return answer(413, { ok: false, error: 'The results are too large.' })
+  const text = await readLimited(request, MAX_RESULTS_BYTES)
+  if (text === null) return answer(413, { ok: false, error: 'The results are too large.' })
   let body: unknown
   try {
     body = JSON.parse(text)
@@ -60,7 +87,13 @@ export async function handleMarketResults(request: Request, deps: MarketRouteDep
   const read = readResults(body)
   if (!read.ok) return answer(400, { ok: false, error: read.error })
 
-  const date = deps.today()
+  // The results count for the day of the queue they answer: a run planned just before midnight (UTC) and delivered
+  // after it still belongs to its own day. Anything older is refused.
+  const today = deps.today()
+  const date = read.value.date
+  if (date !== today && date !== addDays(today, -1)) {
+    return answer(400, { ok: false, error: 'date must be today or yesterday (UTC).' })
+  }
   try {
     const summary = await recordResults(deps.store, date, read.value)
     return answer(200, { ok: true, ...summary })

@@ -16,14 +16,8 @@ function emptyStore(): MarketStore & { saved: unknown[] } {
     ],
     clickCounts: async () => new Map(),
     pastLookups: async () => [],
-    saveNote: async (...args) => {
-      saved.push(['note', ...args])
-    },
-    saveDates: async (...args) => {
-      saved.push(['dates', ...args])
-    },
     saveLookup: async (entry) => {
-      saved.push(['lookup', entry])
+      saved.push(entry)
     },
   }
 }
@@ -43,7 +37,7 @@ describe('who may call the market routes', () => {
     const queue = await handleMarketQueue(post({}), d)
     expect(queue.status).toBe(403)
     expect(queue.headers.get('cache-control')).toBe('no-store')
-    const results = await handleMarketResults(post({ lines: [] }), d)
+    const results = await handleMarketResults(post({ date: TODAY, lines: [] }), d)
     expect(results.status).toBe(403)
     expect(d.store.saved).toEqual([])
   })
@@ -74,13 +68,42 @@ describe('who may call the market routes', () => {
 describe('what the results route accepts', () => {
   it('writes the results and answers with the day’s summary', async () => {
     const d = deps('system')
-    const response = await handleMarketResults(post({ lines: [{ watch: 'w-1', listings: [] }] }), d)
+    const response = await handleMarketResults(post({ date: TODAY, lines: [{ watch: 'w-1', listings: [] }] }), d)
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ ok: true, date: TODAY, looked: 1, notes: 0, nothingWritten: 1, ignored: [], blocked: false })
+    expect(await response.json()).toEqual({ ok: true, date: TODAY, looked: 1, notes: 0, nothingWritten: 1, ignored: [], failed: [], blocked: false })
     expect(d.store.saved).toEqual([
-      ['dates', 1, { noDataUntil: '2027-04-09' }],
-      ['lookup', expect.objectContaining({ watchId: 1, outcome: 'no_data', date: TODAY })],
+      { watchId: 1, note: null, dates: { noDataUntil: '2027-04-09' }, row: expect.objectContaining({ watchId: 1, outcome: 'no_data', date: TODAY }) },
     ])
+  })
+
+  it('results planned just before midnight (UTC) count for the queue’s day; an older day is refused', async () => {
+    const yesterday = '2027-03-09'
+    const ok = await handleMarketResults(post({ date: yesterday, lines: [{ watch: 'w-1', listings: [] }] }), deps('system'))
+    expect(await ok.json()).toMatchObject({ ok: true, date: yesterday, looked: 1 })
+    const d = deps('system')
+    const old = await handleMarketResults(post({ date: '2027-03-08', lines: [] }), d)
+    expect(old.status).toBe(400)
+    expect(d.store.saved).toEqual([])
+  })
+
+  it('refuses a stated length that is not a whole number (400)', async () => {
+    const response = await handleMarketResults(post({ date: TODAY, lines: [] }, { 'content-type': 'application/json', 'content-length': 'lots' }), deps('system'))
+    expect(response.status).toBe(400)
+  })
+
+  it('stops reading a body without a stated length once it passes the limit', async () => {
+    let pulled = 0
+    const chunk = new TextEncoder().encode('x'.repeat(64 * 1024))
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1
+        if (pulled > 1000) controller.close()
+        else controller.enqueue(chunk)
+      },
+    })
+    const request = new Request('https://zi.example/api/market/results', { method: 'POST', headers: { 'content-type': 'application/json' }, body: stream, duplex: 'half' } as RequestInit)
+    expect((await handleMarketResults(request, deps('system'))).status).toBe(413)
+    expect(pulled).toBeLessThan(40)
   })
 
   it('refuses a body that is not JSON by its content type (415)', async () => {
@@ -104,15 +127,15 @@ describe('what the results route accepts', () => {
     expect(d.store.saved).toEqual([])
   })
 
-  it('a failing table write is a 500 that says so, never a silent success', async () => {
+  it('a failing table write is named in the answer, never a silent success', async () => {
     const store = emptyStore()
     store.saveLookup = async () => {
       throw new Error('database gone')
     }
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const response = await handleMarketResults(post({ lines: [{ watch: 'w-1', listings: [] }] }), deps('system', store))
-    expect(response.status).toBe(500)
-    expect(await response.json()).toEqual({ ok: false, error: 'The market results could not be saved.' })
+    const response = await handleMarketResults(post({ date: TODAY, lines: [{ watch: 'w-1', listings: [] }] }), deps('system', store))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ ok: true, looked: 0, failed: ['w-1'] })
     expect(spy).toHaveBeenCalled()
     spy.mockRestore()
   })

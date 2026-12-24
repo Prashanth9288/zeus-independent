@@ -6,6 +6,7 @@ import {
   DAILY_QUOTA,
   dayOf,
   LOOKUP_HISTORY_DAYS,
+  lookupsOn,
   nextDates,
   POPULAR_WINDOW_DAYS,
   type DailyQueue,
@@ -27,20 +28,25 @@ export type StoredWatch = QueueWatch & {
   retailCheckedOn: string | null
 }
 
+/** One lookup's writes: the note (if any), the watch's new refresh days (if any) and the log row. */
+export type SavedLookup = { watchId: number; note: MarketNoteDraft | null; dates: RefreshDates | null; row: LookupRow }
+
 /** The tables the market job reads and writes. The real one is payloadMarketStore (store.ts). */
 export type MarketStore = {
   activeWatches(): Promise<StoredWatch[]>
   /** Enquiry clicks per watch since the given time (ISO). */
   clickCounts(sinceIso: string): Promise<Map<number, number>>
-  /** The lookup log from the given day on (YYYY-MM-DD). */
+  /** The lookup log from the given day on (YYYY-MM-DD). The rejected links (dropped) may be left out. */
   pastLookups(sinceDay: string): Promise<LookupRow[]>
-  saveNote(watchId: number, note: MarketNoteDraft): Promise<void>
-  saveDates(watchId: number, dates: RefreshDates): Promise<void>
-  saveLookup(row: LookupRow): Promise<void>
+  /** All or nothing (one transaction): a lookup is never logged without its note, nor its watch moved on without
+   *  its log row. */
+  saveLookup(lookup: SavedLookup): Promise<void>
 }
 
 export type ResultLine = { watch: string; listings: Listing[] }
 export type MarketResults = { lines: ResultLine[]; blocked: { watch: string; reason: string } | null }
+/** A delivery from the daily job: the results and the day of the queue they answer (YYYY-MM-DD, UTC). */
+export type MarketDelivery = MarketResults & { date: string }
 
 export type ResultsSummary = {
   date: string
@@ -48,13 +54,20 @@ export type ResultsSummary = {
   looked: number
   notes: number
   nothingWritten: number
-  /** Handles of lines that were not in today's queue (unknown, not due, already looked up, or after a block). */
+  /** Handles of lines that were not used: unknown, not live, not due, already looked up, past the day's quota, or
+   *  after a block. */
   ignored: string[]
+  /** Handles whose writes failed: nothing of theirs was saved, so they are taken again (the error is logged). */
+  failed: string[]
   blocked: boolean
 }
 
 /** Listings per line: far more than a dealer page shows, so a runaway collector is refused, not stored. */
 export const MAX_LISTINGS_PER_LINE = 200
+/** No watch is listed above this; a higher price is a collector bug and the delivery is refused. */
+export const MAX_LISTING_PRICE_USD = 100_000_000
+/** A rejected link is kept in the log only this long: enough to find the listing, never a runaway string. */
+export const MAX_STORED_LINK = 300
 const MAX_TEXT = 2048
 
 type Read<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -73,17 +86,28 @@ function readListing(value: unknown, where: string): Read<Listing> {
   if (extra !== undefined) return fail(`${where} has an unknown field "${extra.slice(0, 40)}"`)
   const { reference, modelKey, priceUsd, shownRetailUsd, url, seenOn } = value
   if (typeof priceUsd !== 'number' || !Number.isFinite(priceUsd)) return fail(`${where}.priceUsd must be a number`)
+  if (priceUsd > MAX_LISTING_PRICE_USD) return fail(`${where}.priceUsd is above ${MAX_LISTING_PRICE_USD}`)
   if (!isText(url)) return fail(`${where}.url must be text`)
   if (!optionalText(reference) || !optionalText(modelKey) || !optionalText(seenOn)) return fail(`${where}: reference, modelKey and seenOn must be text or null`)
   if (!optionalNumber(shownRetailUsd)) return fail(`${where}.shownRetailUsd must be a number or null`)
   return { ok: true, value: { reference: reference ?? null, modelKey: modelKey ?? null, priceUsd, shownRetailUsd: shownRetailUsd ?? null, url, seenOn: seenOn ?? null } }
 }
 
-/** Checks a results delivery: { lines: [{ watch, listings: [...] }], blocked?: { watch, reason } | null }. */
-export function readResults(body: unknown): Read<MarketResults> {
+const isCalendarDay = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  try {
+    return addDays(value, 0) === value
+  } catch {
+    return false
+  }
+}
+
+/** Checks a delivery: { date, lines: [{ watch, listings: [...] }], blocked?: { watch, reason } | null }. */
+export function readResults(body: unknown): Read<MarketDelivery> {
   if (!isObject(body)) return fail('The body must be an object.')
-  const extra = onlyKeys(body, ['lines', 'blocked'])
+  const extra = onlyKeys(body, ['date', 'lines', 'blocked'])
   if (extra !== undefined) return fail(`Unknown field "${extra.slice(0, 40)}".`)
+  if (!isCalendarDay(body.date)) return fail('date must be the queue\'s day, YYYY-MM-DD.')
   if (!Array.isArray(body.lines)) return fail('lines must be a list.')
   if (body.lines.length > DAILY_QUOTA) return fail(`At most ${DAILY_QUOTA} lines a day.`)
 
@@ -114,40 +138,62 @@ export function readResults(body: unknown): Read<MarketResults> {
     if (!isObject(b) || onlyKeys(b, ['watch', 'reason']) !== undefined || !isText(b.watch, 200) || !isText(b.reason, 500)) {
       return fail('blocked must be { watch, reason }.')
     }
+    if (handles.has(b.watch)) return fail('blocked names a watch that also has a line.')
     blocked = { watch: b.watch, reason: b.reason }
   }
-  return { ok: true, value: { lines, blocked } }
+  return { ok: true, value: { date: body.date, lines, blocked } }
 }
 
-async function queueFor(store: MarketStore, today: string): Promise<{ queue: DailyQueue; watches: StoredWatch[] }> {
+async function readTables(store: MarketStore, today: string) {
   const [watches, clicks, past] = await Promise.all([
     store.activeWatches(),
     store.clickCounts(`${addDays(today, -POPULAR_WINDOW_DAYS)}T00:00:00.000Z`),
     store.pastLookups(addDays(today, -LOOKUP_HISTORY_DAYS)),
   ])
-  return { queue: buildDailyQueue({ watches, clicks, past, today }), watches }
+  return { watches, clicks, past }
 }
 
 /** Today's queue, for the collector. */
 export async function planToday(store: MarketStore, today: string): Promise<DailyQueue> {
-  return (await queueFor(store, today)).queue
+  return buildDailyQueue({ ...(await readTables(store, today)), today })
 }
 
+const noteless = (w: StoredWatch, today: string, reason: string): LookupRow => ({
+  date: today,
+  watchId: w.id,
+  brandHandle: w.brandHandle,
+  reference: w.reference,
+  modelKey: w.modelKey,
+  scope: isModelCodeBrand(w.brandHandle) ? 'model' : 'reference',
+  outcome: 'blocked',
+  listingsFound: 0,
+  listingsMatched: 0,
+  listingsUsed: 0,
+  dropped: [],
+  nextLookupOn: null,
+  noteWritten: false,
+  reason,
+})
+
 /**
- * Writes one day's results. Only lines for watches in today's queue are used, so a second delivery of the same
- * results, or a line for a watch that is not due, changes nothing. A blocked line is logged once, at the watch
- * where the collector stopped; after it nothing more is taken that day.
+ * Writes one day's results. A line is used when its watch is due that day (whatever its place in the queue: clicks
+ * that arrive while the collector runs do not drop it), up to what is left of the day's quota. So a second delivery
+ * of the same results, or a line for a watch that is not due, changes nothing. Each lookup is saved on its own, all or
+ * nothing; one that fails is named in the summary and taken again, and the lines after it are still written. A
+ * blocked line is logged once, at the live watch where the collector stopped; after it nothing more is taken that day.
  */
 export async function recordResults(store: MarketStore, today: string, results: MarketResults): Promise<ResultsSummary> {
-  const { queue, watches } = await queueFor(store, today)
-  const inQueue = new Map(queue.items.map((item) => [item.watch, item]))
+  const { watches, clicks, past } = await readTables(store, today)
+  const due = buildDailyQueue({ watches, clicks, past, today, quota: Number.POSITIVE_INFINITY })
+  const inQueue = new Map(due.items.map((item) => [item.watch, item]))
   const byId = new Map(watches.map((w) => [w.id, w]))
-  const summary: ResultsSummary = { date: today, looked: 0, notes: 0, nothingWritten: 0, ignored: [], blocked: queue.blocked }
+  let left = Math.max(0, DAILY_QUOTA - lookupsOn(past, today))
+  const summary: ResultsSummary = { date: today, looked: 0, notes: 0, nothingWritten: 0, ignored: [], failed: [], blocked: due.blocked }
 
   for (const line of results.lines) {
     const item = inQueue.get(line.watch)
     const w = item ? byId.get(item.watchId) : undefined
-    if (!item || !w) {
+    if (!item || !w || left === 0) {
       summary.ignored.push(line.watch)
       continue
     }
@@ -164,36 +210,35 @@ export async function recordResults(store: MarketStore, today: string, results: 
       listings: line.listings,
       today,
     })
-    // The note first, then the watch's days, then the log row: if a write fails, the lookup is not logged and the
-    // watch is taken again (a note written twice on one day is harmless; a logged lookup without its note is not).
-    if (note) await store.saveNote(w.id, note)
-    await store.saveDates(w.id, nextDates(log.outcome, log.nextLookupOn, today))
-    await store.saveLookup({ ...log, watchId: w.id, noteWritten: note !== null, reason: null })
+    const row: LookupRow = {
+      ...log,
+      dropped: log.dropped.map((d) => ({ url: d.url.slice(0, MAX_STORED_LINK), reason: d.reason })),
+      watchId: w.id,
+      noteWritten: note !== null,
+      reason: null,
+    }
+    try {
+      await store.saveLookup({ watchId: w.id, note, dates: nextDates(log.outcome, log.nextLookupOn, today), row })
+    } catch (error) {
+      console.error(`[market] the lookup of ${w.handle} could not be saved; it is taken again`, error)
+      summary.failed.push(line.watch)
+      continue
+    }
+    left -= 1
     summary.looked += 1
     if (note) summary.notes += 1
     else summary.nothingWritten += 1
   }
 
   if (results.blocked) {
-    const item = queue.blocked ? undefined : inQueue.get(results.blocked.watch)
-    const w = item ? byId.get(item.watchId) : undefined
-    if (item && w) {
-      await store.saveLookup({
-        date: today,
-        watchId: w.id,
-        brandHandle: w.brandHandle,
-        reference: w.reference,
-        modelKey: w.modelKey,
-        scope: isModelCodeBrand(w.brandHandle) ? 'model' : 'reference',
-        outcome: 'blocked',
-        listingsFound: 0,
-        listingsMatched: 0,
-        listingsUsed: 0,
-        dropped: [],
-        nextLookupOn: null,
-        noteWritten: false,
-        reason: results.blocked.reason,
-      })
+    const w = due.blocked ? undefined : watches.find((x) => x.handle === results.blocked?.watch)
+    if (w) {
+      try {
+        await store.saveLookup({ watchId: w.id, note: null, dates: null, row: noteless(w, today, results.blocked.reason) })
+      } catch (error) {
+        console.error(`[market] the blocked run at ${w.handle} could not be saved`, error)
+        summary.failed.push(results.blocked.watch)
+      }
     } else {
       summary.ignored.push(results.blocked.watch)
     }

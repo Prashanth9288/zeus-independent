@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { Listing } from '@/domain/market-note'
 import {
@@ -7,6 +7,7 @@ import {
   buildDailyQueue,
   DAILY_QUOTA,
   MARKET_REFRESH_DAYS,
+  MAX_LISTING_PRICE_USD,
   nextDates,
   planToday,
   readResults,
@@ -204,50 +205,53 @@ describe('the next refresh days after a lookup', () => {
 describe('reading the collector result lines', () => {
   const listing = { reference: 'REF-1', modelKey: null, priceUsd: 10_000, url: 'https://dealer.example/1' }
 
-  it('accepts lines and an optional blocked line', () => {
-    expect(readResults({ lines: [{ watch: 'w-1', listings: [listing] }] })).toEqual({
+  it('accepts the queue’s day, lines and an optional blocked line', () => {
+    expect(readResults({ date: TODAY, lines: [{ watch: 'w-1', listings: [listing] }] })).toEqual({
       ok: true,
-      value: { lines: [{ watch: 'w-1', listings: [{ ...listing, shownRetailUsd: null, seenOn: null }] }], blocked: null },
+      value: { date: TODAY, lines: [{ watch: 'w-1', listings: [{ ...listing, shownRetailUsd: null, seenOn: null }] }], blocked: null },
     })
-    expect(readResults({ lines: [], blocked: { watch: 'w-2', reason: 'human check' } })).toMatchObject({
+    expect(readResults({ date: TODAY, lines: [], blocked: { watch: 'w-2', reason: 'human check' } })).toMatchObject({
       ok: true,
       value: { blocked: { watch: 'w-2', reason: 'human check' } },
     })
   })
 
+  const d = (body: Record<string, unknown>) => ({ date: TODAY, ...body })
   it.each([
     ['not an object', []],
-    ['no lines', {}],
-    ['an extra field', { lines: [], note: 'x' }],
-    ['a line without a watch', { lines: [{ listings: [] }] }],
-    ['listings not a list', { lines: [{ watch: 'w-1', listings: 'none' }] }],
-    ['a price that is text', { lines: [{ watch: 'w-1', listings: [{ ...listing, priceUsd: '10000' }] }] }],
-    ['a listing with an extra field', { lines: [{ watch: 'w-1', listings: [{ ...listing, seller: 'x' }] }] }],
-    ['a link that is not text', { lines: [{ watch: 'w-1', listings: [{ ...listing, url: 5 }] }] }],
-    ['the same watch twice', { lines: [{ watch: 'w-1', listings: [] }, { watch: 'w-1', listings: [] }] }],
-    ['more lines than the daily quota', { lines: Array.from({ length: DAILY_QUOTA + 1 }, (_, n) => ({ watch: `w-${n}`, listings: [] })) }],
-    ['a blocked line without a reason', { lines: [], blocked: { watch: 'w-1' } }],
+    ['no lines', d({})],
+    ['no day', { lines: [] }],
+    ['a day that is not a calendar day', { date: '10 March', lines: [] }],
+    ['an extra field', d({ lines: [], note: 'x' })],
+    ['a line without a watch', d({ lines: [{ listings: [] }] })],
+    ['listings not a list', d({ lines: [{ watch: 'w-1', listings: 'none' }] })],
+    ['a price that is text', d({ lines: [{ watch: 'w-1', listings: [{ ...listing, priceUsd: '10000' }] }] })],
+    ['a price no watch has', d({ lines: [{ watch: 'w-1', listings: [{ ...listing, priceUsd: MAX_LISTING_PRICE_USD + 1 }] }] })],
+    ['a listing with an extra field', d({ lines: [{ watch: 'w-1', listings: [{ ...listing, seller: 'x' }] }] })],
+    ['a link that is not text', d({ lines: [{ watch: 'w-1', listings: [{ ...listing, url: 5 }] }] })],
+    ['the same watch twice', d({ lines: [{ watch: 'w-1', listings: [] }, { watch: 'w-1', listings: [] }] })],
+    ['more lines than the daily quota', d({ lines: Array.from({ length: DAILY_QUOTA + 1 }, (_, n) => ({ watch: `w-${n}`, listings: [] })) })],
+    ['a blocked line without a reason', d({ lines: [], blocked: { watch: 'w-1' } })],
+    ['a block at a watch that also has a line', d({ lines: [{ watch: 'w-1', listings: [] }], blocked: { watch: 'w-1', reason: 'human check' } })],
   ])('refuses %s', (_label, body) => {
     expect(readResults(body)).toMatchObject({ ok: false, error: expect.any(String) })
   })
 })
 
 // An in-memory stand-in for the tables, so a whole week runs without a database.
-function memoryStore(watches: StoredWatch[], clicks: Map<number, number> = new Map()) {
+function memoryStore(watches: StoredWatch[], clicks: Map<number, number> = new Map(), failFor: Set<number> = new Set()) {
   const notes: Array<{ watchId: number; lowUsd: number; highUsd: number; date: string; sources: string[] }> = []
   const log: LookupRow[] = []
   const store: MarketStore = {
     activeWatches: async () => watches.filter((w) => w.status === 'active').map((w) => ({ ...w })),
     clickCounts: async () => new Map(clicks),
     pastLookups: async (sinceDay) => log.filter((r) => r.date >= sinceDay),
-    saveNote: async (watchId, note) => {
-      notes.push({ watchId, lowUsd: note.lowUsd, highUsd: note.highUsd, date: note.date, sources: note.sources })
-    },
-    saveDates: async (watchId, dates) => {
-      Object.assign(watches.find((w) => w.id === watchId)!, dates)
-    },
-    saveLookup: async (entry) => {
-      log.push(entry)
+    // All or nothing, as the real store's transaction is.
+    saveLookup: async ({ watchId, note, dates, row }) => {
+      if (failFor.has(watchId)) throw new Error('the watch could not be saved')
+      if (note) notes.push({ watchId, lowUsd: note.lowUsd, highUsd: note.highUsd, date: note.date, sources: note.sources })
+      if (dates) Object.assign(watches.find((w) => w.id === watchId)!, dates)
+      log.push(row)
     },
   }
   return { store, notes, log }
@@ -348,7 +352,7 @@ describe('writing the results', () => {
       ],
       blocked: null,
     })
-    expect(summary).toEqual({ date: TODAY, looked: 2, notes: 1, nothingWritten: 1, ignored: [], blocked: false })
+    expect(summary).toEqual({ date: TODAY, looked: 2, notes: 1, nothingWritten: 1, ignored: [], failed: [], blocked: false })
     expect(notes).toEqual([{ watchId: 1, lowUsd: 9_000, highUsd: 11_000, date: TODAY, sources: listingsFor(watches[0]).map((l) => l.url) }])
     expect(log.map((r) => [r.watchId, r.outcome, r.noteWritten, r.listingsFound])).toEqual([
       [1, 'range', true, 3],
@@ -381,5 +385,85 @@ describe('writing the results', () => {
     expect(log[0]).toMatchObject({ outcome: 'retail_only', noteWritten: true })
     expect(notes[0]).toMatchObject({ lowUsd: 20_000, highUsd: 20_000, sources: ['https://brand.example/ref-1'] })
     expect(one).toMatchObject({ nextRetailRefresh: '2027-05-09', nextMarketRefresh: null })
+  })
+})
+
+describe('what the review found (B-5.2)', () => {
+  it('a lookup whose save fails is not counted, leaves the watch due, and the lines after it are still written', async () => {
+    const watches = [stored(1, 'listed'), stored(2, 'listed'), stored(3, 'listed')]
+    const { store, notes, log } = memoryStore(watches, new Map(), new Set([2]))
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const summary = await recordResults(store, TODAY, {
+      lines: watches.map((w) => ({ watch: w.handle, listings: listingsFor(w) })),
+      blocked: null,
+    })
+    expect(summary).toMatchObject({ looked: 2, notes: 2, failed: ['w-2'] })
+    expect(error).toHaveBeenCalled()
+    error.mockRestore()
+    expect(notes.map((n) => n.watchId)).toEqual([1, 3])
+    expect(log.map((r) => r.watchId)).toEqual([1, 3])
+    expect((await planToday(store, TODAY)).items.map((i) => i.watch)).toEqual(['w-2'])
+  })
+
+  it('clicks that arrive while the collector runs do not drop a line from the day', async () => {
+    const watches = Array.from({ length: DAILY_QUOTA + 1 }, (_, n) => stored(n + 1, 'listed'))
+    const clicks = new Map<number, number>()
+    const { store, log } = memoryStore(watches, clicks)
+    const { items } = await planToday(store, TODAY)
+    expect(items).toHaveLength(DAILY_QUOTA)
+    const left = watches.find((w) => !items.some((i) => i.watchId === w.id))!
+    // The watch the plan left out becomes the most popular before the results arrive.
+    const later = memoryStore(watches, new Map([[left.id, 50]]))
+    later.log.push(...log)
+    const summary = await recordResults(later.store, TODAY, { lines: items.map((i) => ({ watch: i.watch, listings: [] })), blocked: null })
+    expect(summary).toMatchObject({ looked: DAILY_QUOTA, ignored: [] })
+  })
+
+  it('a second run the same day gets only what is left of the quota', async () => {
+    const watches = Array.from({ length: 60 }, (_, n) => stored(n + 1, 'listed'))
+    const { store } = memoryStore(watches)
+    const first = await planToday(store, TODAY)
+    await recordResults(store, TODAY, { lines: first.items.slice(0, 10).map((i) => ({ watch: i.watch, listings: listingsFor(i) })), blocked: null })
+    expect((await planToday(store, TODAY)).items).toHaveLength(DAILY_QUOTA - 10)
+    const extra = (await planToday(store, TODAY)).items.map((i) => ({ watch: i.watch, listings: [] }))
+    const more = watches.slice(50).map((w) => ({ watch: w.handle, listings: [] }))
+    const summary = await recordResults(store, TODAY, { lines: [...extra, ...more].slice(0, DAILY_QUOTA), blocked: null })
+    expect(summary.looked).toBe(DAILY_QUOTA - 10)
+  })
+
+  it('a block reported at a live watch outside the queue is still logged, and stops the day', async () => {
+    const watches = Array.from({ length: DAILY_QUOTA + 1 }, (_, n) => stored(n + 1, 'listed'))
+    const { store, log } = memoryStore(watches)
+    const { items } = await planToday(store, TODAY)
+    const outside = watches.find((w) => !items.some((i) => i.watchId === w.id))!
+    await recordResults(store, TODAY, { lines: [], blocked: { watch: outside.handle, reason: 'human check' } })
+    expect(log).toEqual([expect.objectContaining({ watchId: outside.id, outcome: 'blocked' })])
+    expect(await planToday(store, TODAY)).toMatchObject({ blocked: true, items: [] })
+  })
+
+  it('stores a rejected link shortened, so a runaway link cannot fill the log', async () => {
+    const w = stored(1, 'listed')
+    const { store, log } = memoryStore([w])
+    const long = `https://dealer.example/${'x'.repeat(1500)}`
+    await recordResults(store, TODAY, { lines: [{ watch: 'w-1', listings: [{ reference: 'OTHER', modelKey: null, priceUsd: 10_000, url: long }] }], blocked: null })
+    expect(log[0].dropped).toEqual([{ url: long.slice(0, 300), reason: 'reference_mismatch' }])
+  })
+
+  it('over 32 days a watch comes back when its refresh day or its no-data wait is over', async () => {
+    const watches = [stored(1, 'listed'), stored(2, 'quiet')]
+    const { store } = memoryStore(watches)
+    const seen: Record<string, string[]> = {}
+    for (let n = 0; n < 32; n++) {
+      const day = addDays('2027-01-01', n)
+      const { items } = await planToday(store, day)
+      if (items.length) seen[day] = items.map((i) => `${i.watch}:${i.due}`)
+      await recordResults(store, day, { lines: items.map((i) => ({ watch: i.watch, listings: i.brand === 'listed' ? listingsFor(i) : [] })), blocked: null })
+    }
+    expect(seen).toEqual({
+      '2027-01-01': ['w-1:new', 'w-2:new'],
+      // 30 days later: the range is due for its refresh; the no-data watch waited its 30 days.
+      // The no-data watch is no longer 'new': its due day is the end of its wait.
+      '2027-01-31': ['w-1:market', 'w-2:market'],
+    })
   })
 })
