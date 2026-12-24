@@ -29,6 +29,8 @@ from zi_importers.migrate.claims import claim_rows, exception_row
 _POLICY = Path(__file__).resolve().parents[3] / "src" / "domain" / "rules" / "brand-policy.json"
 _HANDLE = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+# The start of a list of objects, with any comment or Liquid tag between the bracket and the first object.
+_OBJECT_LIST = re.compile(r"\[(?:\s|/\*.*?\*/|//[^\n]*|\{%.*?%\})*\{", re.DOTALL)
 
 _TEXT = ("title", "subtitle", "reference", "collection", "case_material", "case_diameter_text", "case_text",
          "dial_colour", "strap", "movement", "calibre", "complications", "year_text", "description")
@@ -65,7 +67,9 @@ _BRAND_TEXT = {"name": "name", "country": "country", "origin": "origin", "founde
                "ownership": "ownership", "story": "story", "why_collectible": "whyCollectible",
                "production_note": "productionNote", "website": "website", "instagram_handle": "instagramHandle",
                "data_source_note": "dataSourceNote", "seo_title": "seoTitle", "seo_description": "seoDescription"}
-_BRAND_IGNORED = {"handle", "status", "ads_excluded", "excluded", "watches", "watches_2"}
+_BRAND_IGNORED = {"handle", "status", "watches", "watches_2"}
+# The store's own exclusion flags. brand-policy.json is what excludes; these are only reported.
+_STORE_FLAGS = ("excluded", "ads_excluded")
 _STORE_LINK = ("in_store_collection", "in_store_collection_id")
 
 
@@ -94,8 +98,27 @@ def _loaded(value: Any) -> Any:
     return value
 
 
+def _is_rich_text(value: Any) -> bool:
+    """Shopify's rich_text_field: a tree of nodes under a root."""
+    return isinstance(value, Mapping) and value.get("type") == "root"
+
+
+def _rich_words(node: Any) -> str:
+    """The words of one rich-text node: text joins as it was written, and each block gets its own line."""
+    if not isinstance(node, Mapping):
+        return ""
+    if node.get("type") == "text":
+        return str(node.get("value") or "")
+    parts = [_rich_words(child) for child in node.get("children") or []]
+    if node.get("type") in ("root", "list"):
+        return "\n".join(part for part in parts if part.strip())
+    return "".join(parts)
+
+
 def _text(value: Any) -> str:
     value = _loaded(value)
+    if _is_rich_text(value):
+        value = _rich_words(value)
     if isinstance(value, list):
         value = ", ".join(str(item).strip() for item in value if str(item).strip())
     if value is None or isinstance(value, (bool, dict)):
@@ -135,6 +158,13 @@ class _Report:
 
     def dropped(self, name: str, reason: str) -> None:
         self.add("dropped_value", name, reason)
+
+    def words(self, data: Mapping[str, Any], name: str) -> str:
+        """A field as plain text. A shape that holds no words is listed, never left out in silence."""
+        value = _loaded(data.get(name))
+        if isinstance(value, bool) or (isinstance(value, dict) and not _is_rich_text(value)):
+            self.dropped(name, "this is not text, so it was not copied")
+        return _text(value)
 
     def checked_text(self, name: str, value: str, *, price_holds: bool = False) -> str:
         """The text, or "" when it may not be copied. A description that quotes a price stays, and holds the watch."""
@@ -238,7 +268,7 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
 
     record: dict[str, Any] = {"handle": handle, "source_handle": handle, "brand": brand, "shopify_source": source}
     for name in _TEXT:
-        value = _text(data.get(name))
+        value = report.words(data, name)
         if value:
             value = report.checked_text(name, value, price_holds=name == "description")
         if value:
@@ -259,7 +289,7 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
                 else:
                     record[name] = number
     for name, choices in _CHOICES.items():
-        value = _text(data.get(name))
+        value = report.words(data, name)
         if value:
             choice = choices.get(value.lower().replace("_", " "))
             if choice:
@@ -267,7 +297,7 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
             else:
                 report.dropped(name, "not one of the known choices")
 
-    link = _text(data.get("source_url"))
+    link = report.words(data, "source_url")
     if link:
         if is_web_link(link):
             record["source_url"] = link
@@ -301,22 +331,55 @@ def normalize_metaobject(node: Mapping[str, Any], *, brands: Mapping[str, str],
                    visibility=(visibility_of or {}).get(brand, "unknown"))
 
 
-def _data_lists(text: str) -> list[dict]:
-    """Every list of objects written as JSON in a theme file."""
+def _span_end(text: str, start: int) -> int:
+    """Where the list opening at ``start`` ends, even when it is not valid JSON. It never runs past its script tag."""
+    depth, quote, position = 0, "", start
+    while position < len(text):
+        char = text[position]
+        if quote:
+            if char == "\\":
+                position += 1
+            elif char in (quote, "\n"):
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+            if depth == 0:
+                return position + 1
+        elif text.startswith("</script", position):
+            break
+        position += 1
+    return position
+
+
+def _data_lists(text: str) -> tuple[list[dict], list[int]]:
+    """Every object in a list written as JSON in a theme file, and where each list that lost something starts."""
     decoder = json.JSONDecoder()
     found: list[dict] = []
+    broken: list[int] = []
     position = 0
     while True:
         start = text.find("[", position)
         if start < 0:
-            return found
+            return found, broken
         try:
             value, end = decoder.raw_decode(text, start)
         except ValueError:
-            position = start + 1
+            if _OBJECT_LIST.match(text, start):
+                # Its inside is not searched: an inner list (a watch's images) would be taken for a list of watches.
+                broken.append(start)
+                position = _span_end(text, start)
+            else:
+                position = start + 1
             continue
-        if isinstance(value, list) and value and all(isinstance(item, dict) for item in value):
-            found.extend(value)
+        objects = [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+        if objects:
+            found.extend(objects)
+            if len(objects) != len(value):
+                broken.append(start)
             position = end
         else:
             position = start + 1
@@ -324,11 +387,14 @@ def _data_lists(text: str) -> list[dict]:
 
 def normalize_snippet(text: str, brand: str, *, visibility: str = "unknown") -> tuple[list[dict], list[dict]]:
     """The watches of one theme data file (``snippets/zi-data-<brand>.liquid``)."""
-    items = _data_lists(text)
-    if not items:
+    items, broken = _data_lists(text)
+    if not items and not broken:
         reason = "no watch list could be read from this brand's theme file"
         return [], [exception_row("unreadable_file", brand, None, None, reason, watch_count=None)]
-    records, rows = [], []
+    records: list[dict] = []
+    reason = "a list of watches in this theme file could not be read, in whole or in part"
+    rows = [exception_row("unreadable_file", brand, None, None, reason, watch_count=None,
+                          value=f"line {text.count(chr(10), 0, start) + 1}") for start in broken]
     for item in items:
         data = {_snake(str(key)): value for key, value in item.items() if value not in (None, "")}
         record, found = _record(data, handle=_text(data.get("handle")), brand=brand, source="theme_file",
@@ -366,7 +432,7 @@ def normalize_brand(node: Mapping[str, Any], *, facts: Iterable[Mapping[str, Any
     brand: dict[str, Any] = {"handle": handle, "sourceHandle": handle, "shopifySource": "metaobject",
                              "shopifyVisibility": _VISIBILITY.get(status, "unknown")}
     for name, key in _BRAND_TEXT.items():
-        value = _text(data.get(name))
+        value = report.words(data, name)
         if value:
             value = value if name == "name" else report.checked_text(name, value)
         if value:
@@ -381,7 +447,13 @@ def normalize_brand(node: Mapping[str, Any], *, facts: Iterable[Mapping[str, Any
         report.add("owner_field", "tier", "only the owner sets the tier", value=_text(data["tier"]) or None)
     if "under_retail" in data:
         report.add("claim", "under_retail", "a badge; the owner decides", wording=_text(data["under_retail"]) or None)
-    for name in sorted(set(data) - set(_BRAND_TEXT) - set(_STORE_LINK) - _BRAND_IGNORED - {"tier", "under_retail"}):
+    for name in _STORE_FLAGS:
+        value = report.words(data, name)
+        if value and value.lower() not in ("false", "0"):
+            report.add("owner_field", name, "the store sets this flag; the owner decides what it means for the brand",
+                       value=value, watch_count=None)
+    handled = {*_BRAND_TEXT, *_STORE_LINK, *_STORE_FLAGS, *_BRAND_IGNORED, "tier", "under_retail"}
+    for name in sorted(set(data) - handled):
         report.add("unknown_field", name, "this field is not copied: nothing says what it is", watch_count=None)
     brand["facts"] = _facts(facts, report)
     return brand, report.rows
@@ -441,20 +513,29 @@ def normalise_export(root: str | Path) -> Result:
     refs: dict[str, str] = {}
     brands: dict[str, dict] = {}
     rows: list[dict] = []
+    used_facts: set[int] = set()
     for node in brand_nodes:
         handle = str(node.get("handle") or "")
         refs[handle] = refs[str(node.get("id"))] = handle
         if handle in excluded:
             continue
-        own = [fact for fact in fact_nodes if _fields(fact).get("brand") in (handle, node.get("id"))]
-        brand, found = normalize_brand(node, facts=own)
+        own = [at for at, fact in enumerate(fact_nodes) if refs.get(_text(_fields(fact).get("brand"))) == handle]
+        brand, found = normalize_brand(node, facts=[fact_nodes[at] for at in own])
         rows.extend(found)
         if brand:
             brands[handle] = brand
+            used_facts.update(own)
+
+    for at, fact in enumerate(fact_nodes):
+        if at not in used_facts:
+            ref = _text(_fields(fact).get("brand"))
+            rows.append(exception_row("dropped_value", refs.get(ref), str(fact.get("handle") or ""), "facts",
+                                      "no brand in the output uses this fact", value=ref or None))
 
     visibility = {handle: brand["shopifyVisibility"] for handle, brand in brands.items()}
     candidates: list[dict] = []
-    for node in _nodes(root, "zi_watch"):
+    watch_nodes = _nodes(root, "zi_watch")
+    for node in watch_nodes:
         record, found = normalize_metaobject(node, brands=refs, visibility_of=visibility)
         rows.extend(found)
         if record:
@@ -482,9 +563,11 @@ def normalise_export(root: str | Path) -> Result:
         reason = "an excluded brand is never imported or shown"
         rows.append(exception_row("excluded_brand", brand_handle, None, None, reason, watch_count=count))
 
+    # A real export names the watch by its metaobject id, not by its handle.
+    handle_of = {str(node.get("id")): str(node.get("handle") or "") for node in watch_nodes}
     for node in _nodes(root, "zi_price_point"):
         watch, point = _price_point(node)
-        record = taken.get(watch)
+        record = taken.get(handle_of.get(watch, watch))
         if record is None or point is None:
             reason = "a price point needs a watch in the export, a kind, US dollars, a date and a web link"
             rows.append(exception_row("dropped_value", record["brand"] if record else None, str(node.get("handle") or ""),

@@ -184,3 +184,14 @@ files. Functions: `normalise_export(folder)`, `normalize_brand(node, facts=...)`
 
 No line of either `.jsonl` file has a status, badge or percentage field. A text that makes such a claim is left out and
 listed. `in_store_collection` is dropped and listed for Patek Philippe and Audemars Piguet.
+
+Nothing is left out in silence:
+
+- Formatted (rich) text is copied as plain words, each paragraph, heading and list item on its own line. Any other
+  object, or true or false, where words belong is a `dropped_value` row.
+- A list in a theme file that cannot be read gets an `unreadable_file` row with its line in `value`, and nothing inside
+  it is read.
+- A fact that no brand in the output uses is a `dropped_value` row.
+- A price point may name its watch by metaobject id or by handle.
+- The store's `excluded` and `ads_excluded` flags, when on, are `owner_field` rows. What excludes a brand is still
+  `src/domain/rules/brand-policy.json`.

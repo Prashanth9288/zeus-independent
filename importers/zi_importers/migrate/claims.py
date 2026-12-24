@@ -26,20 +26,31 @@ HOLD_TEXT = "description quotes a price not yet checked"
 EXCEPTION_COLUMNS = ("kind", "brand", "handle", "field", "value", "reason", "wording", "watch_count")
 _COUNT_COLUMN = "watch_count"
 
+# An amount: digits with , . or ' between them (the Swiss write 12'500), or a space before a group of three.
+_AMOUNT = r"\d(?:[\d,.'\u2019]|\s(?=\d{3}\b))*"
+_SIGN = r"[$\u20ac\u00a3\u20b9\u00a5]"
+_CODE = r"(?:USD|EUR|CHF|GBP|INR|JPY|AED|HKD|SGD|AUD|CAD|CNY)"
+
 _PRICES = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
-        r"[$\u20ac\u00a3\u20b9\u00a5]\s?\d[\d,.]*",
-        r"\b(?:USD|EUR|CHF|GBP|INR|JPY|AED|HKD|SGD|AUD|CAD|CNY|Rs\.?)\s?\d[\d,.]*",
-        r"\b\d[\d,.]*\s?(?:USD|EUR|CHF|GBP|INR|JPY|AED|lakhs?|crores?|dollars|euros|francs|rupees)\b",
-        r"\b(?:price|prices|priced|retails?|retailed|msrp|mrp|costs?)\b[^.!?]{0,40}?(?:\d{1,3}(?:[, ]\d{3})+|\d{3,})",
+        # A sign or a currency before the amount, then after it.
+        rf"{_SIGN}\s?{_AMOUNT}",
+        rf"(?:\b(?:{_CODE}|Rs\.?|SFr\.?)|\bFr\.)\s?{_AMOUNT}",
+        rf"\b{_AMOUNT}\s?{_SIGN}",
+        rf"\b{_AMOUNT}[-\u2013\u2014]?\s?"
+        r"(?:(?:USD|EUR|CHF|GBP|INR|JPY|AED|SFr|lakhs?|crores?|dollars|euros|(?:swiss\s+)?francs|rupees)\b|Fr\.)",
+        # A price word, then a number. "45k" counts, "18k gold" is the metal.
+        r"\b(?:price|prices|priced|retails?|retailed|msrp|mrp|rrp|costs?)\b[^.!?]{0,40}?"
+        r"(?:\d{1,3}(?:[, '\u2019]\d{3})+|\d{3,}|\d{1,3}(?:\.\d+)?\s?k\b(?!\s*(?:\w+\s+)?gold))",
+        r"\basking\s+(?:(?:price|of|is|about|around)\s+){0,2}\d{1,3}(?:[,.'\u2019]\d{3})*\s?k?\b",
     )
 )
 
 _CLAIMS = {
     kind: re.compile(pattern, re.IGNORECASE)
     for kind, pattern in {
-        "under_retail": r"\b(?:under|below)\s+(?:the\s+)?(?:retail|list\s+price|msrp|mrp)\b",
+        "under_retail": r"\b(?:under|below|less\s+than)\s+(?:the\s+)?(?:retail|list\s+price|msrp|mrp|rrp)\b",
         "percentage": r"\b\d{1,3}\s?(?:%|percent\b)\s*(?:off|under|below|less|discount|cheaper|saving)\w*"
         r"|\b(?:discount|save|saving)\w*\b[^.!?]{0,15}?\d{1,3}\s?(?:%|percent\b)",
         "dealer": r"\b(?:authori[sz]ed\s+(?:dealer|retailer|reseller)|official\s+(?:dealer|retailer|partner))\b",
