@@ -110,7 +110,10 @@ function page(over: Partial<WatchPage> = {}, brandOver: Record<string, unknown> 
   }
 }
 
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  document.body.innerHTML = ''
+})
 
 describe('wording.ts holds every approved sentence', () => {
   it('has the sentences the guide names, word for word', () => {
@@ -131,14 +134,18 @@ describe('wording.ts holds every approved sentence', () => {
     expect(WATCH_MODEL_SCOPE_LABEL).toBe(wording.MODEL_SCOPE_LABEL)
   })
 
-  it('no other file under src/features or src/app writes these sentences itself', () => {
+  it('no other file under src/ writes these sentences itself', () => {
     const files = (dir: string): string[] =>
       readdirSync(dir).flatMap((name) => {
         const path = join(dir, name)
-        return statSync(path).isDirectory() ? files(path) : /\.(tsx?|jsx?)$/.test(name) ? [path] : []
+        if (statSync(path).isDirectory()) return name === 'migrations' ? [] : files(path)
+        return /\.(tsx?|jsx?|mjs)$/.test(name) && name !== 'payload-types.ts' ? [path] : []
       })
-    const root = process.cwd()
-    const own = join(root, 'src', 'features', 'legal', 'wording.ts')
+    const src = join(process.cwd(), 'src')
+    const own = join(src, 'features', 'legal', 'wording.ts')
+    // The one allowed copy: domain code may not import a feature, so the market-note rule keeps its own label, and
+    // the test above pins it equal to wording.ts.
+    const domainLabel = join(src, 'domain', 'market-note', 'rules.ts')
     const sentences = [
       wording.WRITTEN_QUOTE_LINE,
       wording.RETAIL_PRICE_LABEL,
@@ -146,17 +153,22 @@ describe('wording.ts holds every approved sentence', () => {
       wording.ESTIMATE_DISCLAIMER,
       wording.MODEL_SCOPE_LABEL,
     ]
-    const hits = [...files(join(root, 'src', 'features')), ...files(join(root, 'src', 'app'))]
+    const hits = files(src)
       .filter((path) => path !== own)
-      .filter((path) => sentences.some((s) => readFileSync(path, 'utf8').includes(s)))
+      .filter((path) => {
+        const body = readFileSync(path, 'utf8')
+        return sentences.some((s) => body.includes(s) && !(path === domainLabel && s === wording.MODEL_SCOPE_LABEL))
+      })
     expect(hits).toEqual([])
   })
 })
 
 describe('LegalNotice and LegalFooter', () => {
   it('LegalNotice shows the disclaimer, the written-quote line and the duties notice as real text', () => {
-    const html = renderToStaticMarkup(<legal.LegalNotice />)
-    for (const s of [wording.ESTIMATE_DISCLAIMER, wording.WRITTEN_QUOTE_LINE, wording.DUTIES_NOTICE]) expect(html).toContain(s)
+    // Server markup, read back as text, so a quote mark or & in counsel's wording cannot fail the check.
+    document.body.innerHTML = renderToStaticMarkup(<legal.LegalNotice />)
+    for (const s of [wording.ESTIMATE_DISCLAIMER, wording.WRITTEN_QUOTE_LINE, wording.DUTIES_NOTICE])
+      expect(screen.getByText(s)).toBeTruthy()
   })
 
   it('LegalFooter is the page footer and carries the same three lines, with no trust list while none is confirmed', () => {
@@ -174,9 +186,10 @@ describe('LegalNotice and LegalFooter', () => {
 })
 
 describe('the watch page', () => {
-  it('shows the disclaimer, the written-quote line and the duties notice', () => {
-    const html = renderToStaticMarkup(<WatchDetail page={page()} />)
-    for (const s of [wording.ESTIMATE_DISCLAIMER, wording.WRITTEN_QUOTE_LINE, wording.DUTIES_NOTICE]) expect(html).toContain(s)
+  it('shows the disclaimer, the written-quote line and the duties notice in the server markup', () => {
+    document.body.innerHTML = renderToStaticMarkup(<WatchDetail page={page()} />)
+    for (const s of [wording.ESTIMATE_DISCLAIMER, wording.WRITTEN_QUOTE_LINE, wording.DUTIES_NOTICE])
+      expect(screen.getByText(s)).toBeTruthy()
   })
 
   it('labels the retail price and gives its date', () => {
@@ -192,6 +205,14 @@ describe('the watch page', () => {
     const line = text(screen.getByText(/Retail price/).closest('p')!.textContent)
     expect(line).toContain(wording.RETAIL_PRICE_LABEL)
     expect(line).toContain(wording.UNDATED_PRICE)
+  })
+
+  it('treats a date that is only spaces as no date', () => {
+    const p = page()
+    render(<WatchDetail page={{ ...p, watch: { ...p.watch, retailPriceAsOfText: '   ' } }} />)
+    const line = text(screen.getByText(/Retail price/).closest('p')!.textContent)
+    expect(line).toContain(wording.UNDATED_PRICE)
+    expect(line).not.toContain('as of')
   })
 })
 

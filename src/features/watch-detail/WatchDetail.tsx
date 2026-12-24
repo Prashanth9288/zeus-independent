@@ -123,7 +123,7 @@ export function WatchDetail({ page }: { page: WatchPage }) {
   const note = page.marketNote ?? null
   const underRetail = underRetailLine(watch, brand)
   const stock = stockLinkFor(brand)
-  const retailDay = watch.retailPriceAsOfText
+  const retailDay = watch.retailPriceAsOfText?.trim() || null
   return (
     <article>
       <OpenWatchTracker brand={brand.handle} watch={watch.handle} />
