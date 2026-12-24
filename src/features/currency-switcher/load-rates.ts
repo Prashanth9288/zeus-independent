@@ -2,6 +2,8 @@
 
 // The pages' one read of the stored rates. It is a 'use server' file on purpose: code in the browser that imports this
 // feature gets only a reference to it, never the database code. It takes nothing and returns what the page shows.
+// Every export of a 'use server' file is a public POST endpoint that anyone can call with any input. Keep loadRates the
+// only export, with no parameters (a unit test checks both).
 import { unstable_cache } from 'next/cache'
 
 import type { Rate } from '@/domain/currency'

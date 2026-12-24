@@ -170,6 +170,31 @@ describe('useMoneyText, for a price inside a plain string such as a chart label'
     render(<Label />)
     expect(label()).toBe('2025 USD 10,000')
   })
+
+  it.each([null, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1])(
+    'writes nothing for %s, as Money does: a blank price stays blank',
+    (usd) => {
+      function Amount() {
+        const money = useMoneyText()
+        return <p data-testid="amount">{money(usd)}</p>
+      }
+      render(
+        <CurrencyProvider rates={RATES}>
+          <Amount />
+        </CurrencyProvider>,
+      )
+      expect(screen.getByTestId('amount').textContent).toBe('')
+    },
+  )
+})
+
+// Every export of a 'use server' file is a public POST endpoint, so this one stays at a single export with no input.
+describe('load-rates.ts, the one Server Action of the feature', () => {
+  it('exports only loadRates, which takes no arguments', async () => {
+    const actions = await import('@/features/currency-switcher/load-rates')
+    expect(Object.keys(actions)).toEqual(['loadRates'])
+    expect(actions.loadRates.length).toBe(0)
+  })
 })
 
 describe('the feature can be imported by code that runs in the browser', () => {
