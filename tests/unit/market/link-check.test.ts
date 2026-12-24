@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   isPublicAddress,
+  linkCheckJob,
   makePinnedSend,
   pinnedSend,
   LINK_CHECK_AGENT,
@@ -349,5 +350,28 @@ describe('review: the request the server makes itself', () => {
     } finally {
       server.close()
     }
+  })
+})
+
+describe('review: linkCheckJob keeps only rows for addresses the catalogue holds', () => {
+  it('removes the row of an address no table holds, and skips the stored row blocked today', async () => {
+    const photo = 'https://cdn.shopify.com/s/files/1/0001/2345/6789/files/a.jpg'
+    const stored = [
+      { id: 1, url: photo, kind: 'photo', state: 'blocked', status: 429, reason: 'refused (HTTP 429)', lastChecked: '2027-03-10T01:00:00.000Z' },
+      { id: 2, url: 'https://cdn.shopify.com/s/files/1/0001/2345/6789/files/gone.jpg', kind: 'photo', state: 'broken', status: 404, reason: 'HTTP 404', lastChecked: '2027-03-09T01:00:00.000Z' },
+    ]
+    const calls: string[] = []
+    const payload = {
+      find: async ({ collection }: { collection: string }) => ({
+        docs: collection === 'link-checks' ? stored : collection === 'images' ? [{ url: photo }] : [],
+      }),
+      create: async () => calls.push('create'),
+      update: async ({ id }: { id: number }) => calls.push(`update ${id}`),
+      delete: async ({ where }: { where: { id: { in: number[] } } }) => calls.push(`delete ${where.id.in.join(',')}`),
+    }
+    const result = await linkCheckJob(payload as never, { send: (async () => new Response(null, { status: 200, headers: { 'content-type': 'image/jpeg' } })) as typeof fetch, now: () => new Date('2027-03-10T09:00:00Z') })
+    // The stored blocked row is today's, so the photo is not asked again (the previous mapping works).
+    expect(result).toMatchObject({ checked: 0, skipped: 1, removed: 1 })
+    expect(calls).toEqual(['delete 2'])
   })
 })

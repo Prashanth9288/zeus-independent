@@ -16,8 +16,6 @@ export const LinkChecks: CollectionConfig = {
   },
   access: { read: signedInStaff, create: nobody, update: nobody, delete: nobody },
   disableDuplicate: true,
-  // Not audited (src/hooks/audit.ts): only the job writes it, and every run changes every row's lastChecked.
-  custom: { audit: false },
   defaultSort: '-lastChecked',
   fields: [
     { name: 'url', type: 'text', required: true, unique: true, index: true, admin: { readOnly: true } },

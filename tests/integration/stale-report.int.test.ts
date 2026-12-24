@@ -72,16 +72,18 @@ describe('the daily job and the report', () => {
     expect(again.docs.map((d) => [d.state, d.status, String(d.lastChecked).slice(0, 10)])).toEqual([['ok', 200, '2027-03-11']])
   })
 
-  it('removes the rows of addresses the catalogue no longer holds, and writes no audit row', async () => {
-    // The rows made by hand in the access tests above hold addresses no table holds.
-    const before = await payload.find({ collection: 'link-checks', where: { url: { in: ['https://example.com/owner', 'https://example.com/system'] } }, overrideAccess: true })
-    expect(before.totalDocs).toBe(2)
+  it('removes the rows of addresses the catalogue no longer holds, and keeps the others', async () => {
+    // A row for an address no table holds (a photo replaced since the last run, say).
+    const GONE = 'https://www.example-auctions.com/lot/b54-gone'
+    await payload.create({
+      collection: 'link-checks',
+      data: { url: GONE, kind: 'source', state: 'broken', status: 404, reason: 'HTTP 404', lastChecked: '2027-03-10T03:00:00.000Z' },
+      overrideAccess: true,
+    })
     const result = await linkCheckJob(payload, { ...quick, send: web(404), now: () => new Date('2027-03-11T04:00:00Z') })
-    expect(result.removed).toBeGreaterThanOrEqual(2)
-    const after = await payload.find({ collection: 'link-checks', where: { url: { in: ['https://example.com/owner', 'https://example.com/system'] } }, overrideAccess: true })
-    expect(after.totalDocs).toBe(0)
-    const audited = await payload.find({ collection: 'audit-events', where: { entity: { equals: 'link-checks' } }, overrideAccess: true })
-    expect(audited.totalDocs).toBe(0)
+    expect(result.removed).toBe(1)
+    const rows = await payload.find({ collection: 'link-checks', where: { url: { in: [GONE, DEAD] } }, overrideAccess: true })
+    expect(rows.docs.map((d) => d.url)).toEqual([DEAD])
   })
 
   it('the report, read as a sales user, shows the due note, the broken link and the brand with no anchor data', async () => {

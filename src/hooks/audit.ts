@@ -167,10 +167,8 @@ export const auditAfterDelete: CollectionAfterDeleteHook = async ({ collection, 
   return doc
 }
 
-// B-5.4: a table written only by a server job, never by a person, opts out with custom.audit === false (link-checks:
-// one row per address, changed every day, would bury the change history). Only an explicit false opts out.
 const audited = (collection: CollectionConfig): boolean =>
-  collection.slug !== AUDIT_SLUG && !collection.slug.startsWith('payload-') && collection.custom?.audit !== false
+  collection.slug !== AUDIT_SLUG && !collection.slug.startsWith('payload-')
 
 /** The plugin: every editable table gets both hooks after its own; the collection objects passed in are not changed. */
 export const auditPlugin: Plugin = (config) => ({

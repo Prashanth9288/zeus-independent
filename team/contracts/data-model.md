@@ -111,9 +111,8 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
 
 - **Every editable table is audited, Person A's included**, by a plugin (`src/hooks/audit.ts`, registered in
   `src/plugins/index.ts`): no collection file adds or edits audit hooks, and a new table in `registry-a.ts` or
-  `registry-b.ts` is audited without any change here. Not audited: `audit-events` itself, Payload's own
-  `payload-*` tables, and a table whose config says `custom: { audit: false }`: only `link-checks` (B-5.4), which no
-  person can write and whose every row changes on each daily run.
+  `registry-b.ts` is audited without any change here. Not audited: `audit-events` itself and Payload's own
+  `payload-*` tables.
 - **What a row holds:** only the fields that changed (`diffDocs`), never `id`, `createdAt` or `updatedAt`. A linked
   record is compared and stored by its id. A create lists each field as `{ from: null, to: value }`, a delete as
   `{ from: value, to: null }`. A save that changes nothing writes no row. `password`, `hash`, `salt`, `apiKey`,
@@ -132,7 +131,8 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
 - **One row per address**, written only by the daily link check (`src/server/monitoring/link-check.ts`,
   `linkCheckJob`). Through the API or the admin nobody creates, edits or deletes a row; staff who may read the
   catalogue read it. The stale-data report (`/admin/stale-data`) shows every row that is not `ok`. A run removes the
-  rows of addresses the catalogue no longer holds. Not audited (see the audit log above).
+  rows of addresses the catalogue no longer holds. Audited like every table: each run adds one audit row per address
+  it saves (held for the owner: B-5.4 evidence, ruling 3).
 - **Which addresses:** every photo the pages may show (`images.url`, a taken-down photo left out) and every source
   link of `market-notes.sources`, `facts.sourceUrl`, `price-points.sourceUrl`, `value-history.source` and
   `watches.retailSourceUrl`.
