@@ -38,6 +38,13 @@ export type BrandSummary = {
   seoTitle: string | null
   seoDescription: string | null
   referenceCount: number
+  // B-2.3 (contract C15, underRetailLine): the brand's "under retail" badge switch and whether the owner ticked its
+  // evidence (D7). Optional, so the B-1.4 stand-ins and older callers stay valid; missing means off.
+  underRetail?: boolean
+  underRetailVerified?: boolean
+  // B-2.6: the brand's in-store stock page, when it has one. The watch page shows it only where the brand policy
+  // allows a stock link (never Patek Philippe or Audemars Piguet, rule R3). Optional; missing means none.
+  stockUrl?: string | null
 }
 
 export type CollectionSummary = { handle: string; name: string }
@@ -110,11 +117,31 @@ export type WatchDetailData = WatchCard &
     lastChecked: string | null
   }
 
+export type MarketBasis = 'brand_list_price' | 'auction_results' | 'dealer_listings' | 'mixed'
+
+// B-2.6: the latest market note of a watch (PRD 7.1, market-notes), as the watch page shows it. `date` is the
+// calendar day, YYYY-MM-DD. `scope` 'model' means the note covers the whole model in all its versions.
+export type MarketNoteView = {
+  lowUsd: number | null
+  highUsd: number | null
+  date: string
+  basis: MarketBasis
+  sources: string[]
+  position: 'above' | 'around' | 'below' | null
+  scope: 'reference' | 'model' | null
+}
+
+// B-2.6: one stored yearly price (value-history); the value chart draws exactly these, nothing between or beyond.
+export type ValuePoint = { year: number; usd: number }
+
 export type WatchPage = {
   brand: BrandSummary
   watch: WatchDetailData
   photos: Photo[]
   otherVersions: WatchCard[]
+  // B-2.6, optional (contract C7: Phase 2 only adds optional fields): missing means none.
+  marketNote?: MarketNoteView | null
+  valueHistory?: ValuePoint[]
 }
 
 export type RedirectRow = { kind: 'brand' | 'watch'; from: string; to: string }

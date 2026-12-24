@@ -1,0 +1,142 @@
+{
+  "_about": "A SYNTHETIC sample of what the Shopify Admin GraphQL API returns for the read-only export (A-1.4). Every name, handle and value is made up (brand 'Sample Atelier' and so on). The shapes follow shopify.dev as read on 15 December 2026; they were NOT copied from the live store, because the read-only values reach A only at O-1.2. The real export (A-1.9) is what checks these shapes against the live store.",
+  "shop_name": "Sample Atelier Store",
+  "scopes": ["read_files", "read_metaobjects", "read_themes"],
+  "theme": { "id": "gid://shopify/OnlineStoreTheme/1001", "name": "Sample live theme", "role": "MAIN" },
+  "theme_files": {
+    "layout/theme.liquid": "<html>{{ content_for_layout }}</html>\n",
+    "snippets/other.liquid": "{% comment %}not a ZI data file{% endcomment %}\n",
+    "snippets/zi-data-sample-atelier.liquid": "{% assign zi_brand = 'sample-atelier' %}\n{% assign zi_note = 'sample one' %}\n",
+    "snippets/zi-data-sample-forge.liquid": "{% assign zi_brand = 'sample-forge' %}\n",
+    "snippets/zi-data-sample-works.liquid": "{% assign zi_brand = 'sample-works' %}\n",
+    "sections/zi-brand.liquid": "{%- comment -%} sample: link bases and the under retail list {%- endcomment -%}\n{% assign zi_bases = 'sample-atelier|https://example.com/sample-atelier' %}\n",
+    "sections/zi-watch.liquid": "{%- comment -%} sample watch section {%- endcomment -%}\n"
+  },
+  "metaobject_definitions": [
+    { "type": "designer", "name": "Designer" },
+    { "type": "zi_brand", "name": "ZI brand" },
+    { "type": "zi_fact", "name": "ZI fact" },
+    { "type": "zi_price_point", "name": "ZI price point" },
+    { "type": "zi_watch", "name": "ZI watch" }
+  ],
+  "metaobjects": {
+    "zi_brand": [
+      {
+        "id": "gid://shopify/Metaobject/1",
+        "handle": "sample-atelier",
+        "type": "zi_brand",
+        "updatedAt": "2026-12-01T10:00:00Z",
+        "fields": [
+          { "key": "name", "value": "Sample Atelier", "type": "single_line_text_field" },
+          { "key": "country", "value": "Switzerland", "type": "single_line_text_field" }
+        ]
+      },
+      {
+        "id": "gid://shopify/Metaobject/2",
+        "handle": "sample-forge",
+        "type": "zi_brand",
+        "updatedAt": "2026-12-01T10:05:00Z",
+        "fields": [{ "key": "name", "value": "Sample Forge", "type": "single_line_text_field" }]
+      },
+      {
+        "id": "gid://shopify/Metaobject/3",
+        "handle": "sample-works",
+        "type": "zi_brand",
+        "updatedAt": "2026-12-01T10:10:00Z",
+        "fields": [{ "key": "name", "value": "Sample Works", "type": "single_line_text_field" }]
+      }
+    ],
+    "zi_watch": [
+      {
+        "id": "gid://shopify/Metaobject/11",
+        "handle": "sample-atelier-ref-1",
+        "type": "zi_watch",
+        "updatedAt": "2026-12-02T09:00:00Z",
+        "fields": [
+          { "key": "title", "value": "Sample Chronograph", "type": "single_line_text_field" },
+          { "key": "reference", "value": "SA-1", "type": "single_line_text_field" },
+          { "key": "brand", "value": "sample-atelier", "type": "single_line_text_field" }
+        ]
+      },
+      {
+        "id": "gid://shopify/Metaobject/12",
+        "handle": "sample-atelier-ref-2",
+        "type": "zi_watch",
+        "updatedAt": "2026-12-02T09:05:00Z",
+        "fields": [
+          { "key": "title", "value": "Sample Diver", "type": "single_line_text_field" },
+          { "key": "reference", "value": "SA-2", "type": "single_line_text_field" },
+          { "key": "brand", "value": "sample-atelier", "type": "single_line_text_field" }
+        ]
+      },
+      {
+        "id": "gid://shopify/Metaobject/13",
+        "handle": "sample-forge-ref-1",
+        "type": "zi_watch",
+        "updatedAt": "2026-12-02T09:10:00Z",
+        "fields": [
+          { "key": "title", "value": "Sample Field Watch", "type": "single_line_text_field" },
+          { "key": "reference", "value": "SF-1", "type": "single_line_text_field" },
+          { "key": "brand", "value": "sample-forge", "type": "single_line_text_field" }
+        ]
+      }
+    ],
+    "zi_fact": [
+      {
+        "id": "gid://shopify/Metaobject/21",
+        "handle": "sample-atelier-founded",
+        "type": "zi_fact",
+        "updatedAt": "2026-12-03T08:00:00Z",
+        "fields": [
+          { "key": "brand", "value": "sample-atelier", "type": "single_line_text_field" },
+          { "key": "label", "value": "Founded", "type": "single_line_text_field" },
+          { "key": "value", "value": "1900 (made-up)", "type": "single_line_text_field" }
+        ]
+      },
+      {
+        "id": "gid://shopify/Metaobject/22",
+        "handle": "sample-forge-workshop",
+        "type": "zi_fact",
+        "updatedAt": "2026-12-03T08:05:00Z",
+        "fields": [
+          { "key": "brand", "value": "sample-forge", "type": "single_line_text_field" },
+          { "key": "label", "value": "Workshop", "type": "single_line_text_field" },
+          { "key": "value", "value": "Made-up town", "type": "single_line_text_field" }
+        ]
+      }
+    ],
+    "zi_price_point": [
+      {
+        "id": "gid://shopify/Metaobject/31",
+        "handle": "sample-atelier-ref-1-checked",
+        "type": "zi_price_point",
+        "updatedAt": "2026-12-04T07:00:00Z",
+        "fields": [
+          { "key": "watch", "value": "sample-atelier-ref-1", "type": "single_line_text_field" },
+          { "key": "note", "value": "made-up sample row", "type": "single_line_text_field" }
+        ]
+      }
+    ]
+  },
+  "images": [
+    {
+      "id": "gid://shopify/MediaImage/101",
+      "alt": "Sample chronograph, front",
+      "createdAt": "2026-11-20T12:00:00Z",
+      "image": { "url": "https://cdn.shopify.com/s/files/1/0000/0001/files/sample-chrono-1.jpg", "width": 1200, "height": 900 }
+    },
+    {},
+    {
+      "id": "gid://shopify/MediaImage/102",
+      "alt": null,
+      "createdAt": "2026-11-20T12:05:00Z",
+      "image": { "url": "https://cdn.shopify.com/s/files/1/0000/0001/files/sample-diver-1.png", "width": 800, "height": 800 }
+    },
+    {
+      "id": "gid://shopify/MediaImage/103",
+      "alt": "Sample field watch",
+      "createdAt": "2026-11-21T09:30:00Z",
+      "image": { "url": "https://cdn.shopify.com/s/files/1/0000/0001/files/sample-field-1.webp", "width": 640, "height": 480 }
+    }
+  ]
+}

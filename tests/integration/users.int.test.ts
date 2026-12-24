@@ -5,6 +5,8 @@ import { beforeAll, describe, expect, it } from 'vitest'
 
 import type { User } from '@/payload-types'
 
+import { signInToken } from './sign-in'
+
 // Passwords and keys below are test values for the disposable test database only.
 const PASSWORD = 'long-enough-password-1'
 
@@ -267,7 +269,7 @@ describe('login protection', () => {
   })
   it('ignores a login cookie sent from another site or another port, and accepts it from the local addresses', async () => {
     const mine = await create(email('cookie'), 'editor')
-    const { token } = await payload.login({ collection: 'users', data: { email: mine.email, password: PASSWORD } })
+    const token = await signInToken(mine.email, PASSWORD)
     const cookie = `${payload.config.cookiePrefix}-token=${token}`
     const sentWith = async (extra: Record<string, string>) =>
       (await payload.auth({ headers: new Headers({ cookie, ...extra }) })).user?.email ?? null

@@ -17,10 +17,11 @@ async function problems(filePath: string, code: string, ruleId: string) {
   return result.messages.filter((m) => m.ruleId === ruleId)
 }
 
-// The first run loads the Next.js and TypeScript configs, which can take several seconds.
+// The first run loads the Next.js and TypeScript configs: about 50 s on its own, more while the jsdom test files
+// run beside it in `pnpm test:unit` (B-2.1, 15 Dec 2026: 60 s timed out twice). The warm-up asserts nothing.
 beforeAll(async () => {
   await eslint.lintText('export {}\n', { filePath: 'src/domain/warm-up.ts' })
-}, 60_000)
+}, 180_000)
 
 describe('src/domain stays free of Payload, Next.js and React', () => {
   it.each([

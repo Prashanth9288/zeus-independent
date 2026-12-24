@@ -1,0 +1,213 @@
+/*
+ * A-2.1: the ONE stylesheet of the public pages. The public pages sit inside the Shopify store's own theme (the App
+ * Proxy, AP-29), so everything here lives under the .zi-root wrapper and every class starts with zi-. There is no element
+ * selector, no !important and no colour outside the --zi-color-* tokens: tests/unit/styles.test.ts fails on any of them.
+ *
+ * PROVISIONAL: the guide says to copy the colours, type and spacing from the approved live brand page. That page was not
+ * available when this was written, so the values below are a neutral stand-in. They are all in this one block: replace
+ * them there and nothing else changes (the test keeps the text readable, WCAG AA, whatever the new colours are).
+ * Nothing is loaded from another site and no font is downloaded: the font stacks below name fonts a visitor already has.
+ *
+ * Tailwind 4 is here with the prefix zi (a class is written zi:flex). Only its theme and its utilities are loaded, never
+ * the whole package: its base styles would restyle the store theme. The utilities are at the END of this file and in no
+ * cascade layer on purpose: they then win over the .zi- classes above them, and over the store theme's element rules
+ * (a layered rule loses to any rule of the theme). Class names are only looked for in the folders named there.
+ */
+@import 'tailwindcss/theme' layer(theme) prefix(zi);
+
+/*
+ * The names Tailwind and shadcn/ui know, pointed at the tokens below. "inline reference" writes no variable of its own,
+ * so each token keeps one value. Tailwind's own colours are removed: zi:text-red-500 builds nothing. As in shadcn,
+ * "muted" and "accent" are soft backgrounds, "muted-foreground" is the muted text, and the brand accent is "brand".
+ */
+@theme inline reference {
+  --color-*: initial;
+  --color-ink: var(--zi-color-ink);
+  --color-paper: var(--zi-color-paper);
+  --color-brand: var(--zi-color-accent);
+  --color-background: var(--zi-color-paper);
+  --color-foreground: var(--zi-color-ink);
+  --color-card: var(--zi-color-paper);
+  --color-card-foreground: var(--zi-color-ink);
+  --color-popover: var(--zi-color-paper);
+  --color-popover-foreground: var(--zi-color-ink);
+  --color-primary: var(--zi-color-ink);
+  --color-primary-foreground: var(--zi-color-paper);
+  --color-secondary: var(--zi-color-line);
+  --color-secondary-foreground: var(--zi-color-ink);
+  --color-muted: var(--zi-color-line);
+  --color-muted-foreground: var(--zi-color-muted);
+  --color-accent: var(--zi-color-line);
+  --color-accent-foreground: var(--zi-color-ink);
+  --color-border: var(--zi-color-line);
+  --color-input: var(--zi-color-line);
+  --color-ring: var(--zi-color-focus);
+  --font-body: var(--zi-font-body);
+  --font-display: var(--zi-font-display);
+  --text-sm: var(--zi-text-sm);
+  --text-base: var(--zi-text-base);
+  --text-lg: var(--zi-text-lg);
+  --text-xl: var(--zi-text-xl);
+  --text-2xl: var(--zi-text-2xl);
+  --leading-tight: var(--zi-leading-tight);
+  --radius-sm: var(--zi-radius);
+  --radius-md: var(--zi-radius);
+  --radius-lg: var(--zi-radius);
+}
+
+.zi-root {
+  /* colour tokens (the only place a colour may be written) */
+  --zi-color-ink: #1a1714;
+  --zi-color-paper: #faf8f5;
+  --zi-color-muted: #645d54;
+  --zi-color-line: #ddd7ce;
+  --zi-color-accent: #7a5a1e;
+  --zi-color-focus: #1d4ed8;
+
+  /* type tokens */
+  --zi-font-body: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --zi-font-display: Georgia, 'Times New Roman', serif;
+  --zi-text-sm: 0.875rem;
+  --zi-text-base: 1rem;
+  --zi-text-lg: 1.25rem;
+  --zi-text-xl: 1.75rem;
+  --zi-text-2xl: 2.5rem;
+  --zi-leading-tight: 1.2;
+  --zi-leading-body: 1.6;
+
+  /* spacing tokens (a 4px step on a 16px root) */
+  --zi-space-1: 0.25rem;
+  --zi-space-2: 0.5rem;
+  --zi-space-3: 0.75rem;
+  --zi-space-4: 1rem;
+  --zi-space-5: 1.5rem;
+  --zi-space-6: 2rem;
+  --zi-space-7: 3rem;
+  --zi-space-8: 4rem;
+
+  /* shape tokens */
+  --zi-radius: 0.25rem;
+  --zi-container: 72rem;
+  --zi-focus-ring: 0.1875rem;
+
+  margin: 0;
+  box-sizing: border-box;
+  background: var(--zi-color-paper);
+  color: var(--zi-color-ink);
+  font-family: var(--zi-font-body);
+  font-size: var(--zi-text-base);
+  line-height: var(--zi-leading-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+.zi-container {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--zi-container);
+  margin: 0 auto;
+  padding: var(--zi-space-6) var(--zi-space-4);
+}
+
+.zi-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zi-space-4);
+}
+
+.zi-heading {
+  margin: 0;
+  font-family: var(--zi-font-display);
+  font-size: var(--zi-text-xl);
+  font-weight: 700;
+  line-height: var(--zi-leading-tight);
+}
+
+.zi-text {
+  margin: 0;
+  font-size: var(--zi-text-base);
+}
+
+.zi-text-muted {
+  color: var(--zi-color-muted);
+}
+
+.zi-link {
+  color: var(--zi-color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.zi-link:hover {
+  color: var(--zi-color-ink);
+}
+
+.zi-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: var(--zi-space-2) var(--zi-space-5);
+  border: 1px solid var(--zi-color-ink);
+  border-radius: var(--zi-radius);
+  background: var(--zi-color-paper);
+  color: var(--zi-color-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.zi-button-primary {
+  background: var(--zi-color-ink);
+  color: var(--zi-color-paper);
+}
+
+.zi-button:hover {
+  border-color: var(--zi-color-accent);
+}
+
+.zi-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.zi-link:focus-visible,
+.zi-button:focus-visible {
+  outline: var(--zi-focus-ring) solid var(--zi-color-focus);
+  outline-offset: 2px;
+}
+
+.zi-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (min-width: 48rem) {
+  .zi-container {
+    padding: var(--zi-space-8) var(--zi-space-6);
+  }
+
+  .zi-heading {
+    font-size: var(--zi-text-2xl);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zi-button {
+    transition: none;
+  }
+}
+
+/* Tailwind's utilities, made only for the class names found in our own public code. */
+@tailwind utilities source(none);
+@source '../app/(frontend)';
+@source '../components/ui';
+@source '../features';

@@ -1,0 +1,166 @@
+# Shopify copy contract (C2: the shapes of the Shopify-copy files and the loader function names)
+
+Only writer: Person A. Person B reads it (B-1.12 loads `brands.jsonl` and `records.jsonl`, B-1.13 builds the reconcile
+table from the export's counts) and asks for a change through an issue `[for A] ...`. A change goes through a pull
+request by Person A that Person B reviews, and is announced in the daily sync. Any change to a key name needs the
+owner's yes.
+
+First version: A-1.6 (offline part), 2026-12-15. **This version is incomplete on purpose.** It fixes what the guide fixes
+and what A-1.4 and A-1.6 have built and tested, and it says in section 4 what is still open and why. Nothing in
+section 4 may be relied on yet.
+
+## 1. What the guide fixes (contract C2)
+
+| File | Made by | Read by | Key style |
+|---|---|---|---|
+| `records.jsonl` | `zi_importers/migrate/normalize.py` (A-1.6, A-1.11) | B-1.12 (real load), B-1.13 (reconcile table) | names in `snake_case` |
+| `brands.jsonl` | `zi_importers/migrate/normalize.py` (A-1.6, A-1.11) | B-1.12 | names in `camelCase` |
+| `exceptions.csv` | `zi_importers/migrate/claims.py` (`write_exceptions`) | the owner, A-1.11's evidence | columns below |
+
+One JSON object per line in both `.jsonl` files, UTF-8, no byte-order mark. No line of either file has a `status`, a
+badge, a percentage or an under-retail field (A-1.6 and A-1.11: "no status, badge or percentage claim in any output").
+A brand is created as a draft with no badge whatever the input says (A-1.12).
+
+## 2. `exceptions.csv` (built and tested)
+
+Columns, in this order: `kind, brand, handle, field, value, reason, wording, watch_count`
+
+Written by `write_exceptions(path, rows)` in `importers/zi_importers/migrate/claims.py`, pinned by
+`importers/tests/test_claims.py`.
+
+| Column | Holds | Empty when |
+|---|---|---|
+| `kind` | what sort of exception this is (for example a badge, a percentage claim, a retail label, a price quote; the list of kinds is not fixed yet, see section 4) | never |
+| `brand` | the brand's name | the exception is not about one brand |
+| `handle` | the Shopify handle of the brand or watch | the exception has no handle |
+| `field` | the old record's field the text was found in | not about one field |
+| `value` | the value as found | there is none |
+| `reason` | why the owner is being asked to look | never |
+| `wording` | the words as found in the old record (supplier text is copied only into this file, never into a record) | there are none |
+| `watch_count` | how many watches the exception affects, a whole number from 0 up | it does not apply |
+
+File format (Person A's choice, not given in the guide; Person B may ask for another through an issue): UTF-8 without a
+byte-order mark, `,` between cells, `\n` at the end of each line, a cell is quoted only when it needs to be, the header
+line comes first, and a value is **written exactly as given** (never rewritten). Because of the last point, a cell that
+begins with `=`, `+`, `-` or `@` is stored as is and a spreadsheet may read it as a formula: open the file through the
+import dialog with every column set to text.
+
+## 3. The hold text (contract C5, built and tested)
+
+`HOLD_TEXT` in `importers/zi_importers/migrate/claims.py` is exactly:
+
+`description quotes a price not yet checked`
+
+It is the same words as in `tests/unit/rules/content.test.ts` and, when `team/contracts/data-model.md` (written by B-1.3)
+exists, in its C5 section: `importers/tests/test_claims.py` fails if the Python words and that file differ.
+
+## 4. Not yet fixed (do not build against any of this)
+
+These are named in the guide for A-1.6 but cannot be written from the guide alone: the input they read is the saved
+Shopify samples and Plan v2 Task 12, which were not available when this version was written (see
+`team/evidence/A/2026-12-15_phase-1_A-1.6_links-and-exceptions.md`).
+
+- The exact keys of `records.jsonl` (snake_case) and `brands.jsonl` (camelCase), their types, and which are required. For `brands.jsonl`, section 7
+  proposes them; they are not agreed yet.
+- The list of `kind` values of `exceptions.csv` and how `reason` and `wording` are worded for each.
+- The functions `page_claims`, `quotes_a_price`, `claim_rows`, `normalize_snippet`, `normalize_metaobject` and
+  `normalize_brand` and what they take and return.
+- The public function names of the watch loader's planning and apply part (`content_hash`, `update_data`, `build_writes`,
+  `build_plan`, `load_existing`, `apply` in `migrate/load.py`, A-1.10). The Payload client (section 6) and the brand
+  loader (section 7) are fixed.
+- What happens to `in_store_collection` (the guide says it is dropped and listed for Patek and Audemars Piguet).
+
+Person A completes sections 1 to 3 and fills this section in the pull request that adds the normalisers. Until then
+Person B should treat `records.jsonl` and `brands.jsonl` as not agreed.
+
+## 5. The export folder (`data/export/<date>/`, written by A-1.4, run for real in A-1.9)
+
+Read by B-1.13 for the counts. `manifest.json` is the one file to read; the rest is what A-1.6 normalises.
+
+```
+data/export/<date>/
+  manifest.json
+  images.json
+  metaobjects/<type>.jsonl      one file per ZI metaobject type (types that start with zi_)
+  theme/snippets/zi-data-*.liquid
+  theme/<bases file>            the theme file with each brand's link bases (default sections/zi-brand.liquid)
+```
+
+`manifest.json` keys: `export_date`, `api_version` (the version Shopify said it served), `theme` (`id`, `name`, `role`),
+`theme_data_files`, `brand_bases_file`, `metaobject_types` (type name to record count), `brand_facts` (`file` and
+`count`: the `zi_fact` metaobjects), `images`, `expected_types_missing` (which of `zi_brand`, `zi_watch`, `zi_fact`,
+`zi_price_point` were not found) and `skipped_types` (`zi_` types whose name is not plain lowercase).
+
+Two assumptions to check against the real store at A-1.9 (the guide does not name them): the bases file is
+`sections/zi-brand.liquid`, and "the brand fact records" are the `zi_fact` metaobjects. Both can be changed without
+changing any other file (`--bases-file`, and the type name in `export.py`).
+
+## 6. Loader functions: the Payload client (A-1.10, built and tested)
+
+`importers/zi_importers/common/payload_client.py`. Person B's real load (B-1.12) and the Phase 5 importers (A-5.1 onward)
+import it. The names below are fixed; a change needs the owner's yes.
+
+```python
+class PayloadClient:
+    def __init__(self, base_url: str, api_key: str, *, user_collection: str = "users", transport=None, sleep=time.sleep,
+                 max_attempts: int = 4, page_size: int = 100, max_pages: int = 1000, timeout: float = 30.0) -> None
+    @classmethod
+    def from_env(cls, env=None, **options) -> "PayloadClient"      # PAYLOAD_SYSTEM_API_KEY, ZI_SERVER_URL
+    def find(self, collection: str, where: Mapping | None = None, *, sort: str | None = None, depth: int = 0) -> list[dict]
+    def create(self, collection: str, data: Mapping) -> dict
+    def update(self, collection: str, doc_id: int | str, data: Mapping) -> dict
+```
+
+Errors: `PayloadError` (has `.status` and `.errors`), `PayloadAuthError` (a refused key; not retried) and
+`MissingCredentials` (a variable is not set; names the variable, never a value). All three come from the same module.
+
+- **`find` returns every match.** Payload answers a list request with 10 documents unless asked for more; `find` asks for
+  pages of 100 and follows `hasNextPage`. If what it collected does not add up to the `totalDocs` Payload reported, or the
+  listing never ends, it raises an error and never returns a short list. `where` is Payload's own shape
+  (`{"sourceHandle": {"equals": "x"}}`, `{"and": [...]}`, `{"or": [...]}`, `in` with a list); field names and values are
+  checked and escaped, so a value such as `a&b=c` cannot change the query.
+- **The system user signs in by API key**: `Authorization: <user collection> API-Key <key>`. The key is never printed, is
+  removed from anything a server says, and is never sent over plain `http` to another computer (the address must be `https`,
+  or `localhost`, `127.0.0.1` or `[::1]`). `ZI_SERVER_URL` is the address (the local admin, `http://localhost:3000`, when
+  it is empty). Redirects are never followed.
+- **Retries** (after 429, 502, 503, 504 or a dropped connection; waits 0.5, 1, 2 seconds, or `Retry-After`, at most 60): for
+  `find` and `update` only. `create` is repeated after 429 only, because after any other failure the record may already be
+  saved and a second try could make a duplicate; the error then says it cannot tell, and the next run of the loader looks the
+  record up by `sourceHandle` before it creates anything.
+- **Nothing is deleted:** the class has no delete.
+- The test double is `importers/tests/fake_payload.py` (`FakePayload`, used as the `transport`): it answers 10 documents per
+  page like Payload does, reads `where` with its own parser, and can script a busy answer or a dropped connection.
+
+**Still open (section 4):** `migrate/load.py` (`content_hash`, `update_data`, `build_writes`, `build_plan`, `load_existing`,
+`apply`, dry run unless `--apply`). It reads the keys of `records.jsonl`, which are not fixed yet.
+
+## 7. Brand loader (A-1.12, built and tested)
+
+`src/server/migration/load-brands.ts`, run by `pnpm tsx scripts/load-brands.ts --file <brands.jsonl> [--apply]`:
+
+- `parseBrandsFile(text)` gives `{ brands, rejected, droppedFacts }`.
+- `loadBrands(payload, brands, { user, apply })` gives `{ applied, create, fill, skip, forOwner, failed, facts }`.
+  Without `apply` it writes nothing.
+- `findImporterAccount(payload)` gives the one `system` user, whose email the audit log records.
+
+**Keys read from each line of `brands.jsonl`** (proposed: A-1.6's normaliser must write these; once the owner agrees them,
+a change needs the owner's yes):
+
+| Key | Required | Value |
+|---|---|---|
+| `handle` | yes | lower case letters, digits, `-`, `_` |
+| `name` | yes | text |
+| `sourceHandle` | no | the Shopify handle; `handle` is used when absent |
+| `shopifyVisibility` | no | `live`, `hidden` or `unknown` |
+| `shopifySource` | no | `metaobject` or `theme_file` |
+| `country`, `origin`, `founded`, `founders`, `ownership`, `story`, `whyCollectible`, `productionNote`, `website`, `instagramHandle`, `inStoreCollectionId`, `dataSourceNote`, `seoTitle`, `seoDescription` | no | text |
+| `facts` | no | list of `{ statement, sourceUrl }`; a fact with no web link is left out and listed |
+
+Every other key is ignored, and `null` or empty text counts as absent.
+
+- A blocked brand is skipped. A brand is found by `sourceHandle`, then by `handle`.
+- An existing brand only has an empty `sourceHandle`, `shopifyVisibility` or `shopifySource` filled. A new brand and its
+  facts are saved together or not at all.
+- Every write runs with the access rules on (`importerFills`, data-model.md). A brand goes to `forOwner`, with nothing
+  written, when it has been active, or when its Shopify handle would be set and differs from its `handle`. After a fill
+  the brand is read back: only fields that really changed are listed in `fill`, the others in `forOwner`.

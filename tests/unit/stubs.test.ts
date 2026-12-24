@@ -72,11 +72,12 @@ describe('C14 track()', () => {
 })
 
 describe('C7 security headers', () => {
-  it('securityHeaders() is an empty list and isIndexingOn() is false until B-2.4 and AP-31', () => {
+  // B-2.4 replaced the stand-in's empty list (its behaviour pin, as noted at the top); the signatures stay pinned.
+  it('securityHeaders() keeps its signature and isIndexingOn() is false until AP-31', () => {
     expectTypeOf(securityHeaders).toEqualTypeOf<() => SecurityHeader[]>()
     expectTypeOf<SecurityHeader>().toEqualTypeOf<{ key: string; value: string }>()
     expectTypeOf(isIndexingOn).toEqualTypeOf<() => boolean>()
-    expect(securityHeaders()).toEqual([])
+    expect(Array.isArray(securityHeaders())).toBe(true)
     expect(isIndexingOn()).toBe(false)
   })
 })
@@ -174,11 +175,19 @@ describe('C7 page-data functions (src/server/queries)', () => {
     for (const fine of ["from './types'", "import 'pgx-other'", "from 'payloads'", "// a page (pg) of results"])
       expect(fine).not.toMatch(banned)
 
+    // B-2.3: index.ts and read.ts now hold the real queries and read the database. Every file the stand-ins (which
+    // the unit tests use) and the pages' type imports load must still never load payload or a database driver.
     const folder = join(root, 'src', 'server', 'queries')
-    for (const file of readdirSync(folder)) {
+    const databaseFree = ['stand-ins.ts', 'sample-data.ts', 'types.ts', 'shape.ts', 'cache-tags.ts']
+    expect(readdirSync(folder)).toEqual(expect.arrayContaining(databaseFree))
+    for (const file of databaseFree) {
       const source = readFileSync(join(folder, file), 'utf8')
       expect(source, file).not.toMatch(banned)
     }
+    // ...and the stand-ins load nothing else of this folder (never the real index.ts or read.ts).
+    const standIns = readFileSync(join(folder, 'stand-ins.ts'), 'utf8')
+    const local = [...standIns.matchAll(/from\s*['"]\.\/([^'"]+)['"]/g)].map((m) => `${m[1]}.ts`)
+    for (const file of local) expect(databaseFree, `stand-ins.ts imports ${file}`).toContain(file)
   })
 })
 

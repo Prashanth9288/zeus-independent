@@ -8,10 +8,11 @@
     pnpm typecheck
     pnpm lint
     pnpm test:unit
-  and prints one result line for each, then a fifth line that says whether core.hooksPath is set to .githooks in
+    node scripts/check-secrets.mjs   (B-1.11: no secret in any tracked file)
+  and prints one result line for each, then a sixth line that says whether core.hooksPath is set to .githooks in
   that clone. The full output of each command goes to a log file in a new folder under the temp folder; the path is
   printed. The script never opens, reads or prints .env or any .env.* file, and it changes no git setting.
-  Exit code 0 only when all four commands pass and core.hooksPath is .githooks.
+  Exit code 0 only when all five commands pass and core.hooksPath is .githooks.
 
 .PARAMETER Path
   The clone folder. Default: the current folder.
@@ -49,6 +50,7 @@ Invoke-Step -Label 'pnpm install --frozen-lockfile' -LogName '1-install' -PnpmAr
 Invoke-Step -Label 'pnpm typecheck' -LogName '2-typecheck' -PnpmArguments @('typecheck')
 Invoke-Step -Label 'pnpm lint' -LogName '3-lint' -PnpmArguments @('lint')
 Invoke-Step -Label 'pnpm test:unit' -LogName '4-test-unit' -PnpmArguments @('test:unit')
+Invoke-Step -Label 'check:secrets' -LogName '5-check-secrets' -PnpmArguments @('exec', 'node', 'scripts/check-secrets.mjs')
 
 # Reads the one setting only; never changes it.
 $hooksPath = & git -C $Path config --get core.hooksPath

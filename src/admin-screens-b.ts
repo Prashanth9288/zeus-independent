@@ -1,0 +1,16 @@
+import type { AdminViewConfig } from 'payload'
+
+// Person B's custom admin screens, keyed by name; admin-screens.ts joins it with Person A's list. Each component is
+// named by its path and calls requireScreen( (src/access/require-screen.ts), because Payload does not send a
+// signed-out visitor away from a custom screen. B-2.12 adds the code lookup; B-2.5 (two-factor), B-5.3 (market-note
+// queue) and B-5.4 (stale data) add theirs here.
+export const adminScreensB: Record<string, AdminViewConfig> = {
+  // B-2.12 (PRD LEAD-2): /admin/lead-lookup, owner and sales only ('lead:lookup').
+  leadLookup: { Component: '/components/admin/LeadLookup#LeadLookup', path: '/lead-lookup' },
+  // B-2.5 (decision D4): /admin/two-factor (set up or switch off; the owner's reset) and /admin/sign-in (the sign-in
+  // page with a code field, for when the owner switches two-factor on: Payload's login page has no code field).
+  twoFactor: { Component: '/components/admin/TwoFactor#TwoFactor', path: '/two-factor' },
+  twoFactorSignIn: { Component: '/components/admin/TwoFactor#TwoFactorSignIn', path: '/sign-in' },
+  // B-5.4 (PRD ADM-8): /admin/stale-data, the stale-data report. Staff who may read the catalogue ('catalogue:read').
+  staleData: { Component: '/components/admin/StaleReport#StaleReport', path: '/stale-data' },
+}

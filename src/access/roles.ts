@@ -11,18 +11,25 @@ export type Action =
   | 'users:manage'
   | 'lead:lookup'
   | 'admin:login'
+  | 'rates:write'
+  | 'sources:write'
 
 export const ROLES: readonly Role[] = ['owner', 'editor', 'sales', 'system']
 
 const ALLOWED: Record<Role, readonly Action[]> = {
   // Everything, including the owner-only brand flags and managing people.
-  owner: ['catalogue:read', 'catalogue:write', 'brand-flags:write', 'users:manage', 'lead:lookup', 'admin:login'],
+  owner: [
+    'catalogue:read', 'catalogue:write', 'brand-flags:write', 'users:manage', 'lead:lookup', 'admin:login',
+    'rates:write', 'sources:write',
+  ],
   // Create, edit and archive watches, notes, photos and imports. No owner-only flags, no people, no leads.
-  editor: ['catalogue:read', 'catalogue:write', 'admin:login'],
+  // B-1.5: also the source list (names, links, robots notes, daily limits); never the exchange rates.
+  editor: ['catalogue:read', 'catalogue:write', 'admin:login', 'sources:write'],
   // Read the catalogue and look up a ZI- code. Edits nothing.
   sales: ['catalogue:read', 'lead:lookup', 'admin:login'],
   // The importer: reads and writes watch rows. Never signs in as a person, never changes flags.
-  system: ['catalogue:read', 'catalogue:write'],
+  // B-1.5: also the daily exchange rates (A-2.8 writes them); never the source list it obeys.
+  system: ['catalogue:read', 'catalogue:write', 'rates:write'],
 }
 
 export function can(role: Role | null | undefined, action: Action): boolean {

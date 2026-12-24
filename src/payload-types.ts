@@ -68,6 +68,21 @@ export interface Config {
   blocks: {};
   collections: {
     users: User;
+    brands: Brand;
+    'watch-collections': WatchCollection;
+    watches: Watch;
+    redirects: Redirect;
+    'market-notes': MarketNote;
+    'value-history': ValueHistory;
+    facts: Fact;
+    'price-points': PricePoint;
+    sources: Source;
+    'import-runs': ImportRun;
+    leads: Lead;
+    'fx-rates': FxRate;
+    'audit-events': AuditEvent;
+    'link-checks': LinkCheck;
+    images: Image;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -76,6 +91,21 @@ export interface Config {
   collectionsJoins: {};
   collectionsSelect: {
     users: UsersSelect<false> | UsersSelect<true>;
+    brands: BrandsSelect<false> | BrandsSelect<true>;
+    'watch-collections': WatchCollectionsSelect<false> | WatchCollectionsSelect<true>;
+    watches: WatchesSelect<false> | WatchesSelect<true>;
+    redirects: RedirectsSelect<false> | RedirectsSelect<true>;
+    'market-notes': MarketNotesSelect<false> | MarketNotesSelect<true>;
+    'value-history': ValueHistorySelect<false> | ValueHistorySelect<true>;
+    facts: FactsSelect<false> | FactsSelect<true>;
+    'price-points': PricePointsSelect<false> | PricePointsSelect<true>;
+    sources: SourcesSelect<false> | SourcesSelect<true>;
+    'import-runs': ImportRunsSelect<false> | ImportRunsSelect<true>;
+    leads: LeadsSelect<false> | LeadsSelect<true>;
+    'fx-rates': FxRatesSelect<false> | FxRatesSelect<true>;
+    'audit-events': AuditEventsSelect<false> | AuditEventsSelect<true>;
+    'link-checks': LinkChecksSelect<false> | LinkChecksSelect<true>;
+    images: ImagesSelect<false> | ImagesSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -125,6 +155,22 @@ export interface User {
    * Owner: everything. Editor: watches, notes, photos and imports. Sales: reads, and looks up a ZI- code. System: the importer, which signs in with its API key only. The first account made on a new system is always the owner.
    */
   role: 'owner' | 'editor' | 'sales' | 'system';
+  /**
+   * Set at /admin/two-factor by the person themself; the owner can reset it there for a lost phone.
+   */
+  twoFactorEnabled?: boolean | null;
+  twoFactorSecret?: string | null;
+  twoFactorPendingSecret?: string | null;
+  twoFactorLastStep?: number | null;
+  twoFactorRecoveryCodes?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   updatedAt: string;
   createdAt: string;
   enableAPIKey?: boolean | null;
@@ -151,6 +197,327 @@ export interface User {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "brands".
+ */
+export interface Brand {
+  id: number;
+  handle: string;
+  sourceHandle?: string | null;
+  name: string;
+  country?: string | null;
+  origin?: string | null;
+  founded?: string | null;
+  founders?: string | null;
+  ownership?: string | null;
+  tier?: string | null;
+  story?: string | null;
+  whyCollectible?: string | null;
+  productionNote?: string | null;
+  website?: string | null;
+  instagramHandle?: string | null;
+  inStoreCollectionId?: string | null;
+  status: 'draft' | 'active' | 'archived';
+  everActive?: boolean | null;
+  shopifyVisibility?: ('live' | 'hidden' | 'unknown') | null;
+  shopifySource?: ('metaobject' | 'theme_file') | null;
+  adsExcluded?: boolean | null;
+  underRetail?: boolean | null;
+  underRetailEvidence?: {
+    retailerName?: string | null;
+    url?: string | null;
+    checkedOn?: string | null;
+    verified?: boolean | null;
+  };
+  excluded?: boolean | null;
+  dataSourceNote?: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "watch-collections".
+ */
+export interface WatchCollection {
+  id: number;
+  brand: number | Brand;
+  name: string;
+  handle: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "watches".
+ */
+export interface Watch {
+  id: number;
+  handle: string;
+  sourceHandle?: string | null;
+  brand: number | Brand;
+  watchCollection?: (number | null) | WatchCollection;
+  title: string;
+  subtitle?: string | null;
+  reference?: string | null;
+  modelKey?: string | null;
+  editionType?: ('regular' | 'limited' | 'unique' | 'discontinued' | 'unknown') | null;
+  productionStatus?: ('in_production' | 'discontinued' | 'unique_or_commission' | 'not_confirmed') | null;
+  audience?: ('men' | 'ladies' | 'unisex' | 'unspecified') | null;
+  lastChecked?: string | null;
+  caseMaterial?: string | null;
+  caseDiameterMm?: number | null;
+  caseDiameterText?: string | null;
+  caseText?: string | null;
+  thicknessMm?: number | null;
+  dialColour?: string | null;
+  strap?: string | null;
+  movement?: string | null;
+  calibre?: string | null;
+  powerReserveH?: number | null;
+  waterResistanceM?: number | null;
+  complications?: string | null;
+  limitedTo?: number | null;
+  yearIntroduced?: number | null;
+  yearDiscontinued?: number | null;
+  yearText?: string | null;
+  description?: string | null;
+  retailPriceUsd?: number | null;
+  retailPriceOriginal?: number | null;
+  retailCurrency?: string | null;
+  retailPriceAsOfText?: string | null;
+  retailSourceUrl?: string | null;
+  sourceUrl?: string | null;
+  importedAt?: string | null;
+  importRunId?: string | null;
+  importHash?: string | null;
+  status: 'draft' | 'active' | 'archived';
+  everActive?: boolean | null;
+  shopifyVisibility?: ('live' | 'hidden' | 'unknown') | null;
+  shopifySource?: ('metaobject' | 'theme_file') | null;
+  holdReasons?: string[] | null;
+  nextMarketRefresh?: string | null;
+  nextRetailRefresh?: string | null;
+  noDataUntil?: string | null;
+  percentClaim?: {
+    percent?: number | null;
+    reference?: string | null;
+    mrp?: number | null;
+    comparedPrice?: number | null;
+    currency?: string | null;
+    mrpUrl?: string | null;
+    comparedUrl?: string | null;
+    checkedOn?: string | null;
+    verified?: boolean | null;
+  };
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "redirects".
+ */
+export interface Redirect {
+  id: number;
+  kind: 'brand' | 'watch';
+  from: string;
+  to: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "market-notes".
+ */
+export interface MarketNote {
+  id: number;
+  watch: number | Watch;
+  lowUsd?: number | null;
+  highUsd?: number | null;
+  date: string;
+  basis: 'brand_list_price' | 'auction_results' | 'dealer_listings' | 'mixed';
+  sources?: string[] | null;
+  dataPoints?: number | null;
+  position?: ('above' | 'around' | 'below') | null;
+  scope?: ('reference' | 'model') | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "value-history".
+ */
+export interface ValueHistory {
+  id: number;
+  watch: number | Watch;
+  year: number;
+  usd: number;
+  source: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "facts".
+ */
+export interface Fact {
+  id: number;
+  brand?: (number | null) | Brand;
+  watch?: (number | null) | Watch;
+  statement: string;
+  sourceUrl: string;
+  verified?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "price-points".
+ */
+export interface PricePoint {
+  id: number;
+  watch: number | Watch;
+  kind: 'auction' | 'dealer_listing' | 'brand_list_price';
+  amountUsd: number;
+  date: string;
+  sourceUrl: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "sources".
+ */
+export interface Source {
+  id: number;
+  name: string;
+  url: string;
+  robotsNote?: string | null;
+  dailyLimit?: number | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "import-runs".
+ */
+export interface ImportRun {
+  id: number;
+  brand?: (number | null) | Brand;
+  source?: (number | null) | Source;
+  startedAt: string;
+  finishedAt?: string | null;
+  status: 'running' | 'blocked' | 'failed' | 'pending_approval' | 'approved' | 'applied';
+  diff?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "leads".
+ */
+export interface Lead {
+  id: number;
+  type: 'enquiry' | 'sell' | 'quote';
+  code: string;
+  watch?: (number | null) | Watch;
+  brand?: (number | null) | Brand;
+  page?: string | null;
+  country?: string | null;
+  currency?: string | null;
+  utmSource?: string | null;
+  name?: string | null;
+  contact?: string | null;
+  whatsapp?: string | null;
+  email?: string | null;
+  consentAt?: string | null;
+  consentWording?: string | null;
+  assignedTo?: (number | null) | User;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "fx-rates".
+ */
+export interface FxRate {
+  id: number;
+  currency: string;
+  date: string;
+  perUsd: number;
+  source?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Every change to every table: who, when, old value and new value. Written automatically; nobody can edit or delete it.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "audit-events".
+ */
+export interface AuditEvent {
+  id: number;
+  entity: string;
+  entityId: string;
+  action: 'create' | 'update' | 'delete';
+  userEmail?: string | null;
+  changes?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Written by the daily link check. Read-only.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "link-checks".
+ */
+export interface LinkCheck {
+  id: number;
+  url: string;
+  kind: 'photo' | 'source';
+  state: 'ok' | 'broken' | 'blocked';
+  status?: number | null;
+  reason?: string | null;
+  lastChecked: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "images".
+ */
+export interface Image {
+  id: number;
+  watch: number | Watch;
+  brand: number | Brand;
+  url: string;
+  position: number;
+  alt?: string | null;
+  credit?: string | null;
+  sourceUrl?: string | null;
+  permission: 'public_credited' | 'cleared' | 'not_cleared' | 'removed_on_request';
+  fillFrame?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
 export interface PayloadKv {
@@ -172,10 +539,71 @@ export interface PayloadKv {
  */
 export interface PayloadLockedDocument {
   id: number;
-  document?: {
-    relationTo: 'users';
-    value: number | User;
-  } | null;
+  document?:
+    | ({
+        relationTo: 'users';
+        value: number | User;
+      } | null)
+    | ({
+        relationTo: 'brands';
+        value: number | Brand;
+      } | null)
+    | ({
+        relationTo: 'watch-collections';
+        value: number | WatchCollection;
+      } | null)
+    | ({
+        relationTo: 'watches';
+        value: number | Watch;
+      } | null)
+    | ({
+        relationTo: 'redirects';
+        value: number | Redirect;
+      } | null)
+    | ({
+        relationTo: 'market-notes';
+        value: number | MarketNote;
+      } | null)
+    | ({
+        relationTo: 'value-history';
+        value: number | ValueHistory;
+      } | null)
+    | ({
+        relationTo: 'facts';
+        value: number | Fact;
+      } | null)
+    | ({
+        relationTo: 'price-points';
+        value: number | PricePoint;
+      } | null)
+    | ({
+        relationTo: 'sources';
+        value: number | Source;
+      } | null)
+    | ({
+        relationTo: 'import-runs';
+        value: number | ImportRun;
+      } | null)
+    | ({
+        relationTo: 'leads';
+        value: number | Lead;
+      } | null)
+    | ({
+        relationTo: 'fx-rates';
+        value: number | FxRate;
+      } | null)
+    | ({
+        relationTo: 'audit-events';
+        value: number | AuditEvent;
+      } | null)
+    | ({
+        relationTo: 'link-checks';
+        value: number | LinkCheck;
+      } | null)
+    | ({
+        relationTo: 'images';
+        value: number | Image;
+      } | null);
   globalSlug?: string | null;
   user: {
     relationTo: 'users';
@@ -224,6 +652,11 @@ export interface PayloadMigration {
  */
 export interface UsersSelect<T extends boolean = true> {
   role?: T;
+  twoFactorEnabled?: T;
+  twoFactorSecret?: T;
+  twoFactorPendingSecret?: T;
+  twoFactorLastStep?: T;
+  twoFactorRecoveryCodes?: T;
   updatedAt?: T;
   createdAt?: T;
   enableAPIKey?: T;
@@ -245,6 +678,296 @@ export interface UsersSelect<T extends boolean = true> {
         createdAt?: T;
         expiresAt?: T;
       };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "brands_select".
+ */
+export interface BrandsSelect<T extends boolean = true> {
+  handle?: T;
+  sourceHandle?: T;
+  name?: T;
+  country?: T;
+  origin?: T;
+  founded?: T;
+  founders?: T;
+  ownership?: T;
+  tier?: T;
+  story?: T;
+  whyCollectible?: T;
+  productionNote?: T;
+  website?: T;
+  instagramHandle?: T;
+  inStoreCollectionId?: T;
+  status?: T;
+  everActive?: T;
+  shopifyVisibility?: T;
+  shopifySource?: T;
+  adsExcluded?: T;
+  underRetail?: T;
+  underRetailEvidence?:
+    | T
+    | {
+        retailerName?: T;
+        url?: T;
+        checkedOn?: T;
+        verified?: T;
+      };
+  excluded?: T;
+  dataSourceNote?: T;
+  seoTitle?: T;
+  seoDescription?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "watch-collections_select".
+ */
+export interface WatchCollectionsSelect<T extends boolean = true> {
+  brand?: T;
+  name?: T;
+  handle?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "watches_select".
+ */
+export interface WatchesSelect<T extends boolean = true> {
+  handle?: T;
+  sourceHandle?: T;
+  brand?: T;
+  watchCollection?: T;
+  title?: T;
+  subtitle?: T;
+  reference?: T;
+  modelKey?: T;
+  editionType?: T;
+  productionStatus?: T;
+  audience?: T;
+  lastChecked?: T;
+  caseMaterial?: T;
+  caseDiameterMm?: T;
+  caseDiameterText?: T;
+  caseText?: T;
+  thicknessMm?: T;
+  dialColour?: T;
+  strap?: T;
+  movement?: T;
+  calibre?: T;
+  powerReserveH?: T;
+  waterResistanceM?: T;
+  complications?: T;
+  limitedTo?: T;
+  yearIntroduced?: T;
+  yearDiscontinued?: T;
+  yearText?: T;
+  description?: T;
+  retailPriceUsd?: T;
+  retailPriceOriginal?: T;
+  retailCurrency?: T;
+  retailPriceAsOfText?: T;
+  retailSourceUrl?: T;
+  sourceUrl?: T;
+  importedAt?: T;
+  importRunId?: T;
+  importHash?: T;
+  status?: T;
+  everActive?: T;
+  shopifyVisibility?: T;
+  shopifySource?: T;
+  holdReasons?: T;
+  nextMarketRefresh?: T;
+  nextRetailRefresh?: T;
+  noDataUntil?: T;
+  percentClaim?:
+    | T
+    | {
+        percent?: T;
+        reference?: T;
+        mrp?: T;
+        comparedPrice?: T;
+        currency?: T;
+        mrpUrl?: T;
+        comparedUrl?: T;
+        checkedOn?: T;
+        verified?: T;
+      };
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "redirects_select".
+ */
+export interface RedirectsSelect<T extends boolean = true> {
+  kind?: T;
+  from?: T;
+  to?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "market-notes_select".
+ */
+export interface MarketNotesSelect<T extends boolean = true> {
+  watch?: T;
+  lowUsd?: T;
+  highUsd?: T;
+  date?: T;
+  basis?: T;
+  sources?: T;
+  dataPoints?: T;
+  position?: T;
+  scope?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "value-history_select".
+ */
+export interface ValueHistorySelect<T extends boolean = true> {
+  watch?: T;
+  year?: T;
+  usd?: T;
+  source?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "facts_select".
+ */
+export interface FactsSelect<T extends boolean = true> {
+  brand?: T;
+  watch?: T;
+  statement?: T;
+  sourceUrl?: T;
+  verified?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "price-points_select".
+ */
+export interface PricePointsSelect<T extends boolean = true> {
+  watch?: T;
+  kind?: T;
+  amountUsd?: T;
+  date?: T;
+  sourceUrl?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "sources_select".
+ */
+export interface SourcesSelect<T extends boolean = true> {
+  name?: T;
+  url?: T;
+  robotsNote?: T;
+  dailyLimit?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "import-runs_select".
+ */
+export interface ImportRunsSelect<T extends boolean = true> {
+  brand?: T;
+  source?: T;
+  startedAt?: T;
+  finishedAt?: T;
+  status?: T;
+  diff?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "leads_select".
+ */
+export interface LeadsSelect<T extends boolean = true> {
+  type?: T;
+  code?: T;
+  watch?: T;
+  brand?: T;
+  page?: T;
+  country?: T;
+  currency?: T;
+  utmSource?: T;
+  name?: T;
+  contact?: T;
+  whatsapp?: T;
+  email?: T;
+  consentAt?: T;
+  consentWording?: T;
+  assignedTo?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "fx-rates_select".
+ */
+export interface FxRatesSelect<T extends boolean = true> {
+  currency?: T;
+  date?: T;
+  perUsd?: T;
+  source?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "audit-events_select".
+ */
+export interface AuditEventsSelect<T extends boolean = true> {
+  entity?: T;
+  entityId?: T;
+  action?: T;
+  userEmail?: T;
+  changes?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "link-checks_select".
+ */
+export interface LinkChecksSelect<T extends boolean = true> {
+  url?: T;
+  kind?: T;
+  state?: T;
+  status?: T;
+  reason?: T;
+  lastChecked?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "images_select".
+ */
+export interface ImagesSelect<T extends boolean = true> {
+  watch?: T;
+  brand?: T;
+  url?: T;
+  position?: T;
+  alt?: T;
+  credit?: T;
+  sourceUrl?: T;
+  permission?: T;
+  fillFrame?: T;
+  updatedAt?: T;
+  createdAt?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema

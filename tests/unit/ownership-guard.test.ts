@@ -28,6 +28,8 @@ const run = promisify(execFile)
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const GUARD = join(ROOT, 'scripts', 'check-ownership.mjs')
 const HOOK = join(ROOT, '.githooks', 'pre-push')
+// B-1.11: the hook also runs the secret scanner, so the clone needs it too.
+const SECRETS = join(ROOT, 'scripts', 'check-secrets.mjs')
 const PHASE = 'phase-1/data-foundation'
 const ZERO = '0'.repeat(40)
 const TIMEOUT = 120_000
@@ -770,6 +772,22 @@ describe.concurrent('ownership guard', () => {
       },
       TIMEOUT,
     )
+
+    it(
+      'B-1.11: refuses a push when a tracked file holds a secret, without printing it',
+      async () => {
+        // Built at run time: a remote address with a password never sits in this file as one string.
+        const secret = ['not', 'real', 'pw', '7'].join('-')
+        const address = ['postgres', '://zi_user:', secret, '@', 'db.render.com', ':5432/zi'].join('')
+        const repo = await branchWith('b/1.1-x', { 'src/lib/x.ts': `export const db = '${address}'\n` })
+        const sha = await repo.git('rev-parse', 'HEAD')
+        const result = await prePush(repo, [`refs/heads/b/1.1-x ${sha} refs/heads/b/1.1-x ${ZERO}`])
+        expect(result.status, result.out).not.toBe(0)
+        expect(result.out).toContain('check:secrets found something')
+        expect(result.out).not.toContain(secret)
+      },
+      TIMEOUT,
+    )
   })
 })
 
@@ -790,6 +808,7 @@ async function prePush(repo: Repo, lines: string[]): Promise<Result> {
   for (const [from, to] of [
     [HOOK, '.githooks/pre-push'],
     [GUARD, 'scripts/check-ownership.mjs'],
+    [SECRETS, 'scripts/check-secrets.mjs'],
   ]) {
     mkdirSync(dirname(join(repo.dir, to)), { recursive: true })
     copyFileSync(from, join(repo.dir, to))
