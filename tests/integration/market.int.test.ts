@@ -13,7 +13,8 @@ const PASSWORD = 'long-enough-password-1'
 const KEY = 'b52-system-key-made-up-for-the-test-database-only'
 type Actor = User & { collection: 'users' }
 const people = {} as Record<'owner' | 'editor' | 'system', Actor>
-const TODAY = '2027-03-10'
+// A day in the past: the market-notes table refuses a note dated after today (the job itself uses today).
+const TODAY = '2026-12-01'
 
 const watchIds: Record<string, number> = {}
 const dealer = (n: number) => `https://dealer.example/b52-a/${n}`
@@ -89,9 +90,9 @@ describe('the daily job on the real tables', () => {
     expect(notes.docs[0]).toMatchObject({ lowUsd: 9_000, highUsd: 11_000, basis: 'dealer_listings', sources: [dealer(0), dealer(1), dealer(2)], scope: 'reference', dataPoints: 3 })
 
     const popular = await payload.findByID({ collection: 'watches', id: watchIds['b52-popular'], overrideAccess: true })
-    expect(popular.nextMarketRefresh?.slice(0, 10)).toBe('2027-04-09')
+    expect(popular.nextMarketRefresh?.slice(0, 10)).toBe('2026-12-31')
     const quiet = await payload.findByID({ collection: 'watches', id: watchIds['b52-quiet'], overrideAccess: true })
-    expect(quiet.noDataUntil?.slice(0, 10)).toBe('2027-04-09')
+    expect(quiet.noDataUntil?.slice(0, 10)).toBe('2026-12-31')
 
     const log = await payload.find({ collection: 'lookup-log', sort: 'id', overrideAccess: true })
     expect(log.docs.map((r) => [r.outcome, r.noteWritten, r.listingsFound])).toEqual([
@@ -108,14 +109,14 @@ describe('the daily job on the real tables', () => {
 })
 
 describe('the market routes and the real sign-in check', () => {
-  const deps = { authenticate: async (headers: Headers) => (await payload.auth({ headers })).user, today: () => '2027-03-11', store: payloadMarketStore(payload) }
+  const deps = { authenticate: async (headers: Headers) => (await payload.auth({ headers })).user, today: () => '2026-12-02', store: payloadMarketStore(payload) }
   const post = (headers: Record<string, string>) =>
     new Request('https://zi.example/api/market/queue', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: '{}' })
 
   it('the system account’s key gets the queue', async () => {
     const response = await handleMarketQueue(post({ Authorization: `users API-Key ${KEY}` }), deps)
     expect(response.status).toBe(200)
-    expect(await response.json()).toMatchObject({ ok: true, date: '2027-03-11', blocked: false })
+    expect(await response.json()).toMatchObject({ ok: true, date: '2026-12-02', blocked: false })
   })
 
   it.each([

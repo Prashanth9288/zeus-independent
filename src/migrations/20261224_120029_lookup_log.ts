@@ -36,14 +36,16 @@ export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
   CREATE INDEX "payload_locked_documents_rels_lookup_log_id_idx" ON "payload_locked_documents_rels" USING btree ("lookup_log_id");`)
 }
 
+// Edited by hand (B-5.2, as for link_checks in B-5.4): the link from the lock table is dropped before the table. As
+// generated, DROP TABLE ... CASCADE removed that link first and the next line failed
+// (tests/integration/migrations.int.test.ts, the undo tests).
 export async function down({ db, payload, req }: MigrateDownArgs): Promise<void> {
   await db.execute(sql`
-   ALTER TABLE "lookup_log" DISABLE ROW LEVEL SECURITY;
-  DROP TABLE "lookup_log" CASCADE;
-  ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_lookup_log_fk";
-  
+   ALTER TABLE "payload_locked_documents_rels" DROP CONSTRAINT "payload_locked_documents_rels_lookup_log_fk";
   DROP INDEX "payload_locked_documents_rels_lookup_log_id_idx";
   ALTER TABLE "payload_locked_documents_rels" DROP COLUMN "lookup_log_id";
+  ALTER TABLE "lookup_log" DISABLE ROW LEVEL SECURITY;
+  DROP TABLE "lookup_log" CASCADE;
   DROP TYPE "public"."enum_lookup_log_scope";
   DROP TYPE "public"."enum_lookup_log_outcome";`)
 }
