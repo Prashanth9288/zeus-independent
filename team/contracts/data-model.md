@@ -111,8 +111,9 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
 
 - **Every editable table is audited, Person A's included**, by a plugin (`src/hooks/audit.ts`, registered in
   `src/plugins/index.ts`): no collection file adds or edits audit hooks, and a new table in `registry-a.ts` or
-  `registry-b.ts` is audited without any change here. Not audited: `audit-events` itself and Payload's own
-  `payload-*` tables.
+  `registry-b.ts` is audited without any change here. Not audited: `audit-events` itself, Payload's own
+  `payload-*` tables, and a table whose config says `custom: { audit: false }`: only `link-checks` (B-5.4), which no
+  person can write and whose every row changes on each daily run.
 - **What a row holds:** only the fields that changed (`diffDocs`), never `id`, `createdAt` or `updatedAt`. A linked
   record is compared and stored by its id. A create lists each field as `{ from: null, to: value }`, a delete as
   `{ from: value, to: null }`. A save that changes nothing writes no row. `password`, `hash`, `salt`, `apiKey`,
@@ -130,12 +131,13 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
 
 - **One row per address**, written only by the daily link check (`src/server/monitoring/link-check.ts`,
   `linkCheckJob`). Through the API or the admin nobody creates, edits or deletes a row; staff who may read the
-  catalogue read it. The stale-data report (`/admin/stale-data`) shows every row that is not `ok`.
+  catalogue read it. The stale-data report (`/admin/stale-data`) shows every row that is not `ok`. A run removes the
+  rows of addresses the catalogue no longer holds. Not audited (see the audit log above).
 - **Which addresses:** every photo the pages may show (`images.url`, a taken-down photo left out) and every source
   link of `market-notes.sources`, `facts.sourceUrl`, `price-points.sourceUrl`, `value-history.source` and
   `watches.retailSourceUrl`.
 - **`blocked`** means the site said no (its robots.txt, 401, 403, 429 or a human check), or its robots.txt could not
-  be read. A blocked address is not asked again the same day. **`broken`** means it answered with another error, did
+  be read; after a refusal the run asks nothing more of that site. A blocked address is not asked again the same day. **`broken`** means it answered with another error, did
   not answer, or is not an address the check may ask (a photo off this shop's Shopify Files, words, a private host).
 - Its own migration (`20261224_063810_link_checks`) reaches the real database only in the AP-6 session at the start of
   B-5.7.
