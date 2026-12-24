@@ -81,6 +81,7 @@ export interface Config {
     leads: Lead;
     'fx-rates': FxRate;
     'audit-events': AuditEvent;
+    'link-checks': LinkCheck;
     images: Image;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
@@ -103,6 +104,7 @@ export interface Config {
     leads: LeadsSelect<false> | LeadsSelect<true>;
     'fx-rates': FxRatesSelect<false> | FxRatesSelect<true>;
     'audit-events': AuditEventsSelect<false> | AuditEventsSelect<true>;
+    'link-checks': LinkChecksSelect<false> | LinkChecksSelect<true>;
     images: ImagesSelect<false> | ImagesSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
@@ -480,6 +482,23 @@ export interface AuditEvent {
   createdAt: string;
 }
 /**
+ * Written by the daily link check. Read-only.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "link-checks".
+ */
+export interface LinkCheck {
+  id: number;
+  url: string;
+  kind: 'photo' | 'source';
+  state: 'ok' | 'broken' | 'blocked';
+  status?: number | null;
+  reason?: string | null;
+  lastChecked: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "images".
  */
@@ -576,6 +595,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'audit-events';
         value: number | AuditEvent;
+      } | null)
+    | ({
+        relationTo: 'link-checks';
+        value: number | LinkCheck;
       } | null)
     | ({
         relationTo: 'images';
@@ -912,6 +935,20 @@ export interface AuditEventsSelect<T extends boolean = true> {
   action?: T;
   userEmail?: T;
   changes?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "link-checks_select".
+ */
+export interface LinkChecksSelect<T extends boolean = true> {
+  url?: T;
+  kind?: T;
+  state?: T;
+  status?: T;
+  reason?: T;
+  lastChecked?: T;
   updatedAt?: T;
   createdAt?: T;
 }
