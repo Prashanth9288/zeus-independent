@@ -13,7 +13,9 @@ The rules (guide A-1.10):
 - A watch missing from the file is reported and never deleted. Nothing is ever deleted.
 - Photos, market notes, value history and price points are added when missing, so a run that stopped half way is finished
   by the next one. A row that is there and differs is listed and left as it is.
-- After writing, each watch is read back: a value the server did not keep is reported.
+- A collection is found by its name, then by its address (the brand's handle and the name as a slug), so two spellings
+  of one name never ask for the same address twice. One that cannot be made fails its own watches only.
+- After writing, each watch is read back: a value the server did not keep is reported, a hold and the source fields too.
 
 A new watch is a draft: ``status`` is never sent.
 """
@@ -90,6 +92,12 @@ def update_data(data: Mapping[str, Any], doc: Mapping[str, Any]) -> dict[str, An
             if name in data and _plain(name, data[name]) != _plain(name, doc.get(name))}
 
 
+def _not_kept(data: Mapping[str, Any], doc: Mapping[str, Any]) -> list[str]:
+    """The fields sent that the stored record does not hold. Payload drops a field the account may not set in silence."""
+    return sorted(name for name in (*_HASHED, *_ONCE.values())
+                  if name in data and _plain(name, data[name]) != _plain(name, doc.get(name)))
+
+
 def _photo(item: Mapping[str, Any], position: int) -> dict:
     row = {"url": item["url"], "permission": item.get("permission", "not_cleared"), "position": position}
     for key, name in (("alt", "alt"), ("credit", "credit"), ("source_url", "sourceUrl")):
@@ -132,7 +140,7 @@ class Write:
     children: dict[str, list[dict]]
     brand: Any
     id: Any = None
-    collection: tuple[Any, str] | None = None  # (brand id, collection name) of a collection still to be made
+    collection: tuple[Any, str] | None = None  # (brand id, address) of a collection still to be made
 
 
 @dataclass
@@ -220,14 +228,15 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
     brands.update({str(doc["sourceHandle"]): doc for doc in existing.brands if doc.get("sourceHandle")})
     by_source = {doc["sourceHandle"]: doc for doc in existing.watches if doc.get("sourceHandle")}
     by_handle = {doc.get("handle"): doc for doc in existing.watches}
-    collections = {(_id(doc.get("brand")), str(doc.get("name")).casefold()): doc["id"] for doc in existing.collections}
+    by_name = {(_id(doc.get("brand")), str(doc.get("name")).casefold()): doc["id"] for doc in existing.collections}
+    by_address = {(_id(doc.get("brand")), doc.get("handle")): doc["id"] for doc in existing.collections}
     rows: dict[tuple, list[dict]] = {}
     for table, docs in existing.rows.items():
         for doc in docs:
             rows.setdefault((table, _id(doc.get("watch"))), []).append(doc)
 
     seen: set[str] = set()
-    planned: dict[tuple, tuple] = {}
+    planned: dict[tuple, dict] = {}
     covered: set[Any] = set()
     for record in records:
         handle, title = str(record.get("handle") or ""), record.get("title")
@@ -247,12 +256,17 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
         covered.add(brand["id"])
 
         name = str(record.get("collection") or "").strip()
-        key = (brand["id"], name.casefold())
-        collection = collections.get(key) if name else None
+        slug = _slug(name)
+        key = (brand["id"], f"{brand.get('sourceHandle') or brand.get('handle')}-{slug}")
+        collection = (by_name.get((brand["id"], name.casefold())) or by_address.get(key)) if name else None
+        if name and collection is None and not slug:
+            reject("its collection name has no letter or digit for an address")
+            continue
         data, children = build_writes(record, brand=brand["id"], collection=collection)
         write = Write(handle=handle, data=data, children=children, brand=brand["id"])
         if name and collection is None:
-            write.collection = planned.setdefault(key, (brand["id"], name))
+            planned.setdefault(key, {"brand": brand["id"], "name": name, "handle": key[1]})
+            write.collection = key
 
         doc = by_source.get(source) or by_handle.get(handle)
         if doc is None:
@@ -288,11 +302,7 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
                 plan.complete.append(write)
 
     wanted = {write.collection for write in (*plan.create, *plan.update) if write.collection}
-    for brand_id, name in planned.values():
-        if (brand_id, name) in wanted:
-            owner = next(doc for doc in existing.brands if doc["id"] == brand_id)
-            handle = f"{owner.get('sourceHandle') or owner.get('handle')}-{_slug(name)}"
-            plan.collections.append({"brand": brand_id, "name": name, "handle": handle})
+    plan.collections = [item for key, item in planned.items() if key in wanted]
     plan.missing = sorted(doc["sourceHandle"] for doc in existing.watches
                           if doc.get("importHash") and doc.get("sourceHandle") and doc["sourceHandle"] not in seen
                           and _id(doc.get("brand")) in covered)
@@ -309,19 +319,28 @@ class ApplyReport:
 
 
 def apply(client: PayloadClient, plan: Plan) -> ApplyReport:
-    """Write the plan. One watch that fails is reported and the rest go on; a refused key stops everything."""
+    """Write the plan. A watch or collection that fails is reported and the rest go on; a refused key stops everything."""
     report = ApplyReport()
     made: dict[tuple, Any] = {}
+    not_made: dict[tuple, str] = {}
     for item in plan.collections:
-        made[(item["brand"], item["name"].casefold())] = client.create("watch-collections", item)["id"]
+        key = (item["brand"], item["handle"])
+        try:
+            made[key] = client.create("watch-collections", item)["id"]
+        except PayloadAuthError:
+            raise
+        except PayloadError as error:
+            not_made[key] = f"its collection was not made: {error}"
 
     written: list[tuple[str, Any, dict]] = []
     for kind, write in [*(("create", w) for w in plan.create), *(("update", w) for w in plan.update),
                         *(("complete", w) for w in plan.complete)]:
         try:
             data = dict(write.data)
+            if write.collection in not_made:
+                raise PayloadError(not_made[write.collection])
             if write.collection:
-                data["watchCollection"] = made[(write.collection[0], write.collection[1].casefold())]
+                data["watchCollection"] = made[write.collection]
             if kind == "create":
                 data["importHash"] = content_hash(data)
                 write.id = client.create("watches", data)["id"]
@@ -347,9 +366,9 @@ def apply(client: PayloadClient, plan: Plan) -> ApplyReport:
     if written:
         stored = {doc["id"]: doc for doc in client.find("watches")}
         for handle, watch_id, data in written:
-            lost = update_data(data, stored.get(watch_id, {}))
+            lost = _not_kept(data, stored.get(watch_id, {}))
             if lost:
-                report.mismatched.append({"handle": handle, "fields": sorted(lost)})
+                report.mismatched.append({"handle": handle, "fields": lost})
     return report
 
 

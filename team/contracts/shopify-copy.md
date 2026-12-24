@@ -219,3 +219,7 @@ In `zi_importers.migrate.load`:
 A conflict is left for a person: a watch edited since the last import, a watch typed in by hand, a record that brings a
 new hold, or a handle that belongs to another record. `status` is never sent, so a new watch is a draft. Rows of photos,
 market notes, value history and price points are only added; one that differs is counted in `rows_differ`.
+
+A collection is found by its name, then by its handle (the brand's handle, a hyphen, the name as a slug). A name with no
+letter or digit to make a handle from rejects its watch. A collection the server refuses fails its own watches only. The
+read-back covers the hold reasons and the three source fields as well as the content.

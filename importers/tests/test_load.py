@@ -261,6 +261,40 @@ def test_a_value_the_server_silently_drops_is_reported_by_the_read_back():
     assert report.mismatched == [{"handle": "sa-1", "fields": ["reference"]}]
 
 
+def test_a_lost_hold_or_source_field_is_reported_by_the_read_back():
+    """Payload drops a field the account may not set, and gives no error."""
+    fake = server(drop=("holdReasons", "sourceHandle"))
+    _, report = run(fake, [record(description="CHF 900.", hold_reasons=[HOLD_TEXT])])
+    assert report.mismatched == [{"handle": "sa-1", "fields": ["holdReasons", "sourceHandle"]}]
+
+
+def test_collection_names_that_share_an_address_are_one_collection():
+    fake = server()
+    plan, report = run(fake, [record(collection="Day-Date"), record("sa-2", collection="Day Date")])
+    assert [c["handle"] for c in plan.collections] == ["sample-atelier-day-date"]
+    assert report.created == ["sa-1", "sa-2"]
+    assert {doc["watchCollection"] for doc in fake.docs("watches")} == {fake.docs("watch-collections")[0]["id"]}
+
+
+def test_a_renamed_collection_is_found_by_its_address():
+    fake = server()
+    fake.seed("watch-collections", [{"id": 5, "brand": 7, "name": "The Sample Line", "handle": "sample-atelier-sample-line"}])
+    plan, _ = run(fake, [record()])
+    assert plan.collections == [] and the_watch(fake)["watchCollection"] == 5
+
+
+def test_a_collection_name_that_gives_no_address_rejects_its_watch():
+    plan, _ = run(server(), [record(collection="\u6642\u8a08")])
+    assert [r["reason"] for r in plan.rejected] == ["its collection name has no letter or digit for an address"]
+
+
+def test_a_collection_that_cannot_be_made_fails_its_watches_and_not_the_rest():
+    fake = server(fail_once="watch-collections")
+    _, report = run(fake, [record(), record("sa-2", collection="")])
+    assert [f["handle"] for f in report.failed] == ["sa-1"]
+    assert report.created == ["sa-2"]
+
+
 def test_a_refused_key_stops_the_run():
     fake = server()
     fake.script = [Reply(401, {"errors": [{"message": "no"}]})]
