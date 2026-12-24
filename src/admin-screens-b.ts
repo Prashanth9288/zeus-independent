@@ -11,4 +11,6 @@ export const adminScreensB: Record<string, AdminViewConfig> = {
   // page with a code field, for when the owner switches two-factor on: Payload's login page has no code field).
   twoFactor: { Component: '/components/admin/TwoFactor#TwoFactor', path: '/two-factor' },
   twoFactorSignIn: { Component: '/components/admin/TwoFactor#TwoFactorSignIn', path: '/sign-in' },
+  // B-5.4 (PRD ADM-8): /admin/stale-data, the stale-data report. Staff who may read the catalogue ('catalogue:read').
+  staleData: { Component: '/components/admin/StaleReport#StaleReport', path: '/stale-data' },
 }
