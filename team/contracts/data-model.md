@@ -122,6 +122,26 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
 - **Who:** only the hook writes. Through the API or the admin nobody, not even the owner, creates, edits or deletes a
   row. Only the owner reads the log (a change to a lead holds personal data).
 
+## Link checks (B-5.4, PRD ADM-8)
+
+| Slug | Fields |
+|---|---|
+| `link-checks` | `url` (unique), `kind` (`photo`, `source`), `state` (`ok`, `broken`, `blocked`), `status` (the HTTP status; empty when the address was not asked or did not answer), `reason` (a few words when not `ok`), `lastChecked` (date and time) |
+
+- **One row per address**, written only by the daily link check (`src/server/monitoring/link-check.ts`,
+  `linkCheckJob`). Through the API or the admin nobody creates, edits or deletes a row; staff who may read the
+  catalogue read it. The stale-data report (`/admin/stale-data`) shows every row that is not `ok`. A run removes the
+  rows of addresses the catalogue no longer holds. Audited like every table: each run adds one audit row per address
+  it saves (held for the owner: B-5.4 evidence, ruling 3).
+- **Which addresses:** every photo the pages may show (`images.url`, a taken-down photo left out) and every source
+  link of `market-notes.sources`, `facts.sourceUrl`, `price-points.sourceUrl`, `value-history.source` and
+  `watches.retailSourceUrl`.
+- **`blocked`** means the site said no (its robots.txt, 401, 403, 429 or a human check), or its robots.txt could not
+  be read; after a refusal the run asks nothing more of that site. A blocked address is not asked again the same day. **`broken`** means it answered with another error, did
+  not answer, or is not an address the check may ask (a photo off this shop's Shopify Files, words, a private host).
+- Its own migration (`20261224_063810_link_checks`) reaches the real database only in the AP-6 session at the start of
+  B-5.7.
+
 ## Migrations and the schema freeze (B-1.9)
 
 The first migration, `src/migrations/20261216_161516_initial.ts`, builds every table above (and Person A's
