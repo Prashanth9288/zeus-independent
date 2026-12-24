@@ -17,14 +17,22 @@ page, ask through an issue before building against it.
 
 ### Money and CurrencySwitcher (`@/features/currency-switcher`)
 
-| Component | Props | Stand-in renders |
+| Component | Props | Renders (A-2.9) |
 |---|---|---|
-| `Money` | `{ usd: number \| null }` | the amount as `USD 12,345` (whole dollars); nothing at all when `usd` is `null`, negative or not a finite number, so a blank price stays blank |
-| `CurrencySwitcher` | none | one line saying prices are shown in US dollars |
+| `Money` | `{ usd: number \| null }` | the amount in the chosen currency, in whole units with its code (`USD 12,345`, `INR 1,049,325`); nothing at all when `usd` is `null`, negative or not a finite number, so a blank price stays blank |
+| `CurrencySwitcher` | none | a currency selector with the day of the rate in use; only a line saying prices are shown in US dollars while no rate is stored |
+| `CurrencyRates` | `{ children }` | its children, with the stored rates handed to the two above. The layout (Person A's) mounts it once; no other page or block needs it |
 
-Every price and estimate on a page goes through `Money`, so A-2.9 can change the currency in one place. `usd` is the
-stored value: prices are stored in US dollars only. `CurrencySwitcher` takes no props; its state is read on the client
-(Person B's enquiry blocks read the chosen currency through a hook that B-2.1 adds, see `widgets.md` C7).
+Every price and estimate on a page goes through `Money`, so the currency changes in one place. `usd` is the stored
+value: prices are stored in US dollars only. The server always renders US dollars; the browser then takes the visitor's
+stored choice (`zi-currency` in localStorage), or the currency of their locale when a rate for it is stored. A change by
+the visitor fires `zi_currency_change` with `currency`.
+
+`currentCurrency(): string` (same folder) is the code on screen, for click events (`widgets.md` C7). It is `USD` on the
+server and wherever nothing else is chosen.
+
+`useMoneyText(): (usd: number | null) => string` (same folder, client components only) is the same conversion as a plain
+string, for places that cannot hold an element, such as a chart's labels and titles. A missing, negative or non-finite amount gives an empty string, as `Money` shows nothing for it.
 
 Pure pieces, in `@/domain/currency` (no React, Next.js or Payload):
 
@@ -42,7 +50,9 @@ export async function getRates(): Promise<Rate[]> // one Rate per currency: the 
 
 - `perUsd` is how many units of the currency one US dollar buys; `date` is `YYYY-MM-DD` and is never missing (an
   undated rate is never shown); `stale` is true when the source was down and the last dated rate was kept.
-- **No page calls `getRates()`** (guide section 6.3): only `Money` and `CurrencySwitcher` read the day's rates.
+- **No page calls `getRates()`** (guide section 6.3): only the currency feature reads the day's rates, once, in
+  `src/features/currency-switcher/load-rates.ts`. It is a `'use server'` file, so code in the browser may import the
+  feature; it keeps the answer for an hour, and a failed read leaves the page in US dollars.
   `tests/unit/pages/stand-ins.test.ts` fails if any file under `src/app/` mentions `server/fx` or `getRates`.
 - A-2.8 reads them from the `fx-rates` table: the latest dated row of each currency, US dollars first (always 1, never
   stale) and the others by code. With nothing stored there is only the US dollar.
