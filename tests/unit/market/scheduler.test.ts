@@ -432,10 +432,11 @@ describe('what the review found (B-5.2)', () => {
   })
 
   it('a block reported at a live watch outside the queue is still logged, and stops the day', async () => {
-    const watches = Array.from({ length: DAILY_QUOTA + 1 }, (_, n) => stored(n + 1, 'listed'))
+    // The collector may name a watch that is not due at all (its refresh day is weeks away): still a human check.
+    const outside = { ...stored(99, 'listed'), nextMarketRefresh: addDays(TODAY, 20) }
+    const watches = [stored(1, 'listed'), outside]
     const { store, log } = memoryStore(watches)
-    const { items } = await planToday(store, TODAY)
-    const outside = watches.find((w) => !items.some((i) => i.watchId === w.id))!
+    expect((await planToday(store, TODAY)).items.map((i) => i.watch)).toEqual(['w-1'])
     await recordResults(store, TODAY, { lines: [], blocked: { watch: outside.handle, reason: 'human check' } })
     expect(log).toEqual([expect.objectContaining({ watchId: outside.id, outcome: 'blocked' })])
     expect(await planToday(store, TODAY)).toMatchObject({ blocked: true, items: [] })
