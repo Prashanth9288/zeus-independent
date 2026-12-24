@@ -31,8 +31,8 @@ the visitor fires `zi_currency_change` with `currency`.
 `currentCurrency(): string` (same folder) is the code on screen, for click events (`widgets.md` C7). It is `USD` on the
 server and wherever nothing else is chosen.
 
-`useMoneyText(): (usd: number) => string` (same folder, client components only) is the same conversion as a plain
-string, for places that cannot hold an element, such as a chart's labels and titles. The caller passes a real amount.
+`useMoneyText(): (usd: number | null) => string` (same folder, client components only) is the same conversion as a plain
+string, for places that cannot hold an element, such as a chart's labels and titles. A missing, negative or non-finite amount gives an empty string, as `Money` shows nothing for it.
 
 Pure pieces, in `@/domain/currency` (no React, Next.js or Payload):
 

@@ -5,7 +5,7 @@ import { isWebLink } from '@/domain/rules/web-link'
 import { underRetailLine } from '@/features/brand-gallery'
 import { CurrencySwitcher, Money } from '@/features/currency-switcher'
 import { EnquiryButtons, SellButton } from '@/features/enquiry'
-import { PhotoCredit } from '@/features/legal'
+import { LegalNotice, PhotoCredit, RETAIL_PRICE_LABEL, UNDATED_PRICE } from '@/features/legal'
 import { watchPath } from '@/lib/seo/paths'
 import type { BrandSummary, MarketNoteView, WatchDetailData, WatchPage } from '@/server/queries'
 
@@ -123,7 +123,7 @@ export function WatchDetail({ page }: { page: WatchPage }) {
   const note = page.marketNote ?? null
   const underRetail = underRetailLine(watch, brand)
   const stock = stockLinkFor(brand)
-  const retailDay = watch.retailPriceAsOfText
+  const retailDay = watch.retailPriceAsOfText?.trim() || null
   return (
     <article>
       <OpenWatchTracker brand={brand.handle} watch={watch.handle} />
@@ -151,8 +151,7 @@ export function WatchDetail({ page }: { page: WatchPage }) {
         {note ? <EstimateLine note={note} /> : null}
         {usable(watch.retailPriceUsd) ? (
           <p>
-            Retail price: <Money usd={watch.retailPriceUsd} />
-            {retailDay ? ` (as of ${retailDay})` : null}
+            Retail price: <Money usd={watch.retailPriceUsd} /> ({RETAIL_PRICE_LABEL}, {retailDay ? `as of ${retailDay}` : UNDATED_PRICE})
             {watch.retailSourceUrl && isWebLink(watch.retailSourceUrl) ? (
               <>
                 {' '}
@@ -164,6 +163,7 @@ export function WatchDetail({ page }: { page: WatchPage }) {
           </p>
         ) : null}
         <ValueChart points={page.valueHistory ?? []} />
+        <LegalNotice />
       </section>
 
       <EnquiryButtons watch={watch} />
