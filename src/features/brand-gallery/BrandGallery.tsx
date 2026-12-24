@@ -1,6 +1,7 @@
 // A-2.4 (PRD PUB-2, PUB-3, PUB-9): the brand page. In order: header with counts and the currency, search, collection
-// pills, filters, the cards a page at a time, the Sell block, the Instagram feed and the legal note. A server
-// component: searching, filtering and paging are links and a plain form, answered by getBrandPage.
+// pills, filters, the cards a page at a time, the approved legal lines (B-2.8), the Sell block, the Instagram feed and
+// the trademark note. A server component: searching, filtering and paging are links and a plain form, answered by
+// getBrandPage.
 import Link from 'next/link'
 import React from 'react'
 
@@ -9,6 +10,7 @@ import { CurrencySwitcher } from '@/features/currency-switcher'
 import { SellButton } from '@/features/enquiry'
 import { EmptyState } from '@/features/hub'
 import { InstagramFeed } from '@/features/instagram-feed'
+import { LegalNotice, UnverifiedMarker } from '@/features/legal'
 import type { BrandPage, BrandPageQuery } from '@/server/queries'
 
 import { brandHref } from './query'
@@ -52,7 +54,12 @@ export function BrandGallery({ page, query = {} }: { page: BrandPage; query?: Br
           {count(brand.referenceCount, 'reference')}
           {collections.length > 0 ? ` · ${count(collections.length, 'collection')}` : ''}
         </p>
-        {brand.story ? <p className="zi-text">{brand.story}</p> : null}
+        {/* No field records that a story was checked against a source, so every story carries the marker. */}
+        {brand.story ? (
+          <p className="zi-text">
+            {brand.story} <UnverifiedMarker />
+          </p>
+        ) : null}
         <CurrencySwitcher />
       </header>
 
@@ -173,6 +180,10 @@ export function BrandGallery({ page, query = {} }: { page: BrandPage; query?: Br
           ) : null}
         </>
       )}
+
+      <div className="zi-text zi-text-muted">
+        <LegalNotice />
+      </div>
 
       <section aria-label="Sell or trade" className="zi-stack">
         <SellButton brand={{ handle, name: brand.name }} />
