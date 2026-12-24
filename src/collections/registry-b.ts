@@ -6,6 +6,7 @@ import { Facts } from './Facts'
 import { FxRates } from './FxRates'
 import { ImportRuns } from './ImportRuns'
 import { Leads } from './Leads'
+import { LinkChecks } from './LinkChecks'
 import { MarketNotes } from './MarketNotes'
 import { PricePoints } from './PricePoints'
 import { Redirects } from './Redirects'
@@ -34,4 +35,6 @@ export const collectionsB: CollectionConfig[] = [
   FxRates,
   // B-1.7: the audit log (only the audit plugin writes it).
   AuditEvents,
+  // B-5.4: what the daily link check found (only the link-check job writes it).
+  LinkChecks,
 ]
