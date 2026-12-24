@@ -58,17 +58,30 @@ describe('the daily job and the report', () => {
       if (url === ROBOTS) return new Response(null, { status: 404 })
       return new Response(null, { status: url === DEAD ? deadStatus : 200 })
     }) as typeof fetch
-  const quick = { resolveHost: async () => ['93.184.216.34'], sleep: async () => {}, gapMs: 0 }
+  const quick = { resolveHost: async (_host: string): Promise<string[]> => ['93.184.216.34'], sleep: async () => {}, gapMs: 0 }
 
   it('stores one row per address, and the next run updates it rather than adding another', async () => {
     const first = await linkCheckJob(payload, { ...quick, send: web(404), now: () => new Date('2027-03-10T03:00:00Z') })
     expect(first.checked).toBeGreaterThanOrEqual(2)
+    expect(first.failed).toBe(0)
     const dead = await payload.find({ collection: 'link-checks', where: { url: { equals: DEAD } }, overrideAccess: true })
     expect(dead.docs.map((d) => [d.state, d.status, String(d.lastChecked).slice(0, 10)])).toEqual([['broken', 404, '2027-03-10']])
 
     await linkCheckJob(payload, { ...quick, send: web(200), now: () => new Date('2027-03-11T03:00:00Z') })
     const again = await payload.find({ collection: 'link-checks', where: { url: { equals: DEAD } }, overrideAccess: true })
     expect(again.docs.map((d) => [d.state, d.status, String(d.lastChecked).slice(0, 10)])).toEqual([['ok', 200, '2027-03-11']])
+  })
+
+  it('removes the rows of addresses the catalogue no longer holds, and writes no audit row', async () => {
+    // The rows made by hand in the access tests above hold addresses no table holds.
+    const before = await payload.find({ collection: 'link-checks', where: { url: { in: ['https://example.com/owner', 'https://example.com/system'] } }, overrideAccess: true })
+    expect(before.totalDocs).toBe(2)
+    const result = await linkCheckJob(payload, { ...quick, send: web(404), now: () => new Date('2027-03-11T04:00:00Z') })
+    expect(result.removed).toBeGreaterThanOrEqual(2)
+    const after = await payload.find({ collection: 'link-checks', where: { url: { in: ['https://example.com/owner', 'https://example.com/system'] } }, overrideAccess: true })
+    expect(after.totalDocs).toBe(0)
+    const audited = await payload.find({ collection: 'audit-events', where: { entity: { equals: 'link-checks' } }, overrideAccess: true })
+    expect(audited.totalDocs).toBe(0)
   })
 
   it('the report, read as a sales user, shows the due note, the broken link and the brand with no anchor data', async () => {
