@@ -163,6 +163,24 @@ below only prints the record. **Nothing in A-2.6 has touched a real store:** its
 The components in `src/components/ui/` and the tokens in `src/styles/` come with A-2.1. They are imported by Person B's
 pages and never edited by B.
 
+```ts
+import { Button, buttonVariants } from '@/components/ui/button'
+import { cn } from '@/components/ui/cn'
+
+<Button variant="default" | "outline" />          // a <button>, type "button" unless you say otherwise
+<a className={buttonVariants({ variant: 'outline' })}>   // a link that looks like a button
+cn('zi-text', on && 'zi:mt-4')                    // joins class names; the later of two clashing zi: utilities wins
+```
+
+- **Classes.** The design system's own classes start `zi-` (`zi-heading`, `zi-button`, ...). Tailwind utilities are
+  written with a colon, `zi:mt-4`, `zi:md:flex`, and are built only for class names found in `src/app/(frontend)/`,
+  `src/components/ui/` and `src/features/`. A utility wins over a `zi-` class on the same element.
+- **Colours** are the tokens only: `ink`, `paper`, `brand`, and shadcn's `background`, `foreground`, `primary`,
+  `secondary`, `muted`, `accent`, `border`, `ring` (with `-foreground` where shadcn has it). `zi:text-muted-foreground`
+  is the muted text; `muted` and `accent` are soft backgrounds. Tailwind's own colours build nothing.
+- **No base styles.** A new element keeps the browser's own margins and borders: `zi:border` needs a colour
+  (`zi:border-border`).
+
 ## C8: admin components registered by file path
 
 Each is a React component with **no props**, exported both by name and as the file's default export, in the file
