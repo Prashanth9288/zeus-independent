@@ -467,3 +467,26 @@ def test_a_store_flag_that_is_off_is_not_listed():
     fields = {"name": "Sample Atelier", "excluded": "false", "ads_excluded": "false"}
     _, rows = normalize.normalize_brand(node("sample-atelier", fields), facts=[])
     assert rows == []
+
+
+# --- a stray quote in a broken list ------------------------------------------------------------------------------------
+
+
+ODD_QUOTE = '[{"handle":"sample-forge-2","name":"A 12" dial"}]'
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<script>%s</script>\n<script>%s</script>\n" % (ODD_QUOTE, GOOD_LIST),
+        "<script>%s</script>\n<p>made up</p>\n<script>%s</script>\n" % (ODD_QUOTE, GOOD_LIST),
+        "<SCRIPT>%s</SCRIPT>\n<script>%s</script>\n" % (ODD_QUOTE, GOOD_LIST),
+        '<script>[{"name":"x\\</script>\n<script>%s</script>\n' % GOOD_LIST,
+        "%s\n%s\n" % (ODD_QUOTE, GOOD_LIST),
+    ],
+    ids=["next-script", "a-line-between", "capitals", "backslash-before-the-end-tag", "no-script-tags"],
+)
+def test_a_stray_quote_in_a_broken_list_does_not_hide_the_next_one(text):
+    records, rows = normalize.normalize_snippet(text, "sample-forge")
+    assert [record["handle"] for record in records] == ["sample-forge-1"]
+    assert [row["kind"] for row in rows] == ["unreadable_file"]

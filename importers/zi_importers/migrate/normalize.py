@@ -31,6 +31,7 @@ _HANDLE = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 # The start of a list of objects, with any comment or Liquid tag between the bracket and the first object.
 _OBJECT_LIST = re.compile(r"\[(?:\s|/\*.*?\*/|//[^\n]*|\{%.*?%\})*\{", re.DOTALL)
+_SCRIPT_END = re.compile(r"</script", re.IGNORECASE)
 
 _TEXT = ("title", "subtitle", "reference", "collection", "case_material", "case_diameter_text", "case_text",
          "dial_colour", "strap", "movement", "calibre", "complications", "year_text", "description")
@@ -332,25 +333,31 @@ def normalize_metaobject(node: Mapping[str, Any], *, brands: Mapping[str, str],
 
 
 def _span_end(text: str, start: int) -> int:
-    """Where the list opening at ``start`` ends, even when it is not valid JSON. It never runs past its script tag."""
-    depth, quote, position = 0, "", start
+    """Where the list opening at ``start`` ends, even when it is not valid JSON.
+
+    It never runs past its script tag, quoted or not: a browser ends the script there too. A quote still open at the end
+    of its line is a stray one (12" dial), so the walk goes back and reads past it; else it would hide the brackets.
+    """
+    depth, quote, opened, position = 0, "", start, start
     while position < len(text):
+        if _SCRIPT_END.match(text, position):
+            break
         char = text[position]
         if quote:
-            if char == "\\":
+            if char == "\\" and text[position + 1 : position + 2] != "<":
                 position += 1
-            elif char in (quote, "\n"):
+            elif char == quote:
                 quote = ""
+            elif char == "\n":
+                quote, position = "", opened
         elif char in "\"'":
-            quote = char
+            quote, opened = char, position
         elif char in "[{":
             depth += 1
         elif char in "]}":
             depth -= 1
             if depth == 0:
                 return position + 1
-        elif text.startswith("</script", position):
-            break
         position += 1
     return position
 
