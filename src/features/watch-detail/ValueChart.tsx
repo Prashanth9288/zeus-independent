@@ -12,7 +12,7 @@ const BOX: ChartBox = { width: 320, height: 140, padding: 24 }
 
 /** Where each stored point sits in the box, in year order. A higher price sits higher. */
 export function valueChartPoints(points: readonly ValuePoint[], box: ChartBox = BOX): ChartMark[] {
-  const sorted = points.filter((p) => Number.isFinite(p.year) && Number.isFinite(p.usd)).sort((a, b) => a.year - b.year)
+  const sorted = points.filter((p) => Number.isFinite(p.year) && Number.isFinite(p.usd) && p.usd >= 0).sort((a, b) => a.year - b.year)
   if (sorted.length === 0) return []
   const { width, height, padding } = box
   const years = sorted.map((p) => p.year)
@@ -23,7 +23,8 @@ export function valueChartPoints(points: readonly ValuePoint[], box: ChartBox = 
     maxYear === minYear ? width / 2 : padding + ((year - minYear) / (maxYear - minYear)) * (width - 2 * padding)
   const up = (usd: number) =>
     maxUsd === minUsd ? height / 2 : padding + ((maxUsd - usd) / (maxUsd - minUsd)) * (height - 2 * padding)
-  return sorted.map((p) => ({ ...p, x: across(p.year), y: up(p.usd) }))
+  // Named fields only: these marks are sent to the browser, so a field added to ValuePoint later is not sent with them.
+  return sorted.map((p) => ({ year: p.year, usd: p.usd, x: across(p.year), y: up(p.usd) }))
 }
 
 export function ValueChart({ points }: { points: readonly ValuePoint[] }) {
