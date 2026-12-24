@@ -1,10 +1,8 @@
+export { MODEL_SCOPE_LABEL } from '@/features/legal'
 import type { MarketBasis } from '@/server/queries'
 
-// B-2.6: the watch page's own words. B-2.8 moves the approved wording into src/features/legal/wording.ts; until then
-// the estimate labels live here, in one place.
-
-/** Added to the estimate line when the market note covers the whole model, not only this reference. */
-export const MODEL_SCOPE_LABEL = 'for this model in all versions'
+// B-2.6: the watch page's own words. The approved sentences (the model label, the retail-price label, the disclaimer)
+// live in src/features/legal/wording.ts (B-2.8); this file keeps the plain labels of the page.
 
 /** The basis of an estimate, in words. */
 export const BASIS_WORDS: Record<MarketBasis, string> = {

@@ -46,7 +46,9 @@ def kinds(rows):
 @pytest.mark.parametrize(
     "text",
     ["It costs $4,200 new.", "About CHF 12,500.", "Listed at 12,500 CHF.", "Rs. 3,50,000 only.", "Around ₹3.5 lakh.",
-     "The retail price of 8,000 was never changed.", "Priced at 12000 when new.", "€9 500 at launch.", "MSRP 4500."],
+     "The retail price of 8,000 was never changed.", "Priced at 12000 when new.", "€9 500 at launch.", "MSRP 4500.",
+     "Yours for 12,500 €.", "12 500 £ at auction.", "12\u00a0500 €", "Fr. 12'500", "SFr 12'500", "12'500.- CHF",
+     "12,500 Swiss francs", "Asking 45k.", "Priced at 45k.", "RRP 9,000."],
 )
 def test_a_quoted_price_is_found(text):
     assert claims.quotes_a_price(text) is True
@@ -55,7 +57,8 @@ def test_a_quoted_price_is_found(text):
 @pytest.mark.parametrize(
     "text",
     ["Reference 5711 in steel.", "Water resistant to 300 m.", "Founded in 1839.", "A 42 mm case.",
-     "Limited to 500 pieces.", "Beats at 28,800 vph with 70 hours in reserve.", "100% hand finished.", "", None],
+     "Limited to 500 pieces.", "Beats at 28,800 vph with 70 hours in reserve.", "100% hand finished.", "", None,
+     "An 18k rose gold case.", "Price on request for the 18k gold version.", "The asking price is on request."],
 )
 def test_an_ordinary_description_quotes_no_price(text):
     assert claims.quotes_a_price(text) is False
@@ -244,7 +247,9 @@ def test_a_brand_takes_only_catalogue_fields_under_camel_case_names():
         "whyCollectible": "Made up.", "inStoreCollectionId": "123",
         "facts": [{"statement": "Founded: 1900", "sourceUrl": "https://example.com/f"}],
     }
-    assert sorted((row["kind"], row["field"]) for row in rows) == [("dropped_value", "facts"), ("owner_field", "tier")]
+    assert sorted((row["kind"], row["field"]) for row in rows) == [
+        ("dropped_value", "facts"), ("owner_field", "ads_excluded"), ("owner_field", "tier")
+    ]
 
 
 def test_patek_and_audemars_lose_the_in_store_collection_and_are_listed():
@@ -313,3 +318,175 @@ def test_a_folder_that_is_not_an_export_is_refused(tmp_path, capsys):
     assert normalize.main(["--export", str(tmp_path), "--out", str(tmp_path / "out")]) == 1
     assert "manifest.json" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
+
+
+# --- formatted text ----------------------------------------------------------------------------------------------------
+
+
+def rich(*blocks):
+    return {"type": "root", "children": list(blocks)}
+
+
+def paragraph(*words, kind="paragraph"):
+    return {"type": kind, "children": [{"type": "text", "value": word} for word in words]}
+
+
+def test_a_formatted_description_is_copied_as_plain_words():
+    text = rich(paragraph("A steel ", "chronograph."),
+                {"type": "list", "children": [paragraph("Hand wound.", kind="list-item")]})
+    record, rows = metaobject(description=text)
+    assert record["description"] == "A steel chronograph.\nHand wound."
+    assert rows == []
+
+
+def test_a_formatted_description_that_quotes_a_price_holds_the_watch():
+    record, rows = metaobject(description=rich(paragraph("Sold new at CHF 9,000.")))
+    assert record["hold_reasons"] == [claims.HOLD_TEXT]
+    assert kinds(rows) == ["price_quote"]
+
+
+@pytest.mark.parametrize("name", ["description", "edition_type", "source_url"])
+def test_a_value_that_holds_no_words_is_listed_not_lost(name):
+    record, rows = metaobject(**{name: {"surprise": "shape"}})
+    assert name not in record
+    assert [(row["kind"], row["field"]) for row in rows] == [("dropped_value", name)]
+
+
+def test_a_true_or_false_where_words_belong_is_listed():
+    data = [{"handle": "sample-forge-1", "name": "Field", "description": True}]
+    records, rows = normalize.normalize_snippet(SNIPPET % json.dumps(data), "sample-forge")
+    assert "description" not in records[0]
+    assert [(row["kind"], row["field"]) for row in rows] == [("dropped_value", "description")]
+
+
+def test_a_brand_keeps_formatted_text_and_lists_other_shapes():
+    brand, rows = normalize.normalize_brand(
+        node("sample-atelier", {"name": "Sample Atelier", "story": rich(paragraph("Made up.")),
+                                "country": {"code": "CH"}}), facts=[]
+    )
+    assert brand["story"] == "Made up."
+    assert [(row["kind"], row["field"]) for row in rows] == [("dropped_value", "country")]
+
+
+# --- theme files that are partly broken --------------------------------------------------------------------------------
+
+
+GOOD_LIST = json.dumps([{"handle": "sample-forge-1", "name": "Field"}])
+
+
+def unreadable(rows):
+    return [row for row in rows if row["kind"] == "unreadable_file"]
+
+
+def test_a_broken_list_is_listed_with_its_line_and_the_good_one_is_still_read():
+    text = SNIPPET % GOOD_LIST + SNIPPET % '[{"handle": "sample-forge-2", "name": "Dress",}]'
+    records, rows = normalize.normalize_snippet(text, "sample-forge")
+    assert [record["handle"] for record in records] == ["sample-forge-1"]
+    line = text[: text.index("sample-forge-2")].count("\n") + 1
+    assert [(row["brand"], row["value"]) for row in unreadable(rows)] == [("sample-forge", f"line {line}")]
+
+
+def test_the_inside_of_a_broken_list_is_never_read_as_watches():
+    broken = '[{"handle": "sample-forge-1", "name": "A ] bracket", "images": [{"url": "x"}]},]'
+    records, rows = normalize.normalize_snippet(SNIPPET % broken, "sample-forge")
+    assert records == []
+    assert [row["kind"] for row in rows] == ["unreadable_file"]
+
+
+def test_a_list_that_never_closes_does_not_hide_the_next_script():
+    text = SNIPPET % '[{"handle": "sample-forge-2"}' + SNIPPET % GOOD_LIST
+    records, rows = normalize.normalize_snippet(text, "sample-forge")
+    assert [record["handle"] for record in records] == ["sample-forge-1"]
+    assert len(unreadable(rows)) == 1
+
+
+def test_an_entry_that_is_not_a_watch_does_not_lose_the_watches_beside_it():
+    text = SNIPPET % json.dumps([{"handle": "sample-forge-1", "name": "Field"}, None])
+    records, rows = normalize.normalize_snippet(text, "sample-forge")
+    assert [record["handle"] for record in records] == ["sample-forge-1"]
+    assert len(unreadable(rows)) == 1
+
+
+# --- facts and price points that could be lost -------------------------------------------------------------------------
+
+
+def with_nodes(root, kind, nodes):
+    (root / "metaobjects" / f"{kind}.jsonl").write_text("".join(json.dumps(row) + "\n" for row in nodes), encoding="utf-8")
+    return root
+
+
+def test_every_fact_that_no_brand_used_is_listed(tmp_path):
+    fact = {"label": "Founded", "value": "1900", "source_url": "https://example.com/f"}
+    facts = [node("used", {**fact, "brand": "gid://shopify/Metaobject/1"}),
+             node("unknown-brand", {**fact, "brand": "gid://shopify/Metaobject/999"}),
+             node("no-brand", fact),
+             node("excluded-brand", {**fact, "brand": "graham"})]
+    result = normalize.normalise_export(with_nodes(export(tmp_path), "zi_fact", facts))
+    assert [len(brand["facts"]) for brand in result.brands] == [1, 0]
+    lost = {row["handle"]: (row["kind"], row["brand"], row["value"]) for row in result.rows if row["field"] == "facts"}
+    assert lost == {
+        "unknown-brand": ("dropped_value", None, "gid://shopify/Metaobject/999"),
+        "no-brand": ("dropped_value", None, None),
+        "excluded-brand": ("dropped_value", "graham", "graham"),
+    }
+
+
+def test_a_price_point_finds_its_watch_by_the_id_a_real_export_uses(tmp_path):
+    watch_id = "gid://shopify/Metaobject/77"
+    watches = [node("sample-atelier-ref-1", {"title": "Sample Chronograph", "brand": "sample-atelier"}, gid=watch_id)]
+    good = {"watch": watch_id, "kind": "auction", "amount_usd": "700", "date": "2026-10-01",
+            "source_url": "https://example.com/a"}
+    root = with_nodes(export(tmp_path), "zi_watch", watches)
+    with_nodes(root, "zi_price_point", [node("p1", good), node("p2", {**good, "date": "soon"})])
+    result = normalize.normalise_export(root)
+    record = next(record for record in result.records if record["handle"] == "sample-atelier-ref-1")
+    assert [point["amount_usd"] for point in record["price_points"]] == [700]
+    assert [(row["handle"], row["brand"]) for row in result.rows if row["field"] == "price_point"] == [
+        ("p2", "sample-atelier")
+    ]
+
+
+# --- under-retail wording and the store's own flags --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["Offered below RRP.", "Yours for less than retail.", "Well under the list price."])
+def test_under_retail_wording_is_found(text):
+    assert [kind for kind, _ in claims.page_claims(text)] == ["under_retail"]
+
+
+@pytest.mark.parametrize("flag", ["excluded", "ads_excluded"])
+def test_a_flag_the_store_sets_on_a_brand_is_listed(flag):
+    brand, rows = normalize.normalize_brand(node("sample-atelier", {"name": "Sample Atelier", flag: "true"}), facts=[])
+    assert brand is not None
+    assert [(row["kind"], row["brand"], row["field"], row["value"]) for row in rows] == [
+        ("owner_field", "sample-atelier", flag, "true")
+    ]
+
+
+def test_a_store_flag_that_is_off_is_not_listed():
+    fields = {"name": "Sample Atelier", "excluded": "false", "ads_excluded": "false"}
+    _, rows = normalize.normalize_brand(node("sample-atelier", fields), facts=[])
+    assert rows == []
+
+
+# --- a stray quote in a broken list ------------------------------------------------------------------------------------
+
+
+ODD_QUOTE = '[{"handle":"sample-forge-2","name":"A 12" dial"}]'
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<script>%s</script>\n<script>%s</script>\n" % (ODD_QUOTE, GOOD_LIST),
+        "<script>%s</script>\n<p>made up</p>\n<script>%s</script>\n" % (ODD_QUOTE, GOOD_LIST),
+        "<SCRIPT>%s</SCRIPT>\n<script>%s</script>\n" % (ODD_QUOTE, GOOD_LIST),
+        '<script>[{"name":"x\\</script>\n<script>%s</script>\n' % GOOD_LIST,
+        "%s\n%s\n" % (ODD_QUOTE, GOOD_LIST),
+    ],
+    ids=["next-script", "a-line-between", "capitals", "backslash-before-the-end-tag", "no-script-tags"],
+)
+def test_a_stray_quote_in_a_broken_list_does_not_hide_the_next_one(text):
+    records, rows = normalize.normalize_snippet(text, "sample-forge")
+    assert [record["handle"] for record in records] == ["sample-forge-1"]
+    assert [row["kind"] for row in rows] == ["unreadable_file"]

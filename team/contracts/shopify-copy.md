@@ -127,8 +127,8 @@ Errors: `PayloadError` (has `.status` and `.errors`), `PayloadAuthError` (a refu
 `src/server/migration/load-brands.ts`, run by `pnpm tsx scripts/load-brands.ts --file <brands.jsonl> [--apply]`:
 
 - `parseBrandsFile(text)` gives `{ brands, rejected, droppedFacts }`.
-- `loadBrands(payload, brands, { user, apply })` gives `{ applied, create, fill, skip, failed, facts }`. Without `apply`
-  it writes nothing.
+- `loadBrands(payload, brands, { user, apply })` gives `{ applied, create, fill, skip, forOwner, failed, facts }`.
+  Without `apply` it writes nothing.
 - `findImporterAccount(payload)` gives the one `system` user, whose email the audit log records.
 
 **Keys read from each line of `brands.jsonl`** (proposed: A-1.6's normaliser must write these; once the owner agrees them,
@@ -149,8 +149,9 @@ Every other key is ignored, and `null` or empty text counts as absent.
 - A blocked brand is skipped. A brand is found by `sourceHandle`, then by `handle`.
 - An existing brand only has an empty `sourceHandle`, `shopifyVisibility` or `shopifySource` filled. A new brand and its
   facts are saved together or not at all.
-- **For Person B:** after a brand exists, the access rule lets only the owner change those three fields. To fill the
-  empty ones, that one update runs with `overrideAccess`. Creating runs with the access rules on.
+- Every write runs with the access rules on (`importerFills`, data-model.md). A brand goes to `forOwner`, with nothing
+  written, when it has been active, or when its Shopify handle would be set and differs from its `handle`. After a fill
+  the brand is read back: only fields that really changed are listed in `fill`, the others in `forOwner`.
 
 ## 8. File shapes (A-1.6, built; proposed)
 
@@ -183,6 +184,17 @@ files. Functions: `normalise_export(folder)`, `normalize_brand(node, facts=...)`
 
 No line of either `.jsonl` file has a status, badge or percentage field. A text that makes such a claim is left out and
 listed. `in_store_collection` is dropped and listed for Patek Philippe and Audemars Piguet.
+
+Nothing is left out in silence:
+
+- Formatted (rich) text is copied as plain words, each paragraph, heading and list item on its own line. Any other
+  object, or true or false, where words belong is a `dropped_value` row.
+- A list in a theme file that cannot be read gets an `unreadable_file` row with its line in `value`, and nothing inside
+  it is read.
+- A fact that no brand in the output uses is a `dropped_value` row.
+- A price point may name its watch by metaobject id or by handle.
+- The store's `excluded` and `ads_excluded` flags, when on, are `owner_field` rows. What excludes a brand is still
+  `src/domain/rules/brand-policy.json`.
 
 ## 9. Loader functions (A-1.10, built)
 

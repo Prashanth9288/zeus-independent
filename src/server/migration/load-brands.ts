@@ -9,7 +9,8 @@ import type { Brand, Fact, User } from '../../payload-types'
 /**
  * A-1.12 (guide slice 13.1): loads the brands of brands.jsonl. A missing brand is created as a draft with its facts. A
  * brand that is already there is never changed, except that an empty sourceHandle, shopifyVisibility or shopifySource
- * is filled in. No status, badge, percentage, tier or other owner-only value is ever taken from the file.
+ * is filled in where the access rules let the importer (never on a brand that has been active); what they do not is
+ * listed for the owner. No status, badge, percentage, tier or other owner-only value is ever taken from the file.
  * The keys read are listed in team/contracts/shopify-copy.md section 7.
  */
 
@@ -56,6 +57,8 @@ export type LoadReport = {
   /** Brands already there whose empty import fields were (or would be) filled. */
   fill: { handle: string; fields: string[] }[]
   skip: Note[]
+  /** Brands with an empty import field that the importer may not fill: the owner does it by hand. */
+  forOwner: Note[]
   failed: Note[]
   /** Facts created with the new brands (or that would be). */
   facts: number
@@ -212,23 +215,40 @@ async function loadOne(payload: Payload, line: BrandLine, { user, apply }: LoadO
   if (!existing.sourceHandle) empty.sourceHandle = sourceHandle
   if (line.shopifyVisibility && !existing.shopifyVisibility) empty.shopifyVisibility = line.shopifyVisibility
   if (line.shopifySource && !existing.shopifySource) empty.shopifySource = line.shopifySource
-  const fields = Object.keys(empty)
+  const fields = Object.keys(empty) as (keyof typeof empty)[]
   if (fields.length === 0) {
     skip('already there')
     return
   }
-  if (apply) {
-    // Once a brand exists, the access rule lets only the owner change these three fields and silently drops anyone
-    // else's value. The guide has the loader fill them when they are empty, so this one write skips the access check;
-    // `empty` holds nothing but fields that have no value, and the audit log still records it under the importer.
-    await payload.update({ collection: 'brands', id: existing.id, data: empty, depth: 0, user, overrideAccess: true })
+
+  // The access rule (importerFills, B-1.6) drops a value the importer may not set, without an error. These two cases are
+  // known before writing, so a dry run promises only what applying will do; the whole brand then waits for the owner.
+  const forOwner = (reason: string) => report.forOwner.push({ handle: line.handle, reason })
+  if (existing.everActive) {
+    forOwner(`it has been active, so only the owner fills ${fields.join(', ')}`)
+    return
   }
-  report.fill.push({ handle: line.handle, fields })
+  if (empty.sourceHandle && empty.sourceHandle !== existing.handle) {
+    forOwner(`Shopify calls it "${empty.sourceHandle}", not "${existing.handle}": the owner checks it is the same brand`)
+    return
+  }
+  if (!apply) {
+    report.fill.push({ handle: line.handle, fields })
+    return
+  }
+
+  await payload.update({ collection: 'brands', id: existing.id, data: empty, depth: 0, user, overrideAccess: false })
+  // Read it back: a value saved by someone else since the brand was read above is kept by the rule, silently.
+  const saved = await payload.findByID({ collection: 'brands', id: existing.id, depth: 0, user, overrideAccess: false })
+  const filled = fields.filter((field) => saved[field] === empty[field])
+  const kept = fields.filter((field) => !filled.includes(field))
+  if (filled.length > 0) report.fill.push({ handle: line.handle, fields: filled })
+  if (kept.length > 0) forOwner(`${kept.join(', ')} not filled: the save rules kept what was there`)
 }
 
 /** Loads the brands, or with `apply` false only says what loading them would do and writes nothing. */
 export async function loadBrands(payload: Payload, lines: readonly BrandLine[], options: LoadOptions): Promise<LoadReport> {
-  const report: LoadReport = { applied: options.apply, create: [], fill: [], skip: [], failed: [], facts: 0 }
+  const report: LoadReport = { applied: options.apply, create: [], fill: [], skip: [], forOwner: [], failed: [], facts: 0 }
   for (const line of lines) {
     try {
       await loadOne(payload, line, options, report)

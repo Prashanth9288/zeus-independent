@@ -95,8 +95,12 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
   one hop, decided by `redirectChanges`, written after the record itself, so a save that fails leaves no row). A brand a policy rule is keyed on (`isPolicyHandle`) never changes handle.
   A handle another record's redirect still points from is refused; a record may take back its own old handle.
 - **What the importer records:** `sourceHandle`, `shopifyVisibility`, `shopifySource` and `holdReasons` are set when
-  the owner or the importer account creates the record, and changed afterwards only by the owner (anyone else's
-  value is dropped, without an error). `everActive`, `sourceHandle`, `shopifyVisibility` and `shopifySource` are
+  the owner or the importer account creates the record. Afterwards, on a **brand**, the importer account may fill
+  `sourceHandle`, `shopifyVisibility` or `shopifySource` only while that field's stored value is still empty and the
+  brand has never been active (`everActive` false), and `sourceHandle` only with the brand's own `handle` (so the brand
+  loader needs no `overrideAccess`; a different Shopify handle waits for the owner). On a watch, and for `holdReasons`,
+  only the owner changes them afterwards. The owner may always change them; an editor never sets them. Anyone else's
+  value is dropped, without an error. `everActive`, `sourceHandle`, `shopifyVisibility` and `shopifySource` are
   read-only in the admin.
 
 ## Audit log (B-1.7, PRD ADM-6)
@@ -117,6 +121,26 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
   that cannot be written fails the save.
 - **Who:** only the hook writes. Through the API or the admin nobody, not even the owner, creates, edits or deletes a
   row. Only the owner reads the log (a change to a lead holds personal data).
+
+## Link checks (B-5.4, PRD ADM-8)
+
+| Slug | Fields |
+|---|---|
+| `link-checks` | `url` (unique), `kind` (`photo`, `source`), `state` (`ok`, `broken`, `blocked`), `status` (the HTTP status; empty when the address was not asked or did not answer), `reason` (a few words when not `ok`), `lastChecked` (date and time) |
+
+- **One row per address**, written only by the daily link check (`src/server/monitoring/link-check.ts`,
+  `linkCheckJob`). Through the API or the admin nobody creates, edits or deletes a row; staff who may read the
+  catalogue read it. The stale-data report (`/admin/stale-data`) shows every row that is not `ok`. A run removes the
+  rows of addresses the catalogue no longer holds. Audited like every table: each run adds one audit row per address
+  it saves (held for the owner: B-5.4 evidence, ruling 3).
+- **Which addresses:** every photo the pages may show (`images.url`, a taken-down photo left out) and every source
+  link of `market-notes.sources`, `facts.sourceUrl`, `price-points.sourceUrl`, `value-history.source` and
+  `watches.retailSourceUrl`.
+- **`blocked`** means the site said no (its robots.txt, 401, 403, 429 or a human check), or its robots.txt could not
+  be read; after a refusal the run asks nothing more of that site. A blocked address is not asked again the same day. **`broken`** means it answered with another error, did
+  not answer, or is not an address the check may ask (a photo off this shop's Shopify Files, words, a private host).
+- Its own migration (`20261224_063810_link_checks`) reaches the real database only in the AP-6 session at the start of
+  B-5.7.
 
 ## Migrations and the schema freeze (B-1.9)
 
