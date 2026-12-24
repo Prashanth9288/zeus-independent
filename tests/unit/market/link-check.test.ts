@@ -42,7 +42,7 @@ function harness(replies: Record<string, Reply | 'throw'>, previous: LinkRecord[
     save: async (record: LinkRecord) => {
       saved.push(record)
     },
-    resolveHost: async () => ['93.184.216.34'],
+    resolveHost: async (_host: string): Promise<string[]> => ['93.184.216.34'],
     sleep: async (ms: number) => {
       waits.push(ms)
       clock += ms
