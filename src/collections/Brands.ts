@@ -2,7 +2,7 @@ import type { CollectionConfig } from 'payload'
 
 import { cascadeBrandChanges, enforceBrandRules } from '../hooks/enforce-brand-rules'
 import { applyRedirects, handleLock } from '../hooks/handle-lock'
-import { catalogueRead, catalogueWrite, importerRecorded, never, ownerFlag } from './catalogue-access'
+import { catalogueRead, catalogueWrite, importerFills, never, ownerFlag } from './catalogue-access'
 
 export const STATUS_OPTIONS = ['draft', 'active', 'archived'] as const
 export const SHOPIFY_VISIBILITY_OPTIONS = ['live', 'hidden', 'unknown'] as const
@@ -28,7 +28,7 @@ export const Brands: CollectionConfig = {
     { name: 'activateBrand', type: 'ui', admin: { components: { Field: '/components/admin/ActivateBrandButton#ActivateBrandButton' } } },
     { name: 'handle', type: 'text', required: true, unique: true, index: true },
     // The record's Shopify handle. The import sets it once and finds records by it, so a rename never duplicates.
-    { name: 'sourceHandle', type: 'text', unique: true, index: true, access: importerRecorded, admin: { readOnly: true } },
+    { name: 'sourceHandle', type: 'text', unique: true, index: true, access: importerFills('sourceHandle'), admin: { readOnly: true } },
     { name: 'name', type: 'text', required: true },
     { name: 'country', type: 'text' },
     { name: 'origin', type: 'text' },
@@ -45,8 +45,8 @@ export const Brands: CollectionConfig = {
     { name: 'status', type: 'select', options: [...STATUS_OPTIONS], defaultValue: 'draft', required: true, index: true },
     // Set by the save itself (handle-lock.ts): true once the brand has been active. Nobody sets or clears it.
     { name: 'everActive', type: 'checkbox', defaultValue: false, admin: { readOnly: true } },
-    { name: 'shopifyVisibility', type: 'select', options: [...SHOPIFY_VISIBILITY_OPTIONS], access: importerRecorded, admin: { readOnly: true } },
-    { name: 'shopifySource', type: 'select', options: [...SHOPIFY_SOURCE_OPTIONS], access: importerRecorded, admin: { readOnly: true } },
+    { name: 'shopifyVisibility', type: 'select', options: [...SHOPIFY_VISIBILITY_OPTIONS], access: importerFills('shopifyVisibility'), admin: { readOnly: true } },
+    { name: 'shopifySource', type: 'select', options: [...SHOPIFY_SOURCE_OPTIONS], access: importerFills('shopifySource'), admin: { readOnly: true } },
     { name: 'adsExcluded', type: 'checkbox', defaultValue: true, access: ownerFlag },
     { name: 'underRetail', type: 'checkbox', defaultValue: false, access: ownerFlag },
     {

@@ -127,8 +127,8 @@ Errors: `PayloadError` (has `.status` and `.errors`), `PayloadAuthError` (a refu
 `src/server/migration/load-brands.ts`, run by `pnpm tsx scripts/load-brands.ts --file <brands.jsonl> [--apply]`:
 
 - `parseBrandsFile(text)` gives `{ brands, rejected, droppedFacts }`.
-- `loadBrands(payload, brands, { user, apply })` gives `{ applied, create, fill, skip, failed, facts }`. Without `apply`
-  it writes nothing.
+- `loadBrands(payload, brands, { user, apply })` gives `{ applied, create, fill, skip, forOwner, failed, facts }`.
+  Without `apply` it writes nothing.
 - `findImporterAccount(payload)` gives the one `system` user, whose email the audit log records.
 
 **Keys read from each line of `brands.jsonl`** (proposed: A-1.6's normaliser must write these; once the owner agrees them,
@@ -149,8 +149,9 @@ Every other key is ignored, and `null` or empty text counts as absent.
 - A blocked brand is skipped. A brand is found by `sourceHandle`, then by `handle`.
 - An existing brand only has an empty `sourceHandle`, `shopifyVisibility` or `shopifySource` filled. A new brand and its
   facts are saved together or not at all.
-- **For Person B:** after a brand exists, the access rule lets only the owner change those three fields. To fill the
-  empty ones, that one update runs with `overrideAccess`. Creating runs with the access rules on.
+- Every write runs with the access rules on (`importerFills`, data-model.md). A brand goes to `forOwner`, with nothing
+  written, when it has been active, or when its Shopify handle would be set and differs from its `handle`. After a fill
+  the brand is read back: only fields that really changed are listed in `fill`, the others in `forOwner`.
 
 ## 8. File shapes (A-1.6, built; proposed)
 
