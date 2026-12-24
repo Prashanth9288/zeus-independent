@@ -1,5 +1,6 @@
-import { formatUsd } from '@/domain/currency'
 import type { ValuePoint } from '@/server/queries'
+
+import { ValueChartMarks } from './ValueChartMarks'
 
 // B-2.6 (PRD PUB-4): the value chart. It draws ONLY the stored yearly prices (value-history), one mark each: no line
 // between them, no area, no trend, nothing before the first year or after the last. A watch with none draws nothing.
@@ -28,21 +29,9 @@ export function valueChartPoints(points: readonly ValuePoint[], box: ChartBox = 
 export function ValueChart({ points }: { points: readonly ValuePoint[] }) {
   const marks = valueChartPoints(points)
   if (marks.length === 0) return null
-  const label = `Yearly prices: ${marks.map((m) => `${m.year} ${formatUsd(m.usd)}`).join(', ')}`
   return (
     <figure>
-      <svg role="img" aria-label={label} viewBox={`0 0 ${BOX.width} ${BOX.height + 20}`} width="100%" style={{ maxWidth: BOX.width }}>
-        {marks.map((m, n) => (
-          <g key={`${m.year}-${m.usd}-${n}`}>
-            <circle cx={m.x} cy={m.y} r={4} fill="currentColor">
-              <title>{`${m.year}: ${formatUsd(m.usd)}`}</title>
-            </circle>
-            <text x={m.x} y={BOX.height + 14} textAnchor="middle" fontSize={11}>
-              {m.year}
-            </text>
-          </g>
-        ))}
-      </svg>
+      <ValueChartMarks marks={marks} box={BOX} />
       <figcaption>Recorded yearly prices only; nothing is drawn between the years.</figcaption>
     </figure>
   )
