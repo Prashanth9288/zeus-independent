@@ -1,5 +1,7 @@
 import type { Payload, TypedUser } from 'payload'
 
+import { isModelCodeBrand } from '@/domain/market-note'
+
 import {
   addDays,
   brandStates,
@@ -15,11 +17,14 @@ import { payloadMarketStore } from './store'
 
 // B-5.3 (PRD ADM-5): what the market-note queue screen shows. buildQueueView is pure; loadQueueView reads the tables.
 //  - due: every live watch the daily job would take, in its own order (B-5.2's buildDailyQueue), today's 40 marked;
-//  - failed: a live watch whose latest lookup ended without a note for a reason other than "no data";
+//  - failed: a live watch whose latest lookup ended without a note for a reason other than "no data" (a stop at a
+//    human check only on its own day: it is about the run, not the watch);
 //  - no data: a live watch waiting out its no-data wait (noDataUntil after today);
 //  - exhausted brands: B-5.2's rule (two runs in a row with no new note), with the day they are looked up again;
 //  - coverage by brand: each brand's live watches and how many have a market note;
-//  - recent notes: the last 30 days' notes on live watches, which an editor may open and correct.
+//  - recent notes: the last 30 days' notes on live watches, which an editor may open and correct;
+//  - cannot be looked up: a live watch with no reference (or no model code for a model-code brand), which the job
+//    always skips.
 
 /** Outcomes that ended without a note for a reason someone can act on ("no data" has its own list). */
 export const FAILED_OUTCOMES: ReadonlySet<LookupRow['outcome']> = new Set([
@@ -45,7 +50,10 @@ export type QueueViewInput = {
   clicks: ReadonlyMap<number, number>
   /** The lookup log of the last 60 days. */
   past: LookupRow[]
+  /** The recent notes (the loader reads the last 30 days, newest first). */
   notes: QueueViewNote[]
+  /** Every watch that has at least one market note, for the coverage. */
+  notedWatchIds: readonly number[]
 }
 
 export type QueueView = {
@@ -56,6 +64,7 @@ export type QueueView = {
   exhausted: Array<{ brand: string; name: string; lookAgainOn: string }>
   coverage: Array<{ brand: string; name: string; watches: number; withNote: number }>
   recentNotes: Array<{ id: number; watchId: number; title: string; lowUsd: number | null; highUsd: number | null; date: string; basis: string }>
+  cannotLookUp: Array<{ watchId: number; handle: string; title: string; brand: string; missing: 'reference' | 'model code' }>
 }
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
@@ -79,14 +88,16 @@ export function buildQueueView(input: QueueViewInput): QueueView {
     return w ? [{ watchId: w.id, handle: w.handle, title: w.title, brand: nameOf(w.brandHandle), due: item.due, inTodaysRun: todays.has(w.id) }] : []
   })
 
-  // The latest lookup of each watch (the log is in no set order: the later day wins, then the later row).
+  // The latest lookup of each watch. The log comes in no set order within a day, so on the same day a real lookup
+  // beats a stop at a human check (both can exist for one watch: B-5.2 logs a stop at any live watch).
   const latest = new Map<number, LookupRow>()
   for (const r of input.past) {
     const seen = latest.get(r.watchId)
-    if (!seen || r.date >= seen.date) latest.set(r.watchId, r)
+    const later = !seen || r.date > seen.date || (r.date === seen.date && (seen.outcome === 'blocked' || r.outcome !== 'blocked'))
+    if (later) latest.set(r.watchId, r)
   }
   const failed = [...latest.values()]
-    .filter((r) => FAILED_OUTCOMES.has(r.outcome) && byId.has(r.watchId))
+    .filter((r) => FAILED_OUTCOMES.has(r.outcome) && byId.has(r.watchId) && (r.outcome !== 'blocked' || r.date === today))
     .map((r) => {
       const w = byId.get(r.watchId) as QueueViewWatch
       return { watchId: w.id, handle: w.handle, title: w.title, brand: nameOf(w.brandHandle), date: r.date, outcome: r.outcome, reason: r.reason }
@@ -104,7 +115,7 @@ export function buildQueueView(input: QueueViewInput): QueueView {
     .flatMap(([brand, state]) => (state.lookAgainOn !== null && state.lookAgainOn > today ? [{ brand, name: nameOf(brand), lookAgainOn: state.lookAgainOn }] : []))
     .sort((a, b) => byText(a.name, b.name))
 
-  const noted = new Set(input.notes.map((n) => n.watchId))
+  const noted = new Set(input.notedWatchIds)
   const perBrand = new Map<string, { watches: number; withNote: number }>()
   for (const w of live) {
     const c = perBrand.get(w.brandHandle) ?? { watches: 0, withNote: 0 }
@@ -124,7 +135,17 @@ export function buildQueueView(input: QueueViewInput): QueueView {
     .sort((a, b) => byText(b.date, a.date) || b.id - a.id)
     .slice(0, MAX_RECENT_NOTES)
 
+  const cannotLookUp = live
+    .flatMap((w) => {
+      const modelCode = isModelCodeBrand(w.brandHandle)
+      const key = modelCode ? w.modelKey : w.reference
+      if (typeof key === 'string' && key.trim() !== '') return []
+      return [{ watchId: w.id, handle: w.handle, title: w.title, brand: nameOf(w.brandHandle), missing: modelCode ? ('model code' as const) : ('reference' as const) }]
+    })
+    .sort((a, b) => byText(a.brand, b.brand) || byText(a.title, b.title))
+
   return {
+    cannotLookUp,
     blockedToday: blockedRow ? { handle: blockedWatch?.handle ?? String(blockedRow.watchId), title: blockedWatch?.title ?? String(blockedRow.watchId), reason: blockedRow.reason } : null,
     due,
     failed,
@@ -150,7 +171,7 @@ const idOf = (value: unknown): number | null => {
  */
 export async function loadQueueView(payload: ViewPayload, user: TypedUser, today: string): Promise<QueueView> {
   const asPerson = { pagination: false, depth: 0, overrideAccess: false, user } as const
-  const [watches, brands, notes, clicks, past] = await Promise.all([
+  const [watches, brands, notes, noted, clicks, past] = await Promise.all([
     payload.find({
       collection: 'watches',
       ...asPerson,
@@ -161,7 +182,18 @@ export async function loadQueueView(payload: ViewPayload, user: TypedUser, today
       },
     }),
     payload.find({ collection: 'brands', ...asPerson, select: { handle: true, name: true } }),
-    payload.find({ collection: 'market-notes', ...asPerson, select: { watch: true, lowUsd: true, highUsd: true, date: true, basis: true } }),
+    // Only the newest notes are shown; the coverage needs just which watches have a note.
+    payload.find({
+      collection: 'market-notes',
+      depth: 0,
+      overrideAccess: false,
+      user,
+      where: { date: { greater_than_equal: `${addDays(today, -RECENT_NOTE_DAYS)}T00:00:00.000Z` } },
+      sort: '-date',
+      limit: MAX_RECENT_NOTES,
+      select: { watch: true, lowUsd: true, highUsd: true, date: true, basis: true },
+    }),
+    payload.find({ collection: 'market-notes', ...asPerson, select: { watch: true } }),
     payloadMarketStore(payload).clickCounts(`${addDays(today, -POPULAR_WINDOW_DAYS)}T00:00:00.000Z`),
     payload.find({
       collection: 'lookup-log',
@@ -213,5 +245,9 @@ export async function loadQueueView(payload: ViewPayload, user: TypedUser, today
     clicks,
     past: rows,
     notes: viewNotes,
+    notedWatchIds: noted.docs.flatMap((n) => {
+      const id = idOf(n.watch)
+      return id === null ? [] : [id]
+    }),
   })
 }

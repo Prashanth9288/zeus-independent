@@ -2,6 +2,9 @@
 // B-5.3 (PRD ADM-5): the market-note queue screen at /admin/market-queue. It shows what is due (in the daily job's own
 // order, today's 40 marked), what failed, what has no data, the exhausted brands (B-5.2's rule) and the coverage by
 // brand, and lets a person who may change the catalogue open a recent note to correct it. Staff with 'catalogue:read'.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -71,6 +74,7 @@ const sample: QueueViewInput = {
     { id: 13, watchId: 2, lowUsd: 8_000, highUsd: 9_000, date: '2026-12-01T00:00:00.000Z', basis: 'mixed' },
     { id: 14, watchId: 7, lowUsd: 1_000, highUsd: 2_000, date: '2027-03-09T00:00:00.000Z', basis: 'mixed' },
   ],
+  notedWatchIds: [3, 2, 7],
 }
 
 describe('buildQueueView', () => {
@@ -127,6 +131,8 @@ describe('buildQueueView', () => {
       { brand: 'maison', name: 'Maison South', watches: 2, withNote: 0 },
       { brand: 'quiet', name: 'Quiet Works', watches: 1, withNote: 0 },
     ])
+    // A watch whose only note is older than the recent list still counts as covered.
+    expect(buildQueueView({ ...sample, notes: [], notedWatchIds: [3, 2] }).coverage[0]).toMatchObject({ withNote: 2 })
   })
 
   it('lists the notes of the last 30 days on live watches, newest first', () => {
@@ -146,6 +152,46 @@ describe('buildQueueView', () => {
   })
 })
 
+describe('what the reviews of B-5.3 found', () => {
+  it('a stop at a human check is listed as failed on its own day only', () => {
+    const view = buildQueueView({ ...sample, past: [...sample.past, row('2027-03-09', 2, 'atelier', 'blocked', false, 'human check')] })
+    expect(view.failed.map((f) => f.handle)).toEqual(['q-1', 'm-2'])
+  })
+
+  it('on a day with a lookup and a stop for the same watch, the lookup counts, whatever the row order', () => {
+    const view = buildQueueView({
+      ...sample,
+      past: [...sample.past, row(TODAY, 5, 'maison', 'range', true), row(TODAY, 5, 'maison', 'blocked', false, 'human check')],
+    })
+    expect(view.failed.map((f) => f.handle)).toEqual(['q-1'])
+    expect(view.blockedToday).toMatchObject({ handle: 'm-2' })
+  })
+
+  it('lists the live watches that can never be looked up: no reference, or no model code for a model-code brand', () => {
+    const view = buildQueueView({
+      ...sample,
+      brands: [...sample.brands, { handle: 'f-p-journe', name: 'F.P. Journe' }],
+      watches: [
+        watch(20, 'a-20', 'atelier', { reference: null }),
+        watch(21, 'f-21', 'f-p-journe', { reference: 'CB', modelKey: null }),
+        watch(22, 'f-22', 'f-p-journe', { modelKey: 'chronometre-bleu' }),
+        watch(23, 'a-23', 'atelier', { reference: '  ', status: 'draft' }),
+      ],
+      past: [],
+    })
+    expect(view.cannotLookUp).toEqual([
+      { watchId: 20, handle: 'a-20', title: 'Title a-20', brand: 'Atelier North', missing: 'reference' },
+      { watchId: 21, handle: 'f-21', title: 'Title f-21', brand: 'F.P. Journe', missing: 'model code' },
+    ])
+    expect(buildQueueView(sample).cannotLookUp).toEqual([])
+  })
+
+  it('the import map knows the screen, so a built admin can load it', () => {
+    const importMap = readFileSync(join(process.cwd(), 'src/app/(payload)/admin/importMap.js'), 'utf8')
+    expect(importMap).toContain('"/components/admin/MarketQueue#MarketQueue"')
+  })
+})
+
 describe('MarketQueueView', () => {
   const section = (name: string) => screen.getByRole('region', { name })
 
@@ -158,6 +204,7 @@ describe('MarketQueueView', () => {
     expect(within(section('Exhausted brands')).getByText('2027-03-16')).toBeTruthy()
     expect(within(section('Coverage by brand')).getByText('2 of 3')).toBeTruthy()
     expect(within(section('Recent notes')).getByText('Title a-3')).toBeTruthy()
+    expect(within(section('Cannot be looked up')).getByText('Nothing here.')).toBeTruthy()
   })
 
   it('says so when a list is empty, and when today’s run was stopped', () => {

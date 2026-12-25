@@ -38,7 +38,7 @@ function Section({ title, empty, head, children }: { title: string; empty: boole
   )
 }
 
-const DUE: Record<QueueView['due'][number]['due'], string> = { new: 'never looked up', market: 'market refresh', retail: 'retail refresh' }
+const DUE: Record<QueueView['due'][number]['due'], string> = { new: 'never looked up', market: 'market refresh (or no-data wait over)', retail: 'retail refresh' }
 const OUTCOME: Record<string, string> = {
   blocked: 'stopped at a human check',
   mixed_variants: 'listings for different variants',
@@ -121,6 +121,15 @@ export function MarketQueueView({ view, canCorrect }: { view: QueueView; canCorr
           </tr>
         ))}
       </Section>
+      <Section title="Cannot be looked up" empty={view.cannotLookUp.length === 0} head={['Watch', 'Brand', 'Missing']}>
+        {view.cannotLookUp.map((c) => (
+          <tr key={c.watchId}>
+            <td style={cell}>{c.title}</td>
+            <td style={cell}>{c.brand}</td>
+            <td style={cell}>{c.missing}</td>
+          </tr>
+        ))}
+      </Section>
     </>
   )
 }
@@ -134,8 +143,9 @@ export async function MarketQueue({ initPageResult }: AdminViewServerProps) {
       {access === 'allowed' && user ? (
         <>
           <p>
-            What the daily market job will look up (most enquired-about first; the first 40 run today), what failed, what
-            found no data, which brands are resting after two empty runs, and how many live watches have a note.
+            What the daily market job will look up (most enquired-about first; “yes” marks what is left of today’s 40), what
+            failed, what found no data, which brands are resting after two empty runs, how many live watches have a note,
+            and the live watches it can never look up. Notes of the last 30 days can be opened and corrected.
           </p>
           <MarketQueueView
             view={await loadQueueView(initPageResult.req.payload, user, new Date().toISOString().slice(0, 10))}
