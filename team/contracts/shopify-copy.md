@@ -180,7 +180,8 @@ files. Functions: `normalise_export(folder)`, `normalize_brand(node, facts=...)`
 | `price_points` | list of `{kind, amount_usd, date, source_url}` |
 
 `exceptions.csv` `kind` values: `price_quote`, `claim`, `dropped_value`, `unknown_field`, `rejected_watch`,
-`rejected_brand`, `excluded_brand`, `duplicate`, `owner_field`, `unreadable_file`.
+`rejected_brand`, `excluded_brand`, `duplicate`, `owner_field`, `unreadable_file`, `hidden_photo` (one row for each brand and
+missing thing: how many of its watches have a photo that no page may show, for want of a permission, a credit or a source link).
 
 No line of either `.jsonl` file has a status, badge or percentage field. A text that makes such a claim is left out and
 listed. `in_store_collection` is dropped and listed for Patek Philippe and Audemars Piguet.
@@ -189,7 +190,8 @@ Short links (A-1.11, `migrate/brand_bases.py`). A theme file may hold only the e
 and the brand's photo credit, come from the bases file of section 5. `normalize ... --pages <folder>` also checks each one
 against the saved brand pages (one `.html` file per brand, the handle in its name). A photo's own credit is kept, and a
 credit is never made up. A `dropped_value` row with field `link_base` lists a brand whose file names no address or more
-than one, whose address makes no link found on its saved page (not used), or which has no saved page (used, unchecked).
+than one, whose address makes no link found on its saved page (not used; photo and page addresses are checked separately),
+or which has no saved page (used, unchecked).
 `python -m zi_importers.migrate.brand_bases --export <folder> [--pages <folder>]` prints what was found.
 
 Nothing is left out in silence:

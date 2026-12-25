@@ -38,7 +38,8 @@ def test_a_case_block_with_its_own_photo_address_shared_lines_and_a_comment():
     found, unclear = brand_bases.read_bases(CASES, HANDLES)
     assert unclear == {}
     assert found["sample-atelier"] == Base(CDN + "atelier-", "https://atelier.example.com/watches/", "Photo: Sample Atelier")
-    assert found["sample-atelier-two"] == found["sample-forge"] == Base(CDN + "both-", CDN + "both-")
+    # A photo address never makes a source link.
+    assert found["sample-atelier-two"] == found["sample-forge"] == Base(CDN + "both-", "")
 
 
 def test_a_json_mapping():
@@ -127,8 +128,17 @@ def test_a_saved_page_proves_the_base_or_stops_it(export, tmp_path):
     assert len(records["sample-atelier-1"]["images"]) == 2
     assert records["sample-atelier-two-1"]["images"] == []
     assert rows_of(result, "link_base") == [
-        ("sample-atelier-two", "none of the links it makes is on the brand's saved page, so it is not used"),
+        ("sample-atelier-two", "none of the photo links it makes is on the brand's saved page, so it is not used"),
         ("sample-forge", "no saved page to check it against; used unchecked")]
+
+
+def test_the_photo_and_the_page_address_are_each_proved_on_their_own(export, tmp_path):
+    folder = pages(tmp_path, **{"sample-atelier": f'<img src="{CDN}atelier-one.jpg">'})
+    result = normalize.normalise_export(export, pages=folder)
+    one = by_handle(result)["sample-atelier-1"]
+    assert len(one["images"]) == 2 and "source_url" not in one
+    assert rows_of(result, "link_base")[0] == (
+        "sample-atelier", "none of the page links it makes is on the brand's saved page, so it is not used")
 
 
 def test_a_page_belongs_to_the_longest_name_in_its_file_name(tmp_path):

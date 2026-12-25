@@ -6,8 +6,8 @@ prints what the normaliser will use. The normaliser calls ``for_export`` itself.
 
 The live file has not been seen, so no single layout is assumed: a brand's part of the file runs from its handle to the next
 handle, and the web address in it is its base. An address whose name says image, photo or file is for photos only. Two
-addresses for one thing are not guessed between. With saved pages, a base is used only when at least one link it makes is
-on that brand's page.
+addresses for one thing are not guessed between. With saved pages, an address is used only when at least one link it makes
+is on that brand's page; photo links and page links are checked separately.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import json
 import re
 import sys
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 __all__ = ["Base", "for_export", "join", "main", "read_bases", "read_pages"]
@@ -91,9 +91,8 @@ def read_bases(text: str, handles: Iterable[str]) -> tuple[dict[str, Base], dict
         if len(own) > 1 or len(other) > 1:
             unclear[handle] = [*own, *other]
             continue
-        # One address alone serves for both.
-        first, second = (own or other)[0], (other or own)[0]
-        bases[handle] = Base(photos=first, links=second, credit=credits.get(handle, ""))
+        # One address with no name of its own serves for both; a photo address never makes a source link.
+        bases[handle] = Base(photos=(own or other)[0], links=other[0] if other else "", credit=credits.get(handle, ""))
     return bases, unclear
 
 
@@ -139,10 +138,13 @@ def for_export(root: str | Path, short: Mapping[str, tuple[list[str], list[str]]
             rows.append((handle, "its links are short and the theme names no address to complete them", None))
         elif pages is not None and handle not in saved:
             rows.append((handle, "no saved page to check it against; used unchecked", base.photos))
-        elif pages is not None and not _on_page(saved[handle], [join(base.photos, link) for link in photos]
-                                                + [join(base.links, link) for link in links]):
-            rows.append((handle, "none of the links it makes is on the brand's saved page, so it is not used", base.photos))
-            bases[handle] = Base(credit=base.credit)
+        elif pages is not None:
+            for kind, words, given in (("photos", "photo", photos), ("links", "page", links)):
+                start = getattr(base, kind)
+                if start and given and not _on_page(saved[handle], [join(start, link) for link in given]):
+                    reason = f"none of the {words} links it makes is on the brand's saved page, so it is not used"
+                    rows.append((handle, reason, start))
+                    bases[handle] = replace(bases[handle], **{kind: ""})
     return bases, rows
 
 

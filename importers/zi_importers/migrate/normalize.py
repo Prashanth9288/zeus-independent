@@ -239,6 +239,7 @@ def _images(data: Mapping[str, Any], report: _Report) -> list[dict]:
     if not raw:
         return []
     photos = []
+    lacking: set[str] = set()
     for item in raw if isinstance(raw, list) else [raw]:
         item = item if isinstance(item, Mapping) else {"url": item}
         url = _text(item.get("url") or item.get("src"))
@@ -247,8 +248,12 @@ def _images(data: Mapping[str, Any], report: _Report) -> list[dict]:
         if problem:
             report.dropped("images", problem)
             continue
-        permission = _text(item.get("permission")).lower().replace("_", " ")
-        photo = {"url": url, "permission": _PERMISSIONS.get(permission, "not_cleared")}
+        said = _text(item.get("permission"))
+        permission = _PERMISSIONS.get(" ".join(re.findall("[a-z]+", said.lower())))
+        if said and not permission:
+            report.add("dropped_value", "images", "this photo permission is not one of the known states; held as not cleared",
+                       value=said)
+        photo = {"url": url, "permission": permission or "not_cleared"}
         for key in ("alt", "credit"):
             if _text(item.get(key)):
                 photo[key] = _text(item[key])
@@ -256,6 +261,11 @@ def _images(data: Mapping[str, Any], report: _Report) -> list[dict]:
         if is_web_link(link):
             photo["source_url"] = link
         photos.append(photo)
+        if permission in (None, "public_credited", "cleared"):
+            lacking.update(name for name, there in (("permission", said), ("credit", "credit" in photo),
+                                                    ("source_url", "source_url" in photo)) if not there)
+    for name in sorted(lacking):
+        report.add("hidden_photo", name, "no page shows a photo without a permission, a credit and a source link (R9)")
     return photos
 
 
@@ -547,7 +557,7 @@ def _merged(rows: Iterable[dict]) -> list[dict]:
     counted: dict[tuple, dict] = {}
     kept = []
     for row in rows:
-        if row["kind"] == "unknown_field" and row["watch_count"] is not None:
+        if row["kind"] in ("unknown_field", "hidden_photo") and row["watch_count"] is not None:
             key = (row["kind"], row["brand"], row["field"])
             if key in counted:
                 counted[key]["watch_count"] += row["watch_count"]
