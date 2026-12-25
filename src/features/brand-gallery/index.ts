@@ -1,5 +1,7 @@
 import type { EditionType, ProductionStatus } from '@/server/queries'
 
+export { BrandGallery } from './BrandGallery'
+
 // A-1.3 stand-in (contract C15). A-2.4 fills in the inside and adds the cards, filters and pills of the brand page to
 // this folder; the name and the two parameters never change.
 
