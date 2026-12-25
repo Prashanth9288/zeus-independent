@@ -1,0 +1,37 @@
+# Sync radar (branch b/collab-status; collab engine step 2, 2026-12-24 audit §8). When the shared
+# phase branch gains commits, list every developer branch that still carries unmerged work, how
+# far behind it now is, and whether its next `git merge origin/<phase>` would conflict (simulated
+# in this runner's own clone). Advisory only: contents: read, nothing is merged into or pushed to
+# anybody's branch; developers sync themselves with the printed commands.
+name: sync radar
+
+on:
+  push:
+    branches: ['phase-*', 'phase-*/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-radar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out (full history, for ahead/behind counts)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch the developer and phase branches
+        run: >
+          git fetch --no-tags origin
+          '+refs/heads/a/*:refs/remotes/origin/a/*'
+          '+refs/heads/b/*:refs/remotes/origin/b/*'
+          '+refs/heads/phase-*:refs/remotes/origin/phase-*'
+
+      - name: Report who is behind and predict their conflicts
+        run: node scripts/collab-radar.mjs sync
