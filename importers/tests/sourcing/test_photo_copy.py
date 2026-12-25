@@ -1,0 +1,96 @@
+"""A-5.4: the list of photos to copy, made from a run's files. All data is made up."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from fake_payload import FakePayload
+
+from zi_importers.common.payload_client import PayloadClient
+from zi_importers.sources import photo_copy
+
+
+def run_folder(tmp_path, photos, brand="sample-atelier"):
+    folder = tmp_path / "runs" / "4"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "result.json").write_text(json.dumps({"brand": brand}), encoding="utf-8")
+    records = [{"handle": "sample-atelier-sa-1", "title": "Sample One", "reference": "SA-1"}]
+    (folder / "records.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    (folder / "photos.jsonl").write_text("".join(json.dumps(p) + "\n" for p in photos), encoding="utf-8")
+    return folder
+
+
+def photo(n, **more):
+    return {"handle": "sample-atelier-sa-1", "url": f"https://img.example.com/{n}.jpg", "credit": "Sample Atelier",
+            "source_url": "https://example.com/1", "permission": "not_cleared", "position": n, **more}
+
+
+def listed(tmp_path):
+    path = tmp_path / "photos" / "sample-atelier.jsonl"
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_the_list_holds_what_the_copy_command_needs(tmp_path):
+    assert photo_copy.main(["--run", str(run_folder(tmp_path, [photo(0)])), "--out", str(tmp_path / "photos")]) == 0
+    assert listed(tmp_path) == [{"handle": "sample-atelier-sa-1", "url": "https://img.example.com/0.jpg",
+                                 "alt": "Sample One, reference SA-1", "credit": "Sample Atelier",
+                                 "pageUrl": "https://example.com/1", "permission": "not_cleared", "position": 0}]
+
+
+def test_a_second_run_adds_new_photos_and_keeps_what_a_person_changed(tmp_path):
+    out = str(tmp_path / "photos")
+    photo_copy.main(["--run", str(run_folder(tmp_path, [photo(0)])), "--out", out])
+    path = tmp_path / "photos" / "sample-atelier.jsonl"
+    path.write_text(path.read_text(encoding="utf-8").replace("not_cleared", "cleared"), encoding="utf-8")
+    photo_copy.main(["--run", str(run_folder(tmp_path, [photo(0), photo(1)])), "--out", out])
+    assert [line["permission"] for line in listed(tmp_path)] == ["cleared", "not_cleared"]
+
+
+@pytest.mark.parametrize("bad", [{"credit": ""}, {"url": "http://img.example.com/x.jpg"}, {"source_url": ""}])
+def test_a_photo_without_a_credit_a_source_or_an_https_address_is_left_out(tmp_path, capsys, bad):
+    photo_copy.main(["--run", str(run_folder(tmp_path, [photo(0, **bad)])), "--out", str(tmp_path / "photos")])
+    assert listed(tmp_path) == [] and "left out 1" in capsys.readouterr().out
+
+
+def test_a_folder_that_is_not_a_run_is_refused(tmp_path, capsys):
+    assert photo_copy.main(["--run", str(tmp_path), "--out", str(tmp_path / "photos")]) == 1
+    assert "stopped" in capsys.readouterr().err
+
+
+def copied_file(tmp_path, *lines):
+    path = tmp_path / "sample-atelier.copied.jsonl"
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    return path
+
+
+COPY = {"handle": "sample-atelier-sa-1", "url": "https://cdn.shopify.com/s/files/1/a.jpg", "alt": "Sample One",
+        "credit": "Sample Atelier", "sourceUrl": "https://img.example.com/0.jpg", "permission": "cleared", "position": 0}
+
+
+def catalogue():
+    fake = FakePayload()
+    fake.seed("watches", [{"id": 5, "handle": "sample-atelier-sa-1", "brand": 7}])
+    return fake
+
+
+def record(fake, path, *extra):
+    client = PayloadClient("http://localhost:3000", "test-key", transport=fake, sleep=lambda _: None)
+    return photo_copy.main(["--record", str(path), *extra], client=client)
+
+
+def test_recording_is_a_dry_run_unless_apply(tmp_path, capsys):
+    fake = catalogue()
+    assert record(fake, copied_file(tmp_path, COPY)) == 0
+    assert fake.docs("images") == [] and "would add 1" in capsys.readouterr().out
+
+
+def test_each_copied_photo_becomes_one_row_of_its_watch(tmp_path):
+    fake = catalogue()
+    path = copied_file(tmp_path, COPY, {**COPY, "handle": "no-such-watch", "sourceUrl": "https://img.example.com/9.jpg"})
+    assert record(fake, path, "--apply") == 1  # one watch is not in the catalogue
+    assert record(fake, path, "--apply") == 1
+    (row,) = fake.docs("images")
+    assert {key: row[key] for key in ("watch", "brand", "url", "sourceUrl", "permission", "credit")} == {
+        "watch": 5, "brand": 7, "url": COPY["url"], "sourceUrl": COPY["sourceUrl"], "permission": "cleared",
+        "credit": "Sample Atelier"}

@@ -223,3 +223,10 @@ market notes, value history and price points are only added; one that differs is
 A collection is found by its name, then by its handle (the brand's handle, a hyphen, the name as a slug). A name with no
 letter or digit to make a handle from rejects its watch. A collection the server refuses fails its own watches only. The
 read-back covers the hold reasons and the three source fields as well as the content.
+
+## Fresh export for the final refresh (A-3.1)
+
+After the owner's yes (AP-27): run the export and the normaliser as for A-1.9 and A-1.11, into folders of their own date,
+then `python -m zi_importers.migrate.compare_exports` (its options are in the module's text). `summary.md` (counts only)
+goes into the evidence file; `differences.csv` and `sha256.txt` go to the from-A folder with the files. `export/...` and
+`cleaned/...` in `sha256.txt` are the fresh export folder and the three normalised files.

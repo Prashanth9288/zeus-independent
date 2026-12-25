@@ -1,0 +1,29 @@
+# A made-up brand that shows every setting. It reads saved pages only (importers/tests/sourcing/samples/site):
+#   python -m zi_importers.runner --config configs/sample-atelier.toml --saved tests/sourcing/samples/site
+brand = "sample-atelier"              # the brand's Shopify handle
+source = "Sample Atelier site"        # the name of its row in the Sources table
+kind = "html_pages"
+start_urls = ["https://www.sample-atelier.example.com/watches"]
+spacing_seconds = 10                  # at least 5; the site's Crawl-delay wins when it is longer
+daily_limit = 200
+max_pages = 50
+
+[links]                               # leave out when the start addresses are the product pages themselves
+product = "a.product@href"
+next = "a.next@href"
+
+[fields]                              # record key = selector; "@name" reads an attribute instead of the text
+title = "h1.name"
+reference = ".ref"
+case_diameter_mm = "dd.size"
+case_material = "dd.material"
+power_reserve_h = "dd.reserve"
+retail_price_original = ".msrp"       # kept with the page as its source; never converted here
+
+[constants]
+retail_currency = "CHF"
+collection = "Sample Line"
+
+[photos]                              # photo addresses are only listed here; A-5.4 copies them
+selector = "img.gallery@src"
+credit = "Sample Atelier"

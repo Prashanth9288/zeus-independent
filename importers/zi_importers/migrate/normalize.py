@@ -259,7 +259,7 @@ def _images(data: Mapping[str, Any], report: _Report) -> list[dict]:
     return photos
 
 
-def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
+def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str | None,
             visibility: str) -> tuple[dict | None, list[dict]]:
     report = _Report(brand, handle)
     data = {_ALIASES.get(key, key): value for key, value in data.items()}
@@ -267,7 +267,9 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
         report.add("rejected_watch", "handle", "the watch has no usable handle", value=handle or None)
         return None, report.rows
 
-    record: dict[str, Any] = {"handle": handle, "source_handle": handle, "brand": brand, "shopify_source": source}
+    record: dict[str, Any] = {"handle": handle, "brand": brand}
+    if source:  # a record copied from Shopify keeps where it came from
+        record.update(source_handle=handle, shopify_source=source)
     for name in _TEXT:
         value = report.words(data, name)
         if value:
@@ -310,7 +312,8 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
     record["images"] = _images(data, report)
     record["price_points"] = []
     status = _text(data.get("status")).lower()
-    record["shopify_visibility"] = _VISIBILITY.get(status, visibility)
+    if source:
+        record["shopify_visibility"] = _VISIBILITY.get(status, visibility)
 
     for name in _CLAIM_FIELDS:
         if name in data:
@@ -318,6 +321,11 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
     for name in sorted(set(data) - _WATCH_KEYS):
         report.add("unknown_field", name, "this field is not copied: nothing says what it is")
     return record, report.rows
+
+
+def normalize_item(data: Mapping[str, Any], *, handle: str, brand: str) -> tuple[dict | None, list[dict]]:
+    """One watch from any other source (the brand importers), under the same rules; record keys in, a record out."""
+    return _record(data, handle=handle, brand=brand, source=None, visibility="unknown")
 
 
 def normalize_metaobject(node: Mapping[str, Any], *, brands: Mapping[str, str],
@@ -589,7 +597,7 @@ def normalise_export(root: str | Path) -> Result:
     )
 
 
-def _jsonl(path: Path, items: Iterable[dict]) -> None:
+def write_jsonl(path: Path, items: Iterable[dict]) -> None:
     lines = "".join(json.dumps(item, ensure_ascii=False, sort_keys=True) + "\n" for item in items)
     path.write_bytes(lines.encode("utf-8"))
 
@@ -606,8 +614,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    _jsonl(out / "brands.jsonl", result.brands)
-    _jsonl(out / "records.jsonl", result.records)
+    write_jsonl(out / "brands.jsonl", result.brands)
+    write_jsonl(out / "records.jsonl", result.records)
     claims.write_exceptions(out / "exceptions.csv", result.rows)
     held = sum(1 for record in result.records if record["hold_reasons"])
     print(f"brands {len(result.brands)}, watches {len(result.records)} (held {held}), exception rows {len(result.rows)}")
