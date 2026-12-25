@@ -59,7 +59,7 @@ const sample: QueueViewInput = {
     watch(6, 'q-1', 'quiet'), // due, but its brand is exhausted
     watch(7, 'a-4', 'atelier', { status: 'draft' }), // not live: nowhere
   ],
-  clicks: new Map([[1, 5]]),
+  clicks: new Map([[2, 5]]),
   past: [
     row('2027-03-02', 3, 'atelier', 'range', true),
     row('2027-03-05', 5, 'maison', 'mixed_variants', false),
@@ -76,8 +76,8 @@ const sample: QueueViewInput = {
 describe('buildQueueView', () => {
   it('lists what is due in the daily job’s order (most enquired first) and marks today’s run', () => {
     expect(buildQueueView(sample).due).toEqual([
-      { watchId: 1, handle: 'a-1', title: 'Title a-1', brand: 'Atelier North', due: 'new', inTodaysRun: true },
       { watchId: 2, handle: 'a-2', title: 'Title a-2', brand: 'Atelier North', due: 'market', inTodaysRun: true },
+      { watchId: 1, handle: 'a-1', title: 'Title a-1', brand: 'Atelier North', due: 'new', inTodaysRun: true },
     ])
   })
 
@@ -111,6 +111,16 @@ describe('buildQueueView', () => {
     expect(buildQueueView(sample).exhausted).toEqual([{ brand: 'quiet', name: 'Quiet Works', lookAgainOn: '2027-03-16' }])
   })
 
+  it('leaves out a brand whose rest is over, and a no-data wait that ends today', () => {
+    const view = buildQueueView({
+      ...sample,
+      watches: [watch(9, 'm-9', 'maison', { noDataUntil: `${TODAY}T00:00:00.000Z` })],
+      past: [row('2027-02-01', 9, 'maison', 'retail_without_date', false), row('2027-02-02', 9, 'maison', 'retail_without_date', false)],
+    })
+    expect(view.exhausted).toEqual([])
+    expect(view.noData).toEqual([])
+  })
+
   it('counts each brand’s live watches and how many have a note', () => {
     expect(buildQueueView(sample).coverage).toEqual([
       { brand: 'atelier', name: 'Atelier North', watches: 3, withNote: 2 },
@@ -129,8 +139,8 @@ describe('buildQueueView', () => {
     const view = buildQueueView({ ...sample, past: [...sample.past, row(TODAY, 1, 'atelier', 'blocked', false, 'human check')] })
     expect(view.blockedToday).toEqual({ handle: 'a-1', title: 'Title a-1', reason: 'human check' })
     expect(view.due.map((d) => [d.handle, d.inTodaysRun])).toEqual([
-      ['a-1', false],
       ['a-2', false],
+      ['a-1', false],
     ])
     expect(buildQueueView(sample).blockedToday).toBeNull()
   })
