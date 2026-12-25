@@ -317,3 +317,61 @@ export const adminScreensA: readonly AdminScreenA[] // empty
 
 The export names `collectionsA` and `adminScreensA` and the `AdminScreenA` shape are proposed by A-1.3 (the guide fixes the
 file names, not the export names). If B-1.3 needs different ones, ask through an issue before building the index files.
+
+## Redirect script: `src/server/shopify/redirects.ts` (A-3.3)
+
+- **Command.** `pnpm tsx src/server/shopify/redirects.ts --export data/export/<date> --extract <folder>` with `--out`,
+  `--baseline`, `--apply`, `--live`, `--record`; or `--rollback <record file>`. Without `--apply` it makes no request. It
+  writes to the dev store unless `--live` is given, and needs `SHOPIFY_SHOP` named either way so a live store typed into the
+  dev setting is refused. The app behind the write token needs read and write on metaobjects, content (pages) and online
+  store navigation (redirects).
+- **Proposed: the extract's shape (asked of Person B, B-1.12).** A folder with `brands.jsonl` and `watches.jsonl`, one
+  object per line with the data model's field names: `handle`, `sourceHandle`, `status`; a watch also `brand` (the brand's
+  `handle`) and `shopifySource`. Not agreed yet.
+- **Proposed fallbacks (for the owner).** A brand with no active page goes to the hub. A watch with no active page goes to
+  its brand's page when that is active, otherwise to the hub.
+- **Old pages.** `/pages/zi-brand/{handle}` and `/pages/zi-watch/{handle}` are metaobject entries: taking one off sets it to
+  draft. `/pages/zeus-independent` is an ordinary page and is unpublished.
+
+## Taking the old metaobjects off (A-4.2)
+
+```
+python -m zi_importers.migrate.archive_metaobjects --export data/export/<date>              dry run, asks nothing
+python -m zi_importers.migrate.archive_metaobjects --export data/export/<date> --apply [--live]
+python -m zi_importers.migrate.archive_metaobjects --undo <record file> --apply [--live]
+```
+
+"Archive" here means **unpublish** (status draft); nothing is deleted. That meaning is Person A's proposal. It stops if
+the store holds a `zi_` record the export does not, or if it cannot write its record file.
+
+## Addresses in other languages (A-6.8)
+
+English stays at `/`, `/brands/<handle>` and `/brands/<brand>/<handle>`. Each other language (AP-40, none chosen yet) has
+`/<code>` and `/<code>/brands/<handle>`, with hreflang pairs and `x-default` on the English address. `hubPath` and
+`brandPath` in `src/lib/seo/paths.ts` take the code as their last argument.
+
+For B-6.11 (watch pages): add the route `src/app/(frontend)/[lang]/brands/[brand]/[watch]/page.tsx` (ask A), keep your
+words in your own feature folders, one file per language, read the language in a browser block with `useLanguage()`
+from `@/components/ui/language`, and give `watchPath`, the watch head and the sitemap a language argument (ask A). Until
+then a card on a translated brand page opens the English watch page.
+
+## App Proxy: what Shopify's documentation says (A-2.2; NOT yet confirmed on the dev store)
+
+Source: https://shopify.dev/docs/apps/build/online-store/app-proxies ("Liquid response").
+
+| Question | What the documentation says | What it means for us |
+|---|---|---|
+| Header and footer around the page | Only an answer with `Content-Type: application/liquid` is drawn inside the theme; anything else is passed to the browser as it is | Next.js pages answer `text/html`, so they would show **without** the store's header and footer |
+| Links | Addresses in the answer are not rewritten; build them from the `path_prefix` parameter | Our links are written from the root (`/brands/…`) and would leave `/apps/zi` |
+| Styles and scripts | (same: nothing is rewritten) | `/_next/…` would be asked of the store, not the app: an absolute asset address is needed |
+| Redirects | 30x answers are followed by Shopify | A renamed brand or watch would show under its old address; no 301 reaches the browser |
+| Page title and meta, noindex header | Not stated | The trial must observe both |
+
+The trial (run on your own computer, dev store only, AP-18): set `ZI_PROXY_TRIAL=1` and `ZI_PAGE_GUARD=off`, run
+`pnpm dev`, then `pnpm tsx "src/app/(frontend)/trial/gateway.ts"`, point a free tunnel at **port 3100** (never 3000), set
+the dev proxy app's address to `<tunnel>/trial`, and set `ZI_PUBLIC_URL` to the tunnel's address. Open `/apps/zi` (the
+ordinary answer) and `/apps/zi/liquid`. Then A-2.10: `tests/e2e/pages/dev-store-styles.spec.ts`. Delete
+`src/app/(frontend)/trial/` afterwards.
+
+[for B] The links and files above need `basePath` / `assetPrefix` in `next.config.ts` (or another answer), and the
+request guard must let the chosen address through.

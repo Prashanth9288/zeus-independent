@@ -98,6 +98,8 @@
   font-size: var(--zi-text-base);
   line-height: var(--zi-leading-body);
   -webkit-font-smoothing: antialiased;
+  /* A name with no space in it still wraps, also inside grid and flex boxes, so a phone never scrolls sideways (A-2.12). */
+  overflow-wrap: anywhere;
 }
 
 .zi-container {

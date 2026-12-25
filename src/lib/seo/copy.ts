@@ -10,7 +10,9 @@
 // The sentences are PROPOSED wording (the owner's final words come with AP-17); they are all in this file.
 import type { BrandPage, WatchPage } from '@/server/queries'
 
+import { DEFAULT_LANGUAGE } from './languages'
 import { SITE_NAME } from './site'
+import { headStrings } from './strings'
 import { clip, isBlank, tidy } from './text'
 
 const TITLE_MAX = 60
@@ -22,36 +24,35 @@ const CORE_MAX = TITLE_MAX - SUFFIX.length
 export const withSiteName = (core: string): string => `${clip(core, CORE_MAX)}${SUFFIX}`
 
 /** The core words with ": Page N" kept at the end even when the words before it have to be cut. */
-function withPage(core: string, page: number): string {
+function withPage(core: string, page: number, tail: string): string {
   if (page <= 1) return core
-  const tail = `: Page ${page}`
   return `${clip(core, CORE_MAX - tail.length)}${tail}`
 }
 
-export const HUB_TITLE = withSiteName('Independent watch brands')
-export const HUB_DESCRIPTION = clip(
-  'Browse independent watch brands and their references. Ask Zeus Kicks about any piece you like.',
-  DESCRIPTION_MAX,
-)
+export const hubTitle = (language: string = DEFAULT_LANGUAGE): string => withSiteName(headStrings(language).hubTitle)
+export const hubDescription = (language: string = DEFAULT_LANGUAGE): string =>
+  clip(headStrings(language).hubDescription, DESCRIPTION_MAX)
 
 /** The brand page title: the brand's own search title if it has one, otherwise "<name> watches". */
-export function brandTitle(page: BrandPage): string {
+export function brandTitle(page: BrandPage, language: string = DEFAULT_LANGUAGE): string {
   const { brand } = page
-  const core = isBlank(brand.seoTitle) ? `${brand.name} watches` : tidy(brand.seoTitle as string)
-  return withSiteName(withPage(core, page.page))
+  const words = headStrings(language)
+  // The brand's own search copy is written in English: another language builds its own from the facts.
+  const own = language === DEFAULT_LANGUAGE && !isBlank(brand.seoTitle)
+  const core = own ? tidy(brand.seoTitle as string) : words.brandTitle(brand.name)
+  return withSiteName(withPage(core, page.page, words.titlePage(page.page)))
 }
 
 /** The brand page description: the brand's own search copy if it has some, otherwise built from its facts. */
-export function brandDescription(page: BrandPage): string {
+export function brandDescription(page: BrandPage, language: string = DEFAULT_LANGUAGE): string {
   const { brand } = page
-  const own = isBlank(brand.seoDescription)
-  const count = brand.referenceCount
+  const words = headStrings(language)
+  const own = language === DEFAULT_LANGUAGE && !isBlank(brand.seoDescription)
   const base = own
-    ? `${brand.name}${brand.country ? ` (${brand.country})` : ''}: ${count} watch ${count === 1 ? 'reference' : 'references'} ` +
-      'on Zeus Independent. Ask Zeus Kicks about any piece.'
-    : tidy(brand.seoDescription as string)
+    ? tidy(brand.seoDescription as string)
+    : words.brandDescription(brand.name, brand.country, brand.referenceCount)
   if (page.page <= 1) return clip(base, DESCRIPTION_MAX)
-  const tail = ` Page ${page.page}.`
+  const tail = words.descriptionPage(page.page)
   return `${clip(base, DESCRIPTION_MAX - tail.length)}${tail}`
 }
 
