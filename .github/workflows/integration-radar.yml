@@ -1,0 +1,71 @@
+# Integration radar (branch b/collab-status; collab engine step 1, 2026-12-24 audit §8). On every
+# push to a developer branch it simulates the merge into the latest phase branch inside this
+# runner's own clone, classifies any conflicts against team/OWNERSHIP.md, and, only when the merge
+# is clean, runs the cheap checks on the merged result. Advisory only: contents: read, no PR
+# comments, nothing merged or pushed anywhere real — the blocking gate stays ci.yml on the pull
+# request. A predicted conflict shows as a warning in the job summary, never a red run.
+name: integration radar
+
+on:
+  push:
+    branches: ['a/**', 'b/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-radar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out (full history, for ahead/behind counts)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch the phase branches
+        run: git fetch --no-tags origin '+refs/heads/phase-*:refs/remotes/origin/phase-*'
+
+      - name: Simulate the merge and write the job summary
+        id: radar
+        run: node scripts/collab-radar.mjs integration
+
+      # The steps below run only when the simulation was clean: they repeat the merge inside this
+      # runner's throw-away clone (contents: read — it could not be pushed even by mistake) and
+      # run the cheap checks on the merged result. Database tests and the build stay in ci.yml.
+      - name: Merge the phase branch in the runner's clone (throw-away)
+        if: steps.radar.outputs.clean == 'true'
+        env:
+          PHASE: ${{ steps.radar.outputs.phase }}
+        run: git -c user.name=radar -c user.email=radar@localhost merge --no-ff --no-edit "origin/$PHASE"
+
+      - name: Set up pnpm (version from package.json)
+        if: steps.radar.outputs.clean == 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node 22
+        if: steps.radar.outputs.clean == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install (exactly the lock file)
+        if: steps.radar.outputs.clean == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck on the merged result
+        if: steps.radar.outputs.clean == 'true'
+        run: pnpm typecheck
+
+      - name: Lint on the merged result
+        if: steps.radar.outputs.clean == 'true'
+        run: pnpm lint
+
+      - name: Unit tests on the merged result
+        if: steps.radar.outputs.clean == 'true'
+        run: pnpm test:unit

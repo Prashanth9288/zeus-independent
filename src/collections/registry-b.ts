@@ -7,6 +7,7 @@ import { FxRates } from './FxRates'
 import { ImportRuns } from './ImportRuns'
 import { Leads } from './Leads'
 import { LinkChecks } from './LinkChecks'
+import { LookupLog } from './LookupLog'
 import { MarketNotes } from './MarketNotes'
 import { PricePoints } from './PricePoints'
 import { Redirects } from './Redirects'
@@ -37,4 +38,6 @@ export const collectionsB: CollectionConfig[] = [
   AuditEvents,
   // B-5.4: what the daily link check found (only the link-check job writes it).
   LinkChecks,
+  // B-5.2: every market lookup (only the market job writes it).
+  LookupLog,
 ]
