@@ -142,6 +142,58 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
 - Its own migration (`20261224_063810_link_checks`) reaches the real database only in the AP-6 session at the start of
   B-5.7.
 
+## Market lookups (B-5.2, PRD PIPE-4)
+
+| Slug | Fields |
+|---|---|
+| `lookup-log` | `date` (the run's day), `watch` (to `watches`), `brandHandle`, `reference`, `modelKey`, `scope` (`reference`, `model`), `outcome` (the rules engine's outcome: `range`, `retail_only`, `no_data`, `mixed_variants`, `single_listing_no_retail`, `retail_without_source`, `retail_without_date`, `no_reference`; or `blocked`), `listingsFound`, `listingsMatched`, `listingsUsed`, `noteWritten`, `dropped` (JSON: `[{ url, reason }]`), `nextLookupOn`, `reason` (why a run was blocked) |
+
+- **One row per lookup**, "no data" included, and one `blocked` row where the collector met a human check and
+  stopped. Written only by the market job (`src/server/market/`); through the API or the admin nobody creates, edits
+  or deletes a row; staff who may read the catalogue read it.
+- **The daily queue** (`planToday`): about 40 live watches a day (`DAILY_QUOTA`), the most enquiry clicks in the
+  last 30 days first (`leads`, type `enquiry`), then the longest overdue, then by handle. A watch is due when it was
+  never looked up or its `nextMarketRefresh` or `nextRetailRefresh` day has come; it waits while `noDataUntil` is
+  after today (a watch whose last lookup found no data is due on that day). Not queued: a watch already looked up
+  today; every watch of a brand that is exhausted (two runs in a row with no new note: skipped for the next 7 days;
+  since the queue takes none of its watches meanwhile, in practice the skip simply runs out, and only a lookup made
+  some other way that adds a note would end it sooner); everything, for the rest of the day, after a `blocked` row.
+  A second run the same day gets only what is left of the day's 40. A watch needs a `reference`, or a `modelKey`
+  for a model-code brand (`f-p-journe`).
+- **After a lookup** (`nextDates`): a dealer range sets `nextMarketRefresh` 30 days on and clears `nextRetailRefresh`
+  and `noDataUntil`; a retail note sets `nextRetailRefresh` 60 days on and clears the other two; no data sets only
+  `noDataUntil` (30 days on) and keeps the old note; any other outcome writes nothing and sets `nextMarketRefresh` 30
+  days on. Each new note is a new `market-notes` row with its sources (the page shows the latest). The note, the
+  watch's new days and the log row are saved in one transaction: all or nothing.
+- **The two routes** (POST only; the system account's API key, header `Authorization: users API-Key <key>`; anyone
+  else 403; answers are `no-store`):
+  - `/api/market/queue` answers `{ ok, date, blocked, exhausted: [brand handles], items: [{ watchId, watch, brand,
+    reference, modelKey, due }] }`. `watch` is the watch's handle; `due` is `new` (never looked up), `market` (the
+    market refresh day, or the end of a no-data wait, has come) or `retail` (the retail refresh day has come).
+  - `/api/market/results` takes `{ date, lines: [{ watch, listings: [...] }], blocked?: { watch, reason } | null }`
+    (JSON, at most 1 MB, at most 40 lines, 200 listings a line, prices up to 100 million dollars, no other fields).
+    `date` is the `date` the queue answered; it must be today or yesterday (UTC), so a run planned just before
+    midnight still counts for its own day. It answers `{ ok, date, looked, notes, nothingWritten, ignored: [handles],
+    failed: [handles], blocked }`. A line is used when its watch is due that day, up to what is left of the day's
+    40, so sending the same results twice changes nothing and clicks that arrive meanwhile drop no line. A line
+    whose save fails is named in `failed`, nothing of it is kept, it is taken again, and the lines after it are
+    still written. A `blocked` line is logged at the live watch it names, due or not, and must not also have a line.
+    A malformed body is refused whole (400), never half-read. Rejected links are kept in `dropped` cut to 300
+    characters.
+- **Proposed collector result format (for Person A, A-5.2; agree before the collector writes it):** one line per
+  queue item looked up, in queue order: `{ "watch": "<handle from the queue>", "listings": [ { "reference":
+  "<listing's reference or null>", "modelKey": "<the watch's modelKey or null>", "priceUsd": <number, already in
+  USD>, "shownRetailUsd": <number or null>, "url": "<the listing's own https page>", "seenOn": "<YYYY-MM-DD or null>" } ] }`.
+  An empty `listings` list means the collector found no Direct Matches (it is logged as no data). At the first
+  human check the collector stops (exit code 3) and the job sends `blocked: { "watch": "<the handle it stopped at>",
+  "reason": "<a few words>" }` with the lines done before it.
+- **Settings the owner may change (AP-34):** `DAILY_QUOTA` 40, `POPULAR_WINDOW_DAYS` 30, `MARKET_REFRESH_DAYS` 30
+  (no document gives a number; a ruling), `RETAIL_REFRESH_DAYS` 60 (R7), `EXHAUSTED_AFTER_EMPTY_RUNS` 2,
+  `EXHAUSTED_SKIP_DAYS` 7, all in `src/server/market/schedule.ts`. The day is the UTC calendar day.
+- **Not yet:** the daily workflow `.github/workflows/market-daily.yml` (AP-34, AP-14), its row in `ops/schedules.md`
+  (B-3.3). The migration `20261224_120029_lookup_log` reaches the real database only in the AP-6 session at the
+  start of B-5.7.
+
 ## Migrations and the schema freeze (B-1.9)
 
 The first migration, `src/migrations/20261216_161516_initial.ts`, builds every table above (and Person A's
@@ -202,7 +254,7 @@ field of `brands` (`activateBrand`, a ui field that stores nothing), not in the 
 - **Market notes (Person A's listing collector, A-5.x).** `src/domain/market-note/rules.ts` compares a listing's
   `modelKey` with the watch's `modelKey` (upper case, punctuation ignored); a listing whose key differs is dropped as
   `model_mismatch`. So a listing must carry the watch's `modelKey` value exactly as stored here, not a dealer's own
-  model code. Until the collector's format is agreed with Person A, groups of model-scope brands are approved only
-  after that agreement.
+  model code. Until the collector's format is agreed with Person A (proposed under "Market lookups (B-5.2)"), groups of
+  model-scope brands are approved only after that agreement.
 - `getWatchPage` lists as "Other versions of this model" the other **active** watches of the same brand with the same
   `modelKey` (`src/server/queries/read.ts`).
