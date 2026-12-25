@@ -39,3 +39,27 @@ run, approve, apply, "nothing left to do" test in importers/tests/test_importer_
 - An unknown brand address answers 200 with the not-found page (known, A-2.3 evidence).
 - A brand activates even when none of its watches can.
 - After the copy from Shopify, a first importer run lists every watch the site does not show as missing. Nothing is removed.
+
+## Every check on this branch, 25 December
+
+```
+uv run --directory importers pytest -q       940 passed
+pnpm typecheck                               exit 0
+pnpm lint                                    0 errors, 20 warnings
+pnpm test:unit                               116 files, 2752 passed
+pnpm test:int (three temporary databases)    33 files, 470 passed, 2 skipped
+pnpm build                                   exit 0
+playwright, all end-to-end tests             22 passed, 5 skipped, 1 failed (below)
+node scripts/check-secrets.mjs               PASS
+node scripts/check-ownership.mjs             PASS (against phase-1/data-foundation)
+```
+
+The failed test is Person B's `tests/e2e/page-blocks/compare.spec.ts`, "no price anywhere on the page". No price is shown: it
+reads the whole page and meets the words "estimates" and "price" in the legal footer, which A-2.4 put on every page (issue 71).
+`main` has the same footer. The end-to-end tests are not part of the automatic checks. The file was not touched.
+
+Text for Person B, not sent yet:
+
+> [for B] compare.spec.ts: "no price anywhere on the page" fails since the legal footer is on every page. The footer says
+> "Estimates are a guide ..." and "The final price is given in a written quote ...". Please read `main` instead of `body` for the
+> word check (`page.locator('main').innerText()`), and keep the check for 97,531 on the whole page as it is.
