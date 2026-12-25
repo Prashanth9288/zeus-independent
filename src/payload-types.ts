@@ -82,6 +82,7 @@ export interface Config {
     'fx-rates': FxRate;
     'audit-events': AuditEvent;
     'link-checks': LinkCheck;
+    'lookup-log': LookupLog;
     images: Image;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
@@ -105,6 +106,7 @@ export interface Config {
     'fx-rates': FxRatesSelect<false> | FxRatesSelect<true>;
     'audit-events': AuditEventsSelect<false> | AuditEventsSelect<true>;
     'link-checks': LinkChecksSelect<false> | LinkChecksSelect<true>;
+    'lookup-log': LookupLogSelect<false> | LookupLogSelect<true>;
     images: ImagesSelect<false> | ImagesSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
@@ -499,6 +501,48 @@ export interface LinkCheck {
   createdAt: string;
 }
 /**
+ * Written by the daily market job. Read-only.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lookup-log".
+ */
+export interface LookupLog {
+  id: number;
+  date: string;
+  watch: number | Watch;
+  brandHandle: string;
+  reference?: string | null;
+  modelKey?: string | null;
+  scope: 'reference' | 'model';
+  outcome:
+    | 'range'
+    | 'retail_only'
+    | 'no_data'
+    | 'mixed_variants'
+    | 'single_listing_no_retail'
+    | 'retail_without_source'
+    | 'retail_without_date'
+    | 'no_reference'
+    | 'blocked';
+  listingsFound?: number | null;
+  listingsMatched?: number | null;
+  listingsUsed?: number | null;
+  noteWritten?: boolean | null;
+  dropped?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  nextLookupOn?: string | null;
+  reason?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "images".
  */
@@ -599,6 +643,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'link-checks';
         value: number | LinkCheck;
+      } | null)
+    | ({
+        relationTo: 'lookup-log';
+        value: number | LookupLog;
       } | null)
     | ({
         relationTo: 'images';
@@ -949,6 +997,28 @@ export interface LinkChecksSelect<T extends boolean = true> {
   status?: T;
   reason?: T;
   lastChecked?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "lookup-log_select".
+ */
+export interface LookupLogSelect<T extends boolean = true> {
+  date?: T;
+  watch?: T;
+  brandHandle?: T;
+  reference?: T;
+  modelKey?: T;
+  scope?: T;
+  outcome?: T;
+  listingsFound?: T;
+  listingsMatched?: T;
+  listingsUsed?: T;
+  noteWritten?: T;
+  dropped?: T;
+  nextLookupOn?: T;
+  reason?: T;
   updatedAt?: T;
   createdAt?: T;
 }
