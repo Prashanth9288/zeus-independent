@@ -63,6 +63,15 @@ it.each<[string, Record<string, string | undefined>]>([
   ['a remote main address without sslmode', { DATABASE_URL: main.replace('?sslmode=require', '') }],
   // the driver uses the last value, so a second one could switch encryption off on the main address too (B6)
   ['sslmode given twice on the main address', { DATABASE_URL: `${main}&sslmode=disable` }],
+  // The two "given twice" rows above would still be refused with the one-sslmode rule removed, because `disable` is
+  // not an encrypted mode. In the next three only that rule can refuse: both values are encrypted, or the main
+  // server is on this computer and needs no encryption (B6).
+  ['sslmode given twice on the test address, both values encrypted', { DATABASE_URL_TEST: `${test}&sslmode=verify-full` }],
+  ['sslmode given twice on the main address, both values encrypted', { DATABASE_URL: `${main}&sslmode=verify-full` }],
+  [
+    'sslmode given twice on a main address on this computer',
+    { DATABASE_URL: 'postgres://zi_admin:main-secret@127.0.0.1:55444/zi_main?sslmode=require&sslmode=disable' },
+  ],
   // a remote main address must be encrypted, as the refusal message says (B7)
   ['a remote main address with sslmode=prefer', { DATABASE_URL: main.replace('sslmode=require', 'sslmode=prefer') }],
   ['a remote main address with sslmode=allow', { DATABASE_URL: main.replace('sslmode=require', 'sslmode=allow') }],
