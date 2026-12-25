@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from zi_importers.common.links import image_link_problem, is_web_link
-from zi_importers.migrate import claims
+from zi_importers.migrate import brand_bases, claims
 from zi_importers.migrate.claims import claim_rows, exception_row
 
 _POLICY = Path(__file__).resolve().parents[3] / "src" / "domain" / "rules" / "brand-policy.json"
@@ -400,7 +400,49 @@ def _data_lists(text: str) -> tuple[list[dict], list[int]]:
             position = start + 1
 
 
-def normalize_snippet(text: str, brand: str, *, visibility: str = "unknown") -> tuple[list[dict], list[dict]]:
+def _photo_items(value: object) -> list[dict]:
+    """The photos of one watch as the source has them, each as an object."""
+    raw = _loaded(value)
+    items = raw if isinstance(raw, list) else [raw] if raw else []
+    return [dict(item) if isinstance(item, Mapping) else {"url": item} for item in items]
+
+
+def _completed(data: dict, base: brand_bases.Base) -> dict:
+    """The watch with its short links made whole and the brand's photo credit where a photo has none of its own."""
+    data = dict(data)
+    photos = _photo_items(data.get("images"))
+    for photo in photos:
+        photo["url"] = brand_bases.join(base.photos, _text(photo.get("url") or photo.get("src")))
+        if base.credit and not _text(photo.get("credit")):
+            photo["credit"] = base.credit
+    if photos:
+        data["images"] = photos
+    if isinstance(data.get("source_url"), str):
+        data["source_url"] = brand_bases.join(base.links, data["source_url"].strip())
+    return data
+
+
+def _snippets(root: Path) -> dict[str, str]:
+    return {path.stem.removeprefix("zi-data-"): path.read_text(encoding="utf-8")
+            for path in sorted((root / "theme" / "snippets").glob("zi-data-*.liquid"))}
+
+
+def short_links(root: Path) -> dict[str, tuple[list[str], list[str]]]:
+    """The short photo links and page links in each brand's theme file: what needs a link base."""
+    def short(values: Iterable[object]) -> list[str]:
+        words = (_text(value) for value in values)
+        return [word for word in words if word and brand_bases.join("https://x.example/", word) != word]
+
+    found = {}
+    for brand, text in _snippets(root).items():
+        items = [{_snake(str(key)): value for key, value in item.items()} for item in _data_lists(text)[0]]
+        found[brand] = (short(photo.get("url") or photo.get("src") for item in items for photo in _photo_items(item.get("images"))),
+                        short(item.get("source_url") for item in items if isinstance(item.get("source_url"), str)))
+    return found
+
+
+def normalize_snippet(text: str, brand: str, *, visibility: str = "unknown",
+                      base: brand_bases.Base = brand_bases.Base()) -> tuple[list[dict], list[dict]]:
     """The watches of one theme data file (``snippets/zi-data-<brand>.liquid``)."""
     items, broken = _data_lists(text)
     if not items and not broken:
@@ -412,7 +454,7 @@ def normalize_snippet(text: str, brand: str, *, visibility: str = "unknown") -> 
                           value=f"line {text.count(chr(10), 0, start) + 1}") for start in broken]
     for item in items:
         data = {_snake(str(key)): value for key, value in item.items() if value not in (None, "")}
-        record, found = _record(data, handle=_text(data.get("handle")), brand=brand, source="theme_file",
+        record, found = _record(_completed(data, base), handle=_text(data.get("handle")), brand=brand, source="theme_file",
                                 visibility=visibility)
         rows.extend(found)
         if record:
@@ -517,8 +559,11 @@ def _merged(rows: Iterable[dict]) -> list[dict]:
     return sorted(kept, key=lambda row: tuple(row[name] or "" for name in order))
 
 
-def normalise_export(root: str | Path) -> Result:
-    """Read one export folder. Raises ValueError when the folder is not an export."""
+def normalise_export(root: str | Path, *, pages: str | Path | None = None) -> Result:
+    """Read one export folder. Raises ValueError when the folder is not an export.
+
+    ``pages`` is a folder of saved brand pages that proves each brand's link base (brand_bases.py).
+    """
     root = Path(root)
     if not (root / "manifest.json").is_file():
         raise ValueError(f"{root} has no manifest.json: not an export folder")
@@ -555,10 +600,12 @@ def normalise_export(root: str | Path) -> Result:
         rows.extend(found)
         if record:
             candidates.append(record)
-    for path in sorted((root / "theme" / "snippets").glob("zi-data-*.liquid")):
-        brand_handle = path.stem.removeprefix("zi-data-")
-        records, found = normalize_snippet(path.read_text(encoding="utf-8"), brand_handle,
-                                           visibility=visibility.get(brand_handle, "unknown"))
+    bases, unproven = brand_bases.for_export(root, short_links(root), pages)
+    rows.extend(exception_row("dropped_value", brand_handle, None, "link_base", reason, value=address, watch_count=None)
+                for brand_handle, reason, address in unproven)
+    for brand_handle, text in _snippets(root).items():
+        records, found = normalize_snippet(text, brand_handle, visibility=visibility.get(brand_handle, "unknown"),
+                                           base=bases.get(brand_handle, brand_bases.Base()))
         rows.extend(found)
         candidates.extend(records)
 
@@ -606,9 +653,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m zi_importers.migrate.normalize", description=__doc__.split("\n")[0])
     parser.add_argument("--export", required=True, help="the export folder (data/export/<date>)")
     parser.add_argument("--out", required=True, help="where the three files are written")
+    parser.add_argument("--pages", help="a folder of saved brand pages to check the link bases against")
     args = parser.parse_args(argv)
     try:
-        result = normalise_export(args.export)
+        result = normalise_export(args.export, pages=args.pages)
     except (OSError, ValueError) as error:
         print(f"nothing was written: {error}", file=sys.stderr)
         return 1
