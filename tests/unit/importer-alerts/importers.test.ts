@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { createImporterChecks, hostUsage, importRunCheck, importerQuotaCheck, type ImportRunSummary } from '@/server/importer-alerts'
+import {
+  createImporterChecks,
+  hostUsage,
+  importRunCheck,
+  importerQuotaCheck,
+  marketBlockCheck,
+  type ImportRunSummary,
+} from '@/server/importer-alerts'
 import { importerChecks } from '@/server/importer-alerts'
 
 // A-5.7 (P5-16): the importer checks the daily run calls (contract C7). Every run, site and count here is made up; no
@@ -98,6 +105,14 @@ describe("today's requests against a site's daily limit", () => {
     ])
   })
 
+  it("takes the limit the fetcher ran with, unless the source list names a smaller site limit", () => {
+    const own = JSON.stringify({ day: '2026-12-23', counts: { 'www.m.example.com': 50, 'www.a.example.com': 2 }, limits: { 'www.m.example.com': 60, 'www.a.example.com': 200 } })
+    expect(hostUsage([own], sources, NOW)).toEqual([
+      { host: 'www.m.example.com', used: 50, limit: 60 },
+      { host: 'www.a.example.com', used: 2, limit: 25 },
+    ])
+  })
+
   it("keeps yesterday's counts for the morning run and drops older ones", () => {
     expect(hostUsage([state('2026-12-22')], [], NOW)).toHaveLength(2)
     expect(hostUsage([state('2026-12-21')], [], NOW)).toEqual([])
@@ -109,10 +124,30 @@ describe("today's requests against a site's daily limit", () => {
   })
 })
 
+describe('market lookups stopped by a human check (A-5.2, B-5.2)', () => {
+  it("raises one warning for yesterday's stop, with the brand and the reason", async () => {
+    const asked: string[] = []
+    const alerts = await marketBlockCheck({
+      listBlocked: async (from, to) => (asked.push(from, to), [{ brand: 'sample-atelier', reason: 'human_check: press and hold' }]),
+      now,
+    }).run()
+    expect(asked).toEqual(['2026-12-22T00:00:00.000Z', '2026-12-23T00:00:00.000Z'])
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toMatchObject({ check: 'importer-market', severity: 'warning' })
+    expect(alerts[0].detail).toContain('sample-atelier')
+    expect(alerts[0].detail).toContain('human_check: press and hold')
+    expect(alerts[0].detail).toContain('never worked round')
+  })
+
+  it('says nothing on a day without a stop', async () => {
+    expect(await marketBlockCheck({ listBlocked: async () => [], now }).run()).toEqual([])
+  })
+})
+
 describe('the list the daily run registers (B-5.7)', () => {
-  it('holds the two checks, and importing it opens nothing', () => {
-    expect(importerChecks.map((c) => c.name)).toEqual(['importer-runs', 'importer-quota'])
-    expect(createImporterChecks({ listRuns: async () => [], readUsage: async () => [], now }).map((c) => c.name)).toEqual(
+  it('holds the three checks, and importing it opens nothing', () => {
+    expect(importerChecks.map((c) => c.name)).toEqual(['importer-runs', 'importer-quota', 'importer-market'])
+    expect(createImporterChecks({ listRuns: async () => [], readUsage: async () => [], listBlocked: async () => [], now }).map((c) => c.name)).toEqual(
       importerChecks.map((c) => c.name),
     )
   })

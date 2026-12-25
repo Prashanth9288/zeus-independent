@@ -3,7 +3,8 @@
 ``Throttle.wait(host)`` is called before every request. It sleeps until the site's spacing has passed since the last
 request to it (the larger of the configured spacing and the site's robots.txt crawl delay), and raises
 ``DailyLimitReached`` once the site has had its daily number of requests. Days are UTC days. With ``state_path`` the
-counts and the time of the last request survive from one run to the next, so two runs on one day share the limit.
+counts and the time of the last request survive from one run to the next, so two runs on one day share the limit. The limit
+each site was given is written too, for the quota alert (A-5.7).
 The clock is injected, so the tests prove all of this without waiting.
 """
 
@@ -62,6 +63,7 @@ class Throttle:
         self._day = ""
         self._counts: dict[str, int] = {}
         self._last: dict[str, float] = {}
+        self._limits: dict[str, int] = {}
         self._load()
 
     def wait(self, host: str, *, min_spacing: float = 0.0) -> None:
@@ -78,6 +80,7 @@ class Throttle:
             self._roll_day()
         self._counts[host] = self._counts.get(host, 0) + 1
         self._last[host] = self.clock.now()
+        self._limits[host] = self.daily_limit
         self._save()
 
     def used_today(self, host: str) -> int:
@@ -98,6 +101,7 @@ class Throttle:
             return
         state = json.loads(self._state_path.read_text(encoding="utf-8"))
         self._last = {str(host): float(at) for host, at in state.get("last", {}).items()}
+        self._limits = {str(host): int(limit) for host, limit in state.get("limits", {}).items()}
         if state.get("day") == self._day:
             self._counts = {str(host): int(count) for host, count in state.get("counts", {}).items()}
 
@@ -106,5 +110,6 @@ class Throttle:
             return
         self._state_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self._state_path.with_name(self._state_path.name + ".tmp")
-        temporary.write_text(json.dumps({"day": self._day, "counts": self._counts, "last": self._last}), encoding="utf-8")
+        state = {"day": self._day, "counts": self._counts, "last": self._last, "limits": self._limits}
+        temporary.write_text(json.dumps(state), encoding="utf-8")
         os.replace(temporary, self._state_path)

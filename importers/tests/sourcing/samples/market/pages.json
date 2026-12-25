@@ -3,5 +3,5 @@
   "https://www.everywatch.example.com/watch-listing?keyword=SA-2": "empty.html",
   "https://www.everywatch.example.com/watch-listing?keyword=SA-3": "nosection.html",
   "https://www.everywatch.example.com/watch-listing?keyword=SA-4": "check.html",
-  "https://www.everywatch.example.com/watch-listing?keyword=Chronometre+Bleu": "model.html"
+  "https://www.everywatch.example.com/watch-listing?keyword=chronometre+bleu": "model.html"
 }

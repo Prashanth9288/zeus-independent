@@ -1,7 +1,7 @@
 // A-5.7: what the daily run registers (contract C7; B-5.7 adds the one import line in src/server/monitoring/checks.ts).
 // The database and the files are opened only when a check runs, so importing this has no effect.
 import type { Check } from '../monitoring/checks'
-import { createImporterChecks, hostUsage, type HostUsage, type ImportRunSummary } from './importers'
+import { createImporterChecks, hostUsage, type BlockedLookup, type HostUsage, type ImportRunSummary } from './importers'
 
 export * from './importers'
 
@@ -34,6 +34,17 @@ async function listRuns(fromIso: string, toIso: string): Promise<ImportRunSummar
   }))
 }
 
+async function listBlocked(fromIso: string, toIso: string): Promise<BlockedLookup[]> {
+  const found = await (await database()).find({
+    collection: 'lookup-log',
+    where: { and: [{ outcome: { equals: 'blocked' } }, { date: { greater_than_equal: fromIso } }, { date: { less_than: toIso } }] },
+    select: { brandHandle: true, reason: true },
+    depth: 0,
+    pagination: false,
+  })
+  return found.docs.map((row) => ({ brand: row.brandHandle, reason: row.reason ?? null }))
+}
+
 async function readUsage(): Promise<HostUsage[] | null> {
   const paths = (process.env.ZI_IMPORTER_THROTTLE_FILES ?? '').split(',').map((path) => path.trim()).filter(Boolean)
   if (paths.length === 0) return null
@@ -53,4 +64,4 @@ async function readUsage(): Promise<HostUsage[] | null> {
   return hostUsage(states, sources.docs, new Date())
 }
 
-export const importerChecks: Check[] = createImporterChecks({ listRuns, readUsage })
+export const importerChecks: Check[] = createImporterChecks({ listRuns, readUsage, listBlocked })

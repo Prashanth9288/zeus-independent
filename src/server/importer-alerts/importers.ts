@@ -1,6 +1,6 @@
 import type { Alert, Check } from '../monitoring/checks'
 
-// A-5.7 (P5-16): the two importer checks of the daily run (contract C7). A check only returns what it found;
+// A-5.7 (P5-16): the importer checks of the daily run (contract C7). A check only returns what it found;
 // Person B's sendAlert() sends it. Nothing here opens a database or a file: the readers are passed in.
 
 export type ImportRunSummary = {
@@ -11,6 +11,8 @@ export type ImportRunSummary = {
   startedAt: string | null
   finishedAt: string | null
 }
+/** A market lookup that met a human check (outcome `blocked` in lookup-log, B-5.2). */
+export type BlockedLookup = { brand: string; reason: string | null }
 export type HostUsage = { host: string; used: number; limit: number }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -19,6 +21,12 @@ export const DEFAULT_DAILY_LIMIT = 500
 export const QUOTA_WARNING_SHARE = 0.8
 
 const midnight = (when: Date): Date => new Date(Date.UTC(when.getUTCFullYear(), when.getUTCMonth(), when.getUTCDate()))
+
+/** Yesterday, a whole UTC day, as the other daily checks do: each thing is told of once. */
+const yesterdayOf = (now: () => Date = () => new Date()): { from: Date; to: Date } => {
+  const to = midnight(now())
+  return { from: new Date(to.getTime() - DAY_MS), to }
+}
 
 const WORDS = {
   failed: { severity: 'critical', happened: 'failed', next: 'See result.json in the run folder on the computer that ran it.' },
@@ -34,9 +42,7 @@ export function importRunCheck(deps: {
   return {
     name: 'importer-runs',
     async run(): Promise<Alert[]> {
-      // Yesterday, a whole UTC day, as the other daily checks do: each run is told of once.
-      const to = midnight((deps.now ?? (() => new Date()))())
-      const from = new Date(to.getTime() - DAY_MS)
+      const { from, to } = yesterdayOf(deps.now)
       const yesterday = (iso: string | null): boolean => {
         const at = iso === null ? NaN : Date.parse(iso)
         return at >= from.getTime() && at < to.getTime()
@@ -91,6 +97,26 @@ export function importerQuotaCheck(deps: {
   }
 }
 
+export function marketBlockCheck(deps: {
+  /** The market lookups of the days from `fromIso` (included) to `toIso` (excluded) that a human check stopped. */
+  listBlocked(fromIso: string, toIso: string): Promise<BlockedLookup[]>
+  now?: () => Date
+}): Check {
+  return {
+    name: 'importer-market',
+    async run(): Promise<Alert[]> {
+      const { from, to } = yesterdayOf(deps.now)
+      const stops = await deps.listBlocked(from.toISOString(), to.toISOString())
+      return stops.map(({ brand, reason }) => ({
+        check: 'importer-market',
+        severity: 'warning',
+        title: 'The market lookups were stopped by a human check',
+        detail: `They stopped at a watch of ${brand} (${from.toISOString().slice(0, 10)}, UTC): ${reason ?? 'no reason given'}. The rest of that day was not looked up; the check is never worked round.`,
+      }))
+    },
+  }
+}
+
 type ListedSource = { url?: string | null; dailyLimit?: number | null }
 
 function hostOf(url: string): string | null {
@@ -106,10 +132,11 @@ export function hostUsage(states: string[], sources: ListedSource[], now: Date):
   const today = midnight(now).getTime()
   const wanted = new Set([today, today - DAY_MS].map((at) => new Date(at).toISOString().slice(0, 10)))
   const used = new Map<string, number>()
+  const given = new Map<string, number>()
   for (const text of states) {
-    let state: { day?: unknown; counts?: unknown }
+    let state: { day?: unknown; counts?: unknown; limits?: unknown }
     try {
-      state = JSON.parse(text) as { day?: unknown; counts?: unknown }
+      state = JSON.parse(text) as typeof state
     } catch {
       throw new Error('A throttle state file cannot be read.')
     }
@@ -117,17 +144,21 @@ export function hostUsage(states: string[], sources: ListedSource[], now: Date):
     for (const [host, count] of Object.entries(state.counts ?? {})) {
       if (typeof count === 'number') used.set(host, (used.get(host) ?? 0) + count)
     }
+    for (const [host, limit] of Object.entries(state.limits ?? {})) {
+      if (typeof limit === 'number') given.set(host, Math.min(limit, given.get(host) ?? limit))
+    }
   }
   return [...used].map(([host, count]) => {
     const limits = sources.flatMap((s) => (s.url && s.dailyLimit && hostOf(s.url) === host ? [s.dailyLimit] : []))
-    return { host, used: count, limit: limits.length ? Math.min(...limits) : DEFAULT_DAILY_LIMIT }
+    return { host, used: count, limit: Math.min(...limits, given.get(host) ?? (limits.length ? Infinity : DEFAULT_DAILY_LIMIT)) }
   })
 }
 
 export function createImporterChecks(deps: {
   listRuns(fromIso: string, toIso: string): Promise<ImportRunSummary[]>
   readUsage(): Promise<HostUsage[] | null>
+  listBlocked(fromIso: string, toIso: string): Promise<BlockedLookup[]>
   now?: () => Date
 }): Check[] {
-  return [importRunCheck(deps), importerQuotaCheck(deps)]
+  return [importRunCheck(deps), importerQuotaCheck(deps), marketBlockCheck(deps)]
 }

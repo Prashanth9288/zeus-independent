@@ -65,37 +65,33 @@ A watch is matched by handle, then by brand and reference (case and punctuation 
 ## 4. Market listing collector (A-5.2)
 
 ```
-python -m zi_importers.market.collect --queue data/market/queue.jsonl --results data/market/results.jsonl
+python -m zi_importers.market.collect (--site | --queue <file>) [--out data/market]
     [--config configs/market.toml] [--saved <folder>] [--cap <lookups>]
 ```
 
 No live lookup is made until the owner has confirmed that the listing site's terms allow it (AP-37): without `--saved`
 the command refuses unless the settings file says `live_allowed = true`.
 
-**Queue item** (one JSON object per line, written by the scheduler):
+**The format is Person B's proposal of issue 80, taken as it is:** `team/contracts/data-model.md`, "Market lookups (B-5.2)".
+`--site` asks `POST /api/market/queue` for the day and hands the results to `POST /api/market/results`, with
+`PAYLOAD_SYSTEM_API_KEY` and `ZI_SERVER_URL`; `--queue` reads a saved answer of the first route and sends nothing. With
+`--saved` and `--site` together the site must be on this computer.
 
-```json
-{"handle": "<watch handle>", "brand": "<brand handle>", "reference": "5711/1A", "modelKey": null, "scope": "reference"}
-```
+- **What is searched:** the reference; for a brand whose notes go by model (`f-p-journe`) the words after `--` in the
+  watch's `modelKey`. A listing gets that `modelKey` only when its text holds the model's name, accents aside.
+- **A day's files** in `--out`: `<date>-lookups.jsonl` (one line per watch asked about: `watch`, `status`, `listings`,
+  `dropped`, and `reason` when it was not read) and `<date>-delivery-01.json` onward (what is sent). `status` is `ok`, `no_data`,
+  `failed` or `blocked`; `dropped` counts what was left out (`placeholder`, `not_usd`, `no_link`, `price_too_high`,
+  `too_many`). `<date>` is the queue's day, also in `seenOn`.
+- **A failed lookup is not sent.** It is not "no data", and a watch without a line stays due, so it is taken again.
+- **Again on the same day:** a watch with an `ok` or `no_data` line is not asked about again but is sent again, which the
+  route allows; after a `blocked` line nothing more is asked that day.
+- **Size:** a delivery holds at most 40 lines and stays under the route's 1 MB; a bigger day goes in several, the block in
+  the last.
+- **Exit codes:** `0` done, `1` something failed (named on the error output), `3` stopped by a bot or human check.
 
-`scope` is `reference` or `model`. A model item needs `modelKey` and also `modelName` (the model's name as dealers write
-it): the search is for that name, and a listing gets the watch's `modelKey` only when its text holds the name, so a listing
-of another model is dropped by the engine.
-
-**Result line** (one per queue item that was looked up, appended):
-
-```json
-{"handle": "...", "brand": "...", "reference": "...", "modelKey": null, "scope": "reference",
- "lookedUpOn": "2026-12-23", "status": "ok",
- "listings": [{"reference": "...", "modelKey": null, "priceUsd": 12345, "shownRetailUsd": null,
-               "url": "https://...", "seenOn": "2026-12-23"}]}
-```
-
-`status` is `ok`, `no_data`, `failed` or `blocked`; `failed` and `blocked` carry `reason` and no listings. `dropped` counts
-what was left out (`placeholder`, `not_usd`, `no_link`). A watch with an `ok` or `no_data` line for today is not looked up
-again. `listings`
-matches `Listing` in `src/domain/market-note/types.ts`. After a `blocked` line the collector stops (exit `3`). The daily
-quota and the 30-day wait after `no_data` are the scheduler's.
+The daily quota and the waits are the scheduler's. `importers/tests/sourcing/samples/market/delivery.json` is the agreed
+example: the collector's tests must write it and `tests/integration/refresh-timing.int.test.ts` must accept it.
 
 ## 5. Settings files and source kinds
 
