@@ -154,21 +154,32 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
 - **The daily queue** (`planToday`): about 40 live watches a day (`DAILY_QUOTA`), the most enquiry clicks in the
   last 30 days first (`leads`, type `enquiry`), then the longest overdue, then by handle. A watch is due when it was
   never looked up or its `nextMarketRefresh` or `nextRetailRefresh` day has come; it waits while `noDataUntil` is
-  after today. Not queued: a watch already looked up today; every watch of a brand that is exhausted (two runs in a
-  row with no new note: skipped for the next 7 days, or until a lookup adds a note); everything, for the rest of the
-  day, after a `blocked` row. A watch needs a `reference`, or a `modelKey` for a model-code brand (`f-p-journe`).
+  after today (a watch whose last lookup found no data is due on that day). Not queued: a watch already looked up
+  today; every watch of a brand that is exhausted (two runs in a row with no new note: skipped for the next 7 days;
+  since the queue takes none of its watches meanwhile, in practice the skip simply runs out, and only a lookup made
+  some other way that adds a note would end it sooner); everything, for the rest of the day, after a `blocked` row.
+  A second run the same day gets only what is left of the day's 40. A watch needs a `reference`, or a `modelKey`
+  for a model-code brand (`f-p-journe`).
 - **After a lookup** (`nextDates`): a dealer range sets `nextMarketRefresh` 30 days on and clears `nextRetailRefresh`
   and `noDataUntil`; a retail note sets `nextRetailRefresh` 60 days on and clears the other two; no data sets only
   `noDataUntil` (30 days on) and keeps the old note; any other outcome writes nothing and sets `nextMarketRefresh` 30
-  days on. Each new note is a new `market-notes` row with its sources (the page shows the latest).
+  days on. Each new note is a new `market-notes` row with its sources (the page shows the latest). The note, the
+  watch's new days and the log row are saved in one transaction: all or nothing.
 - **The two routes** (POST only; the system account's API key, header `Authorization: users API-Key <key>`; anyone
   else 403; answers are `no-store`):
   - `/api/market/queue` answers `{ ok, date, blocked, exhausted: [brand handles], items: [{ watchId, watch, brand,
-    reference, modelKey, due }] }`. `watch` is the watch's handle; `due` is `new`, `market` or `retail`.
-  - `/api/market/results` takes `{ lines: [{ watch, listings: [...] }], blocked?: { watch, reason } | null }` (JSON,
-    at most 1 MB, at most 40 lines, 200 listings a line, no other fields) and answers `{ ok, date, looked, notes,
-    nothingWritten, ignored: [handles], blocked }`. Only lines for watches in today's queue are used, so sending the
-    same results twice changes nothing. A malformed body is refused whole (400), never half-read.
+    reference, modelKey, due }] }`. `watch` is the watch's handle; `due` is `new` (never looked up), `market` (the
+    market refresh day, or the end of a no-data wait, has come) or `retail` (the retail refresh day has come).
+  - `/api/market/results` takes `{ date, lines: [{ watch, listings: [...] }], blocked?: { watch, reason } | null }`
+    (JSON, at most 1 MB, at most 40 lines, 200 listings a line, prices up to 100 million dollars, no other fields).
+    `date` is the `date` the queue answered; it must be today or yesterday (UTC), so a run planned just before
+    midnight still counts for its own day. It answers `{ ok, date, looked, notes, nothingWritten, ignored: [handles],
+    failed: [handles], blocked }`. A line is used when its watch is due that day, up to what is left of the day's
+    40, so sending the same results twice changes nothing and clicks that arrive meanwhile drop no line. A line
+    whose save fails is named in `failed`, nothing of it is kept, it is taken again, and the lines after it are
+    still written. A `blocked` line is logged at the live watch it names, due or not, and must not also have a line.
+    A malformed body is refused whole (400), never half-read. Rejected links are kept in `dropped` cut to 300
+    characters.
 - **Proposed collector result format (for Person A, A-5.2; agree before the collector writes it):** one line per
   queue item looked up, in queue order: `{ "watch": "<handle from the queue>", "listings": [ { "reference":
   "<listing's reference or null>", "modelKey": "<the watch's modelKey or null>", "priceUsd": <number, already in
