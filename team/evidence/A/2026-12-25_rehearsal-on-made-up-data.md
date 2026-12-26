@@ -63,3 +63,20 @@ Text for Person B, not sent yet:
 > [for B] compare.spec.ts: "no price anywhere on the page" fails since the legal footer is on every page. The footer says
 > "Estimates are a guide ..." and "The final price is given in a written quote ...". Please read `main` instead of `body` for the
 > word check (`page.locator('main').innerText()`), and keep the check for 97,531 on the whole page as it is.
+
+## The shared branch merged in, 26 December
+
+Person B merged the watch loader (#78) by squash, so git saw two versions of `importers/zi_importers/migrate/load.py` and
+`team/contracts/shopify-copy.md`. The merged version is the same, byte for byte, as `7b16c69`, which this branch already
+holds with later changes on top; this branch's version of both files was kept. Run again on the merged result:
+
+```
+uv run --directory importers pytest -q       940 passed
+pnpm typecheck, pnpm lint                    exit 0; 0 errors, 20 warnings
+pnpm test:unit                               118 files, 2776 passed (two files did not start in the full run on a
+                                             busy computer and were run on their own: 63 of the 2776)
+pnpm test:int (three temporary databases)    34 files, 474 passed, 2 skipped
+pnpm build                                   exit 0
+```
+
+The end-to-end tests were not run again.
