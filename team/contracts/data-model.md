@@ -8,7 +8,7 @@ these collections and fields"); `tests/integration/catalogue-access.int.test.ts`
 
 | Slug | Fields |
 |---|---|
-| `brands` | `handle` (unique), `sourceHandle` (unique), `name`, `country`, `origin`, `founded`, `founders`, `ownership`, `tier`*, `story`, `whyCollectible`, `productionNote`, `website`, `instagramHandle`, `inStoreCollectionId`, `status` (`draft`, `active`, `archived`; default `draft`), `everActive` (default false), `shopifyVisibility` (`live`, `hidden`, `unknown`), `shopifySource` (`metaobject`, `theme_file`), `adsExcluded`* (default true), `underRetail`* (default false), `underRetailEvidence`* (group: `retailerName`, `url`, `checkedOn`, `verified`), `excluded`* (default false), `dataSourceNote`, `seoTitle`, `seoDescription` |
+| `brands` | `handle` (unique), `sourceHandle` (unique), `name`, `country`, `origin`, `founded`, `founders`, `ownership`, `tier`, `story`, `whyCollectible`, `productionNote`, `website`, `instagramHandle`, `inStoreCollectionId`, `status` (`draft`, `active`, `archived`; default `draft`), `everActive` (default false), `shopifyVisibility` (`live`, `hidden`, `unknown`), `shopifySource` (`metaobject`, `theme_file`), `adsExcluded`* (default true), `underRetail`* (default false), `underRetailEvidence`* (group: `retailerName`, `url`, `checkedOn`, `verified`), `excluded`* (default false), `dataSourceNote`, `seoTitle`, `seoDescription` |
 | `watch-collections` | `brand` (to `brands`), `name`, `handle` (unique: the brand's `sourceHandle`, or its `handle` if made by hand, a hyphen, then the name as a slug) |
 | `watches` | `handle` (unique), `sourceHandle` (unique), `brand` (to `brands`), `watchCollection` (to `watch-collections`), `title`, `subtitle`, `reference`, `modelKey`, `editionType` (`regular`, `limited`, `unique`, `discontinued`, `unknown`), `productionStatus` (`in_production`, `discontinued`, `unique_or_commission`, `not_confirmed`), `audience` (`men`, `ladies`, `unisex`, `unspecified`), `lastChecked`; specs `caseMaterial`, `caseDiameterMm`, `caseDiameterText`, `caseText`, `thicknessMm`, `dialColour`, `strap`, `movement`, `calibre`, `powerReserveH`, `waterResistanceM`, `complications`, `limitedTo`, `yearIntroduced`, `yearDiscontinued`, `yearText`, `description`; retail and source `retailPriceUsd`, `retailPriceOriginal`, `retailCurrency`, `retailPriceAsOfText`, `retailSourceUrl`, `sourceUrl`, `importedAt`, `importRunId`, `importHash`; state `status` (default `draft`), `everActive` (default false), `shopifyVisibility`, `shopifySource`, `holdReasons` (text, many), `nextMarketRefresh`, `nextRetailRefresh`, `noDataUntil`; `percentClaim`* (group: `percent`, `reference`, `mrp`, `comparedPrice`, `currency`, `mrpUrl`, `comparedUrl`, `checkedOn`, `verified`) |
 | `redirects` | `kind` (`brand`, `watch`), `from`, `to`; one row per `kind` and `from` (unique together) |
@@ -94,14 +94,14 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
   handle locked by `isHandleLocked` changes only by the owner, and the old handle then redirects (`redirects` rows,
   one hop, decided by `redirectChanges`, written after the record itself, so a save that fails leaves no row). A brand a policy rule is keyed on (`isPolicyHandle`) never changes handle.
   A handle another record's redirect still points from is refused; a record may take back its own old handle.
-- **What the importer records:** `sourceHandle`, `shopifyVisibility`, `shopifySource` and `holdReasons` are set when
-  the owner or the importer account creates the record. Afterwards, on a **brand**, the importer account may fill
-  `sourceHandle`, `shopifyVisibility` or `shopifySource` only while that field's stored value is still empty and the
-  brand has never been active (`everActive` false), and `sourceHandle` only with the brand's own `handle` (so the brand
-  loader needs no `overrideAccess`; a different Shopify handle waits for the owner). On a watch, and for `holdReasons`,
-  only the owner changes them afterwards. The owner may always change them; an editor never sets them. Anyone else's
-  value is dropped, without an error. `everActive`, `sourceHandle`, `shopifyVisibility` and `shopifySource` are
-  read-only in the admin.
+- **What the importer records:** `sourceHandle`, `shopifyVisibility`, `shopifySource`, `holdReasons` and a brand's
+  `tier` are set when the owner or the importer account creates the record. Afterwards, on a **brand**, the importer
+  account may fill `sourceHandle`, `shopifyVisibility` or `shopifySource` only while that field's stored value is still
+  empty and the brand has never been active (`everActive` false), and `sourceHandle` only with the brand's own `handle`
+  (so the brand loader needs no `overrideAccess`; a different Shopify handle waits for the owner). On a watch, and for
+  `holdReasons` and `tier`, only the owner changes them afterwards. The owner may always change them; an editor never
+  sets them. Anyone else's value is dropped, without an error. `everActive`, `sourceHandle`, `shopifyVisibility` and
+  `shopifySource` are read-only in the admin.
 
 ## Audit log (B-1.7, PRD ADM-6)
 
