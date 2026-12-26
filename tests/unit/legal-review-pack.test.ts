@@ -42,8 +42,11 @@ describe('B-3.2 the legal and tax review pack', () => {
     expect(listed).toEqual(Object.keys(wording).sort())
   })
 
-  it('says the footer promises are empty exactly while they are empty in the code', () => {
-    expect(pack.includes('`TRUST_PROMISES` is empty in the code')).toBe(wording.TRUST_PROMISES.length === 0)
+  // The two promises the owner approved (AP-17) go into wording.ts with B-2.8. The pack holds whichever pull request
+  // merges first: it quotes each sentence the code has, and never says the list is empty.
+  it('quotes every footer promise in the code word for word, and never claims the list is empty', () => {
+    for (const sentence of wording.TRUST_PROMISES) expect(quoted(sentence), sentence).toBe(true)
+    expect(flat).not.toMatch(/`TRUST_PROMISES` is empty/)
   })
 
   it('quotes the quote form consent box word for word, with the version every stored lead records', () => {

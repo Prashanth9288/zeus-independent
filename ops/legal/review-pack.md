@@ -46,7 +46,7 @@ section and the code ever differ.
 | `UNDATED_PRICE` | Beside a list price whose date is not recorded | Person B's wording (B-2.8) |
 | `UNVERIFIED_MARKER` | After a brand story not checked against a source | The guide's own words |
 | `MODEL_SCOPE_LABEL` | After an estimate that covers every version of a model | The guide's own words |
-| `TRUST_PROMISES` | Footer promises about the business | Empty (see below) |
+| `TRUST_PROMISES` | Footer promises about the business | The two sentences the owner approved (AP-17); counsel reviews them before Phase 3 (see below) |
 
 The sentences:
 
@@ -58,10 +58,9 @@ The sentences:
 - `UNVERIFIED_MARKER`: "unverified"
 - `MODEL_SCOPE_LABEL`: "for this model in all versions"
 
-**Footer promises.** `TRUST_PROMISES` is empty in the code: the footer makes no promise about the business yet. On 26
-December 2026 the owner approved two sentences, word for word (recorded in Person B's progress notes, not yet merged
-into the repository; **the owner confirms this text before sending the pack**). They will go into the file with their
-test, after counsel's review:
+**Footer promises.** On 26 December 2026 the owner approved two sentences, word for word (AP-17; **the owner confirms
+this text before sending the pack**). They go into `TRUST_PROMISES` in `src/features/legal/wording.ts` and the footer
+with package B-2.8, and counsel reviews them before Phase 3 (AP-25):
 
 1. "We check every watch for authenticity before we send it. If you report a doubt within 7 days of delivery and the watch is proved not genuine under our terms, we refund the full price you paid."
 2. "If your watch arrives damaged, tell us within 24 hours of delivery. If we approve your claim, we replace the watch or refund it."
