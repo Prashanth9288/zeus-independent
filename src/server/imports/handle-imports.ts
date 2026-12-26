@@ -17,10 +17,11 @@ export type ImportCaller = { id: number | string; role?: Role | null }
 export type ImportStore = {
   findRun: (id: number) => Promise<ImportRunRow | null>
   /**
-   * Sets the run to `approved`, as the caller, only if it is still `pending_approval` at `updatedAt`. False when the
-   * run changed in between (the importer stored a new difference, or someone else decided first).
+   * Sets the run to `approved`, as the caller, only if it is still `pending_approval` at `updatedAt` with the
+   * difference of `fingerprint` (the table's own rule checks both inside the save). False when the run changed in
+   * between (the importer stored a new difference, or someone else decided first).
    */
-  approve: (id: number, updatedAt: string, caller: ImportCaller) => Promise<boolean>
+  approve: (id: number, updatedAt: string, fingerprint: string, caller: ImportCaller) => Promise<boolean>
 }
 
 /** Writes an approved run. Not given: the write is switched off (Person A's importer writes it with --apply-run). */
@@ -45,8 +46,10 @@ const CHANGED = 'The difference changed since you looked. Reload the page and lo
 export const isImportPerson = (caller: ImportCaller | null): caller is ImportCaller =>
   caller !== null && can(caller.role, 'catalogue:write') && can(caller.role, 'admin:login')
 
-// Postgres ids: a whole number, at most 12 digits. Anything else cannot be a run.
-const runId = (id: string): number | null => (/^[1-9]\d{0,11}$/.test(id) ? Number(id) : null)
+// Postgres ids: a whole number from 1 to 2147483647 (the table's integer). Anything else cannot be a run, and asking
+// the table for a larger number would fail with "out of range" instead of finding nothing.
+const MAX_ID = 2_147_483_647
+const runId = (id: string): number | null => (/^[1-9]\d{0,9}$/.test(id) && Number(id) <= MAX_ID ? Number(id) : null)
 
 const isJson = (contentType: string | null): boolean =>
   (contentType ?? '').split(';', 1)[0].trim().toLowerCase() === 'application/json'
@@ -133,7 +136,7 @@ export async function handleImportApprove(request: Request, id: string, deps: Im
     const diff = readDiff(row.diff)
     if (!diff.ok) return answer(409, { ok: false, error: `The difference cannot be read (${diff.error}), so it cannot be approved.` })
     if (diffFingerprint(diff.value) !== fingerprint) return answer(409, { ok: false, error: CHANGED })
-    if (!(await deps.store.approve(checked.id, row.updatedAt, checked.caller))) return answer(409, { ok: false, error: CHANGED })
+    if (!(await deps.store.approve(checked.id, row.updatedAt, fingerprint, checked.caller))) return answer(409, { ok: false, error: CHANGED })
     return answer(200, { ok: true, id: checked.id, status: 'approved' })
   })
 }

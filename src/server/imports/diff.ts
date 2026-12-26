@@ -116,6 +116,9 @@ function canonical(value: unknown): string {
 /** The sha-256 of the difference a person saw. Approve takes it back and refuses when the stored one differs. */
 export const diffFingerprint = (diff: ImportDiff): string => createHash('sha256').update(canonical(diff)).digest('hex')
 
+/** True when two stored values are the same JSON, whatever the order of their keys. */
+export const sameJson = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b)
+
 export type ApplyPlan = {
   create: string[]
   update: DiffUpdate[]

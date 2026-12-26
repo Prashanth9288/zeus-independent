@@ -1,5 +1,8 @@
 // B-5.6 (PRD ADM-2, AP-35): reading an import run's difference (contract C10, team/contracts/importers.md section 2),
 // its fingerprint, what the preview shows and what an apply may write. Every handle and value is made up.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { describe, expect, it } from 'vitest'
 
 import { applyPlan, buildPreview, diffFingerprint, type ImportDiff, readDiff } from '@/server/imports'
@@ -138,5 +141,30 @@ describe('applyPlan', () => {
     expect(plan.leftAlone.missing).toEqual(['sample-atelier-ref-old'])
     expect(plan.leftAlone.rowsDiffer).toEqual(['sample-atelier-ref-3'])
     expect(Object.keys(plan)).not.toContain('delete')
+  })
+})
+
+describe('a difference made by Person A’s planner', () => {
+  // tests/unit/imports/a-planner-diff.json is Plan.diff() exactly as importers/zi_importers/migrate/load.py made it
+  // (27 Dec 2026, with A's own FakePayload double and the record() helper of importers/tests/test_load.py): an update
+  // with a collection moving from an id to a name, a staff edit and a taken handle (no fields, no `existing`) as
+  // conflicts, a related row that differs, a watch gone missing and a new one. See the B-5.6 evidence for the script.
+  const planner = JSON.parse(readFileSync(join(import.meta.dirname, 'a-planner-diff.json'), 'utf8')) as unknown
+
+  it('is read in full and can be approved', () => {
+    const read = readDiff(planner)
+    expect(read.ok).toBe(true)
+    const preview = buildPreview(run({ diff: planner }))
+    expect(preview.canApprove).toBe(true)
+    expect(preview.counts).toEqual({ create: 1, update: 1, conflicts: 2, unchanged: 1, missing: 1, rows_differ: 1 })
+  })
+
+  it('writes neither conflict', () => {
+    const read = readDiff(planner)
+    if (!read.ok) throw new Error(read.error)
+    const plan = applyPlan(read.value)
+    expect(plan.create).toEqual(['sa-new'])
+    expect(plan.update.map((u) => u.handle)).toEqual(['sa-1'])
+    expect(plan.leftAlone.conflicts.sort()).toEqual(['sa-2', 'sa-5'])
   })
 })

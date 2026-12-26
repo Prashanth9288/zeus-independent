@@ -1,5 +1,6 @@
-import type { Payload, Where } from 'payload'
+import { APIError, type Payload } from 'payload'
 
+import { IMPORT_APPROVAL, type ImportApprovalMarker } from '../../collections/ImportRuns'
 import type { ImportCaller, ImportStore } from './handle-imports'
 import type { ImportRunRow } from './preview'
 
@@ -24,20 +25,26 @@ export function payloadImportStore(payload: Payload): ImportStore {
       return row
     },
 
-    async approve(id, updatedAt, caller: ImportCaller) {
-      // As the person, with the table's own access rules and hooks (only a person sets 'approved', and only from
-      // 'pending_approval'), so the audit log records who approved. The row must still be the version that was read.
-      const where: Where = { and: [{ id: { equals: id } }, { status: { equals: 'pending_approval' } }, { updatedAt: { equals: updatedAt } }] }
-      const { docs, errors } = await payload.update({
-        collection: 'import-runs',
-        where,
-        data: { status: 'approved' },
-        user: caller as never,
-        overrideAccess: false,
-        depth: 0,
-      })
-      if (errors.length > 0) throw new Error(`the run could not be approved: ${errors.map((e) => e.message).join('; ')}`)
-      return docs.length === 1
+    async approve(id, updatedAt, fingerprint, caller: ImportCaller) {
+      // As the person, with the table's own access rules and hooks, so the audit log records who approved. The
+      // table's rule (onlyAPersonApproves) checks, inside this save, that the row is still 'pending_approval' at the
+      // version read and holds the difference of this fingerprint; it answers 409 when not.
+      const marker: ImportApprovalMarker = { fingerprint, updatedAt }
+      try {
+        await payload.update({
+          collection: 'import-runs',
+          id,
+          data: { status: 'approved' },
+          user: caller as never,
+          overrideAccess: false,
+          depth: 0,
+          context: { [IMPORT_APPROVAL]: marker },
+        })
+        return true
+      } catch (error) {
+        if (error instanceof APIError && error.status === 409) return false
+        throw error
+      }
     },
   }
 }

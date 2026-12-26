@@ -1,0 +1,53 @@
+{
+  "conflicts": [
+    {
+      "fields": [
+        "reference",
+        "title"
+      ],
+      "handle": "sa-2",
+      "reason": "edited here since the last import"
+    },
+    {
+      "fields": [],
+      "handle": "sa-5",
+      "reason": "the handle belongs to another record"
+    }
+  ],
+  "create": [
+    "sa-new"
+  ],
+  "missing": [
+    "sa-4"
+  ],
+  "rows_differ": [
+    {
+      "collection": "images",
+      "different": 1,
+      "handle": "sa-3",
+      "missing": 0
+    }
+  ],
+  "unchanged": [
+    "sa-3"
+  ],
+  "update": [
+    {
+      "changes": {
+        "reference": {
+          "from": "SA-1",
+          "to": "SA-1B"
+        },
+        "watchCollection": {
+          "from": 1,
+          "to": "Sample Line Two"
+        }
+      },
+      "fields": [
+        "reference",
+        "watchCollection"
+      ],
+      "handle": "sa-1"
+    }
+  ]
+}

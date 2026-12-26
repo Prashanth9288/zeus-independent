@@ -86,8 +86,21 @@ describe('preview', () => {
     expect((body.diff as ImportDiff).conflicts[0].handle).toBe('sample-atelier-ref-2')
   })
 
-  it.each(['8', 'abc', '7.5', '-7', '', '1'.repeat(20)])('answers 404 for the run "%s"', async (id) => {
-    expect((await handleImportPreview(get(), id, deps('owner').value)).status).toBe(404)
+  it('answers 404 for a run that does not exist', async () => {
+    expect((await handleImportPreview(get(), '8', deps('owner').value)).status).toBe(404)
+  })
+
+  // Ids are Postgres integers (at most 2147483647): anything else is 404 without asking the table, which would answer
+  // a larger number with an "out of range" fault (500).
+  it.each(['abc', '7.5', '-7', '', '07', '1'.repeat(20), '2147483648', '999999999999'])('answers 404 for "%s" without asking the table', async (id) => {
+    const d = deps('owner')
+    expect((await handleImportPreview(get(), id, d.value)).status).toBe(404)
+    expect(d.findRun).not.toHaveBeenCalled()
+  })
+
+  it('still finds the largest id there can be', async () => {
+    const d = deps('owner', row({ id: 2147483647 }))
+    expect((await handleImportPreview(get(), '2147483647', d.value)).status).toBe(200)
   })
 })
 
@@ -99,7 +112,7 @@ describe('approve', () => {
     const { status, body } = await read(await handleImportApprove(post({ fingerprint }), '7', d.value))
     expect(status).toBe(200)
     expect(body).toMatchObject({ ok: true, status: 'approved' })
-    expect(d.approve).toHaveBeenCalledWith(7, '2026-12-20T10:05:00.000Z', { id: 1, role: 'editor' })
+    expect(d.approve).toHaveBeenCalledWith(7, '2026-12-20T10:05:00.000Z', fingerprint, { id: 1, role: 'editor' })
   })
 
   it('refuses a body that is not JSON (415) or has no fingerprint (400)', async () => {
