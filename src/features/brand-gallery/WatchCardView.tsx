@@ -2,15 +2,21 @@ import Link from 'next/link'
 import React from 'react'
 
 import { PhotoCredit } from '@/features/legal'
+import { DEFAULT_LANGUAGE } from '@/lib/seo/languages'
 import { watchPath } from '@/lib/seo/paths'
 import type { WatchCard } from '@/server/queries'
 
 import { photoSources } from './photo'
+import { brandStrings } from './strings'
 
 // How wide a card is on each screen size, so the browser picks a size that fits.
 const SIZES = '(min-width: 64rem) 18rem, (min-width: 40rem) 33vw, 50vw'
 
-export function WatchCardView({ watch, underRetail, eager }: { watch: WatchCard; underRetail: string | null; eager: boolean }) {
+type Props = { watch: WatchCard; underRetail: string | null; eager: boolean; lang?: string }
+
+export function WatchCardView({ watch, underRetail, eager, lang = DEFAULT_LANGUAGE }: Props) {
+  const words = brandStrings(lang)
+  // The watch page is not in other languages yet (B-6.11), so a card opens the English one.
   const href = watchPath(watch.brandHandle, watch.handle)
   const { photo } = watch
   return (
@@ -34,15 +40,15 @@ export function WatchCardView({ watch, underRetail, eager }: { watch: WatchCard;
           </div>
         </>
       ) : (
-        <p className="zi-text zi-text-muted">No photo yet.</p>
+        <p className="zi-text zi-text-muted">{words.noPhoto}</p>
       )}
       <h2 className="zi:m-0 zi:text-base">
         <Link className="zi-link" href={href} scroll={false}>
           {watch.title}
         </Link>
       </h2>
-      {watch.reference ? <p className="zi-text zi-text-muted">Ref. {watch.reference}</p> : null}
-      {underRetail ? <p className="zi-text">{underRetail}</p> : null}
+      {watch.reference ? <p className="zi-text zi-text-muted">{words.reference(watch.reference)}</p> : null}
+      {underRetail ? <p className="zi-text">{words.underRetail}</p> : null}
     </li>
   )
 }

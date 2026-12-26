@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from zi_importers.common.links import image_link_problem, is_web_link
-from zi_importers.migrate import claims
+from zi_importers.migrate import brand_bases, claims
 from zi_importers.migrate.claims import claim_rows, exception_row
 
 _POLICY = Path(__file__).resolve().parents[3] / "src" / "domain" / "rules" / "brand-policy.json"
@@ -239,6 +239,7 @@ def _images(data: Mapping[str, Any], report: _Report) -> list[dict]:
     if not raw:
         return []
     photos = []
+    lacking: set[str] = set()
     for item in raw if isinstance(raw, list) else [raw]:
         item = item if isinstance(item, Mapping) else {"url": item}
         url = _text(item.get("url") or item.get("src"))
@@ -247,8 +248,12 @@ def _images(data: Mapping[str, Any], report: _Report) -> list[dict]:
         if problem:
             report.dropped("images", problem)
             continue
-        permission = _text(item.get("permission")).lower().replace("_", " ")
-        photo = {"url": url, "permission": _PERMISSIONS.get(permission, "not_cleared")}
+        said = _text(item.get("permission"))
+        permission = _PERMISSIONS.get(" ".join(re.findall("[a-z]+", said.lower())))
+        if said and not permission:
+            report.add("dropped_value", "images", "this photo permission is not one of the known states; held as not cleared",
+                       value=said)
+        photo = {"url": url, "permission": permission or "not_cleared"}
         for key in ("alt", "credit"):
             if _text(item.get(key)):
                 photo[key] = _text(item[key])
@@ -256,10 +261,15 @@ def _images(data: Mapping[str, Any], report: _Report) -> list[dict]:
         if is_web_link(link):
             photo["source_url"] = link
         photos.append(photo)
+        if permission in (None, "public_credited", "cleared"):
+            lacking.update(name for name, there in (("permission", said), ("credit", "credit" in photo),
+                                                    ("source_url", "source_url" in photo)) if not there)
+    for name in sorted(lacking):
+        report.add("hidden_photo", name, "no page shows a photo without a permission, a credit and a source link (R9)")
     return photos
 
 
-def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
+def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str | None,
             visibility: str) -> tuple[dict | None, list[dict]]:
     report = _Report(brand, handle)
     data = {_ALIASES.get(key, key): value for key, value in data.items()}
@@ -267,7 +277,9 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
         report.add("rejected_watch", "handle", "the watch has no usable handle", value=handle or None)
         return None, report.rows
 
-    record: dict[str, Any] = {"handle": handle, "source_handle": handle, "brand": brand, "shopify_source": source}
+    record: dict[str, Any] = {"handle": handle, "brand": brand}
+    if source:  # a record copied from Shopify keeps where it came from
+        record.update(source_handle=handle, shopify_source=source)
     for name in _TEXT:
         value = report.words(data, name)
         if value:
@@ -310,7 +322,8 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
     record["images"] = _images(data, report)
     record["price_points"] = []
     status = _text(data.get("status")).lower()
-    record["shopify_visibility"] = _VISIBILITY.get(status, visibility)
+    if source:
+        record["shopify_visibility"] = _VISIBILITY.get(status, visibility)
 
     for name in _CLAIM_FIELDS:
         if name in data:
@@ -318,6 +331,11 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
     for name in sorted(set(data) - _WATCH_KEYS):
         report.add("unknown_field", name, "this field is not copied: nothing says what it is")
     return record, report.rows
+
+
+def normalize_item(data: Mapping[str, Any], *, handle: str, brand: str) -> tuple[dict | None, list[dict]]:
+    """One watch from any other source (the brand importers), under the same rules; record keys in, a record out."""
+    return _record(data, handle=handle, brand=brand, source=None, visibility="unknown")
 
 
 def normalize_metaobject(node: Mapping[str, Any], *, brands: Mapping[str, str],
@@ -392,7 +410,49 @@ def _data_lists(text: str) -> tuple[list[dict], list[int]]:
             position = start + 1
 
 
-def normalize_snippet(text: str, brand: str, *, visibility: str = "unknown") -> tuple[list[dict], list[dict]]:
+def _photo_items(value: object) -> list[dict]:
+    """The photos of one watch as the source has them, each as an object."""
+    raw = _loaded(value)
+    items = raw if isinstance(raw, list) else [raw] if raw else []
+    return [dict(item) if isinstance(item, Mapping) else {"url": item} for item in items]
+
+
+def _completed(data: dict, base: brand_bases.Base) -> dict:
+    """The watch with its short links made whole and the brand's photo credit where a photo has none of its own."""
+    data = dict(data)
+    photos = _photo_items(data.get("images"))
+    for photo in photos:
+        photo["url"] = brand_bases.join(base.photos, _text(photo.get("url") or photo.get("src")))
+        if base.credit and not _text(photo.get("credit")):
+            photo["credit"] = base.credit
+    if photos:
+        data["images"] = photos
+    if isinstance(data.get("source_url"), str):
+        data["source_url"] = brand_bases.join(base.links, data["source_url"].strip())
+    return data
+
+
+def _snippets(root: Path) -> dict[str, str]:
+    return {path.stem.removeprefix("zi-data-"): path.read_text(encoding="utf-8")
+            for path in sorted((root / "theme" / "snippets").glob("zi-data-*.liquid"))}
+
+
+def short_links(root: Path) -> dict[str, tuple[list[str], list[str]]]:
+    """The short photo links and page links in each brand's theme file: what needs a link base."""
+    def short(values: Iterable[object]) -> list[str]:
+        words = (_text(value) for value in values)
+        return [word for word in words if word and brand_bases.join("https://x.example/", word) != word]
+
+    found = {}
+    for brand, text in _snippets(root).items():
+        items = [{_snake(str(key)): value for key, value in item.items()} for item in _data_lists(text)[0]]
+        found[brand] = (short(photo.get("url") or photo.get("src") for item in items for photo in _photo_items(item.get("images"))),
+                        short(item.get("source_url") for item in items if isinstance(item.get("source_url"), str)))
+    return found
+
+
+def normalize_snippet(text: str, brand: str, *, visibility: str = "unknown",
+                      base: brand_bases.Base = brand_bases.Base()) -> tuple[list[dict], list[dict]]:
     """The watches of one theme data file (``snippets/zi-data-<brand>.liquid``)."""
     items, broken = _data_lists(text)
     if not items and not broken:
@@ -404,7 +464,7 @@ def normalize_snippet(text: str, brand: str, *, visibility: str = "unknown") -> 
                           value=f"line {text.count(chr(10), 0, start) + 1}") for start in broken]
     for item in items:
         data = {_snake(str(key)): value for key, value in item.items() if value not in (None, "")}
-        record, found = _record(data, handle=_text(data.get("handle")), brand=brand, source="theme_file",
+        record, found = _record(_completed(data, base), handle=_text(data.get("handle")), brand=brand, source="theme_file",
                                 visibility=visibility)
         rows.extend(found)
         if record:
@@ -497,7 +557,7 @@ def _merged(rows: Iterable[dict]) -> list[dict]:
     counted: dict[tuple, dict] = {}
     kept = []
     for row in rows:
-        if row["kind"] == "unknown_field" and row["watch_count"] is not None:
+        if row["kind"] in ("unknown_field", "hidden_photo") and row["watch_count"] is not None:
             key = (row["kind"], row["brand"], row["field"])
             if key in counted:
                 counted[key]["watch_count"] += row["watch_count"]
@@ -509,8 +569,11 @@ def _merged(rows: Iterable[dict]) -> list[dict]:
     return sorted(kept, key=lambda row: tuple(row[name] or "" for name in order))
 
 
-def normalise_export(root: str | Path) -> Result:
-    """Read one export folder. Raises ValueError when the folder is not an export."""
+def normalise_export(root: str | Path, *, pages: str | Path | None = None) -> Result:
+    """Read one export folder. Raises ValueError when the folder is not an export.
+
+    ``pages`` is a folder of saved brand pages that proves each brand's link base (brand_bases.py).
+    """
     root = Path(root)
     if not (root / "manifest.json").is_file():
         raise ValueError(f"{root} has no manifest.json: not an export folder")
@@ -547,10 +610,12 @@ def normalise_export(root: str | Path) -> Result:
         rows.extend(found)
         if record:
             candidates.append(record)
-    for path in sorted((root / "theme" / "snippets").glob("zi-data-*.liquid")):
-        brand_handle = path.stem.removeprefix("zi-data-")
-        records, found = normalize_snippet(path.read_text(encoding="utf-8"), brand_handle,
-                                           visibility=visibility.get(brand_handle, "unknown"))
+    bases, unproven = brand_bases.for_export(root, short_links(root), pages)
+    rows.extend(exception_row("dropped_value", brand_handle, None, "link_base", reason, value=address, watch_count=None)
+                for brand_handle, reason, address in unproven)
+    for brand_handle, text in _snippets(root).items():
+        records, found = normalize_snippet(text, brand_handle, visibility=visibility.get(brand_handle, "unknown"),
+                                           base=bases.get(brand_handle, brand_bases.Base()))
         rows.extend(found)
         candidates.extend(records)
 
@@ -589,7 +654,7 @@ def normalise_export(root: str | Path) -> Result:
     )
 
 
-def _jsonl(path: Path, items: Iterable[dict]) -> None:
+def write_jsonl(path: Path, items: Iterable[dict]) -> None:
     lines = "".join(json.dumps(item, ensure_ascii=False, sort_keys=True) + "\n" for item in items)
     path.write_bytes(lines.encode("utf-8"))
 
@@ -598,16 +663,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m zi_importers.migrate.normalize", description=__doc__.split("\n")[0])
     parser.add_argument("--export", required=True, help="the export folder (data/export/<date>)")
     parser.add_argument("--out", required=True, help="where the three files are written")
+    parser.add_argument("--pages", help="a folder of saved brand pages to check the link bases against")
     args = parser.parse_args(argv)
     try:
-        result = normalise_export(args.export)
+        result = normalise_export(args.export, pages=args.pages)
     except (OSError, ValueError) as error:
         print(f"nothing was written: {error}", file=sys.stderr)
         return 1
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    _jsonl(out / "brands.jsonl", result.brands)
-    _jsonl(out / "records.jsonl", result.records)
+    write_jsonl(out / "brands.jsonl", result.brands)
+    write_jsonl(out / "records.jsonl", result.records)
     claims.write_exceptions(out / "exceptions.csv", result.rows)
     held = sum(1 for record in result.records if record["hold_reasons"])
     print(f"brands {len(result.brands)}, watches {len(result.records)} (held {held}), exception rows {len(result.rows)}")

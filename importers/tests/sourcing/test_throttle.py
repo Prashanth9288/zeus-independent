@@ -1,5 +1,6 @@
 """A-1.2: requests to one site are spaced out and capped per day, proved with a fake clock."""
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -65,3 +66,10 @@ def test_settings_must_be_sensible(clock):
     for spacing, limit in ((-1, 10), (10, 0), (10, -5)):
         with pytest.raises(ValueError):
             Throttle(clock=clock, spacing_seconds=spacing, daily_limit=limit)
+
+
+def test_the_state_file_says_what_each_site_was_allowed(clock, tmp_path):
+    state = tmp_path / "throttle.json"
+    Throttle(clock=clock, daily_limit=60, state_path=state).wait("a.example.com")
+    Throttle(clock=clock, daily_limit=200, state_path=state).wait("b.example.com")
+    assert json.loads(state.read_text(encoding="utf-8"))["limits"] == {"a.example.com": 60, "b.example.com": 200}

@@ -1,0 +1,143 @@
+# Importers contract (A-5.1)
+
+Writer: Person A. Reader: Person B (import preview, scheduler, market-note writer). **Proposed: built ahead on Person A's
+instruction and not yet agreed by the owner or Person B.** A change arrives only by a pull request from Person A.
+
+All commands run from `importers/` (`uv run --directory importers python -m ...`). Files under `data/` are git-ignored.
+
+## 1. Brand importer
+
+```
+python -m zi_importers.runner --config configs/<brand>.toml [--saved <folder>] [--runs data/runs]
+python -m zi_importers.runner --apply-run <import run id> [--runs data/runs]
+```
+
+Needs `PAYLOAD_SYSTEM_API_KEY` and `ZI_SERVER_URL`. `--saved` reads saved pages (`pages.json` maps each address to a
+file) and asks no site anything. A run made from saved pages is written only to an admin on this computer
+(localhost, 127.0.0.1 or [::1]); against any other it is refused before anything is read or written.
+
+Before a run: the brand is loaded, and the `sources` table holds a row whose `name` is the settings file's `source` and
+whose `url` is on the same host. Its `dailyLimit` caps the run.
+
+**A run never writes a watch.** It creates an `import-runs` row and ends it with one of the six statuses:
+
+| Status | Meaning |
+|---|---|
+| `running` | the run is collecting |
+| `applied` | nothing to change (closed at once), or an approved difference was written |
+| `pending_approval` | there is a difference; a person reads it and sets the row to `approved` |
+| `approved` | set by a person only; the importer never sets it |
+| `blocked` | the site showed a bot or human check: the brand needs owner-supplied data |
+| `failed` | the run or the write did not finish |
+
+`--apply-run` writes only a row whose status is `approved`, only when the run's `records.jsonl` is unchanged, and only when
+the difference computed now equals the stored one; otherwise the row goes back to `pending_approval` with the new
+difference. The table itself does not stop another account from setting `approved`, so approval is a person's job in the
+admin.
+
+**Exit codes:** `0` finished, `1` failed or refused, `2` wrong usage, `3` stopped at a bot or human check.
+
+## 2. `ImportRuns.diff`
+
+```json
+{
+  "create": ["<watch handle>"],
+  "update": [{"handle": "...", "fields": ["caseDiameterMm"], "changes": {"caseDiameterMm": {"from": 38, "to": 39}}}],
+  "conflicts": [{"handle": "...", "reason": "...", "fields": ["..."], "existing": "<handle here, when different>"}],
+  "unchanged": ["<watch handle>"],
+  "missing": ["<handle of a watch imported before and not seen now>"],
+  "rows_differ": [{"handle": "...", "collection": "images", "missing": 0, "different": 1}]
+}
+```
+
+A run is "empty" when `create`, `update`, `conflicts`, `missing` and `rows_differ` are all empty. `missing` is left empty
+when any page could not be read. Nothing is ever deleted.
+
+## 3. Run folder `data/runs/<run id>/`
+
+`records.jsonl` (shape: shopify-copy.md section 8, without the Shopify keys), `photos.jsonl`
+(`{handle, url, credit, source_url, permission, position}`: addresses only, copied by A-5.4), `exceptions.csv` (the kinds
+of shopify-copy.md plus `unreadable_page`), `result.json` (`brand, source, run_id, status, finished_at, complete,
+records_sha256`; for a blocked run also `needs_owner_data, reason, url, detected_at`).
+
+A watch is matched by handle, then by brand and reference (case and punctuation ignored). A new watch's handle is
+`<brand>-<reference or name>`. Edited-by-hand and typed-in watches are conflicts.
+
+## 4. Market listing collector (A-5.2)
+
+```
+python -m zi_importers.market.collect (--site | --queue <file>) [--out data/market]
+    [--config configs/market.toml] [--saved <folder>] [--cap <lookups>]
+```
+
+No live lookup is made until the owner has confirmed that the listing site's terms allow it (AP-37): without `--saved`
+the command refuses unless the settings file says `live_allowed = true`.
+
+**The format is Person B's proposal of issue 80, taken as it is:** `team/contracts/data-model.md`, "Market lookups (B-5.2)".
+`--site` asks `POST /api/market/queue` for the day and hands the results to `POST /api/market/results`, with
+`PAYLOAD_SYSTEM_API_KEY` and `ZI_SERVER_URL`; `--queue` reads a saved answer of the first route and sends nothing. With
+`--saved` and `--site` together the site must be on this computer.
+
+- **What is searched:** the reference; for a brand whose notes go by model (`f-p-journe`) the words after `--` in the
+  watch's `modelKey`. A listing gets that `modelKey` only when its text holds the model's name, accents aside.
+- **A day's files** in `--out`: `<date>-lookups.jsonl` (one line per watch asked about: `watch`, `status`, `listings`,
+  `dropped`, and `reason` when it was not read) and `<date>-delivery-01.json` onward (what is sent). `status` is `ok`, `no_data`,
+  `failed` or `blocked`; `dropped` counts what was left out (`placeholder`, `not_usd`, `no_link`, `price_too_high`,
+  `too_many`). `<date>` is the queue's day, also in `seenOn`.
+- **A failed lookup is not sent.** It is not "no data", and a watch without a line stays due, so it is taken again.
+- **Again on the same day:** a watch with an `ok` or `no_data` line is not asked about again but is sent again, which the
+  route allows; after a `blocked` line nothing more is asked that day.
+- **Size:** a delivery holds at most 40 lines and stays under the route's 1 MB; a bigger day goes in several, the block in
+  the last.
+- **Exit codes:** `0` done, `1` something failed (named on the error output), `3` stopped by a bot or human check.
+
+The daily quota and the waits are the scheduler's. `importers/tests/sourcing/samples/market/delivery.json` is the agreed
+example: the collector's tests must write it and `tests/integration/refresh-timing.int.test.ts` must accept it.
+
+## 5. Settings files and source kinds
+
+Every `configs/<brand>.toml` has `brand`, `source`, `kind`, `start_urls` (a `csv` source has `file` instead),
+`spacing_seconds` (at least 5, default 10), `daily_limit` (default 200), `max_pages` (default 100), `max_bytes`, and the
+tables `[fields]` (record key = where to read it), `[constants]`, `[links]`, `[photos]`. No setting switches off robots.txt
+or a block check. A brand's own prose (`description`, `subtitle`), claims and selling prices cannot be mapped.
+
+| `kind` | `[fields]` values | `[links]` | The `sources` row's host |
+|---|---|---|---|
+| `html_pages` | CSS selectors | `product`, `next` (leave out when `start_urls` are product pages) | the brand's |
+| `wayback` | CSS selectors | none; `start_urls` are the old pages' own addresses | `web.archive.org` |
+| `csv` | column headings (optional) | none | not checked |
+| `html_sitemap` | CSS selectors, only for what the page's JSON-LD leaves out | `match` (part of a watch page's path) | the brand's |
+| `products_json` | JSON paths (`variants.0.sku`) | `only_path` with `only_value`, to keep one product type | the shop's |
+| `json_endpoint` | JSON paths | `items` (required), `url`, `next` | the brand's |
+
+`products_json` refuses any price: a shop's price is an offer, not evidence. A `csv` or `wayback` run never reports anything `missing`. Archive photos of a watch marked discontinued are
+`public_credited`; every other imported photo is `not_cleared`.
+
+## 6. Monthly change check (A-5.10)
+
+`python -m zi_importers.monthly [--configs configs] [--saved <folder per brand>]` runs every brand's settings file as an
+ordinary import run (so changes wait for approval in the preview) and writes `data/monthly/<YYYY-MM>.json`:
+`{month, checked_at, needs_owner_data, brands: [{brand, status, run_id, new, discontinued, changed: [{handle, specs}],
+conflicts, message}]}`. `discontinued` is the run's `missing`: a watch no longer on the site, which a person confirms.
+Made-up brands (example.com hosts) are skipped on a live run. Exit `0`, `1` a brand failed, `3` a brand was blocked.
+
+## 7. Photo copying (A-5.4)
+
+1. `python -m zi_importers.sources.photo_copy --run data/runs/<id>` writes `data/photos/<brand>.jsonl`, one line per photo:
+   `{handle, url, alt, credit, pageUrl, permission, position}`. Lines already there are kept, so a person changes a
+   `permission` in this file.
+2. `pnpm tsx src/server/photos/copy-photos.ts --brand <handle> [--apply] [--live]` copies only `public_credited` and
+   `cleared` photos into Shopify Files (A-2.6 writer guard) and appends to `data/photos/<brand>.copied.jsonl`:
+   `{handle, url (cdn), alt, credit, sourceUrl (the picture's original address), pageUrl, permission, position, fileId, shop}`.
+3. `python -m zi_importers.sources.photo_copy --record data/photos/<brand>.copied.jsonl [--apply]` adds one `images` row per
+   copy to its watch, skipping rows already there.
+
+## Spot check of the loaded rows (A-1.15)
+
+```
+python -m zi_importers.migrate.spot_check --records data/normalised/<date>/records.jsonl --extract <folder> [--live]
+```
+
+**Proposed shape of the extract (asked of Person B, B-1.12).** One JSON object per line, field names of the data model:
+`watches.jsonl`, `brands.jsonl` (`handle`, `sourceHandle`, `status`), `images.jsonl` and `market-notes.jsonl`. A watch
+names its `brand` by handle and its `watchCollection` by name; an image or a note names its `watch` by handle.
