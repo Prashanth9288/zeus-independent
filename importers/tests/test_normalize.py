@@ -40,6 +40,27 @@ def kinds(rows):
     return sorted({row["kind"] for row in rows})
 
 
+@pytest.mark.parametrize(("words", "state", "listed"), [
+    ("Public, credited", "public_credited", False), ("Public image, credited", "public_credited", False),
+    ("public_credited", "public_credited", False), ("Cleared.", "cleared", False), ("", "not_cleared", False),
+    ("ask the brand", "not_cleared", True)])
+def test_a_photo_permission_is_read_whatever_its_punctuation_and_unknown_words_are_listed(words, state, listed):
+    record, rows = metaobject(images=[{"url": CDN + "a.jpg", "permission": words}])
+    assert record["images"][0]["permission"] == state
+    assert [row["value"] for row in rows if row["field"] == "images"] == ([words] if listed else [])
+
+
+def test_photos_no_page_may_show_are_counted_for_each_brand():
+    """Rule R9: a photo shows only with a permission, a credit and a source link. None of these is made up here."""
+    whole = {"url": CDN + "a.jpg", "permission": "Cleared", "credit": "Sample", "source_url": "https://example.com/p"}
+    items = [{"handle": "one", "name": "One", "images": [CDN + "a.jpg", CDN + "b.jpg"]},
+             {"handle": "two", "name": "Two", "images": [{**whole, "source_url": ""}]},
+             {"handle": "three", "name": "Three", "images": [whole, {**whole, "permission": "Not cleared", "credit": ""}]}]
+    _, rows = normalize.normalize_snippet(json.dumps(items), "sample-atelier")
+    merged = [(row["field"], row["watch_count"], row["handle"]) for row in normalize._merged(rows) if row["kind"] == "hidden_photo"]
+    assert merged == [("credit", 1, None), ("permission", 1, None), ("source_url", 2, None)]
+
+
 # --- claims and prices -------------------------------------------------------------------------------------------------
 
 
@@ -164,7 +185,8 @@ def test_a_photo_is_fail_closed_and_must_be_a_shopify_file():
         {"url": CDN + "b.jpg", "alt": "Front", "credit": "Sample", "source_url": "https://example.com/p",
          "permission": "public_credited"},
     ]
-    assert [(row["kind"], row["field"]) for row in rows] == [("dropped_value", "images")]
+    assert [(row["kind"], row["field"]) for row in rows] == [
+        ("dropped_value", "images"), ("hidden_photo", "credit"), ("hidden_photo", "permission"), ("hidden_photo", "source_url")]
 
 
 def test_an_unknown_field_is_listed_not_lost():

@@ -1,5 +1,6 @@
 // A-2.4 (PRD PUB-3): the brand page's search, pills, filters and page number live in the address, and all of them go to
 // getBrandPage, so a reference on any page is found. Nothing is filtered in the browser.
+import { DEFAULT_LANGUAGE } from '@/lib/seo/languages'
 import { brandPath } from '@/lib/seo/paths'
 import type { BrandPageQuery } from '@/server/queries'
 
@@ -23,7 +24,7 @@ export function readBrandQuery(params: Params): BrandPageQuery {
 }
 
 /** The address of the brand page with these choices. */
-export function brandHref(handle: string, query: BrandPageQuery): string {
+export function brandHref(handle: string, query: BrandPageQuery, language: string = DEFAULT_LANGUAGE): string {
   const params = new URLSearchParams()
   if (query.search) params.set('q', query.search)
   if (query.collection) params.set('collection', query.collection)
@@ -31,5 +32,5 @@ export function brandHref(handle: string, query: BrandPageQuery): string {
   if (query.production) params.set('status', query.production)
   if (query.page && query.page > 1) params.set('page', String(query.page))
   const text = params.toString()
-  return text ? `${brandPath(handle)}?${text}` : brandPath(handle)
+  return text ? `${brandPath(handle, language)}?${text}` : brandPath(handle, language)
 }
