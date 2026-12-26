@@ -360,7 +360,7 @@ test('speed on a slow phone connection: main content within 2.5 s; first view un
   expect.soft(kb(scripts), 'scripts (KB)').toBeLessThan(180)
 })
 
-test('Lighthouse on a phone: performance and search scores against AP-17', async () => {
+test('Lighthouse on a phone: performance and search scores against AP-17', async ({ extraHTTPHeaders }) => {
   const cli = process.env.ZI_LIGHTHOUSE
   test.skip(process.env.ZI_E2E_PRODUCTION !== '1' || !cli, 'needs a production build (ZI_E2E_PRODUCTION=1) and ZI_LIGHTHOUSE')
   test.setTimeout(600_000) // two runs of up to four minutes each
@@ -377,6 +377,8 @@ test('Lighthouse on a phone: performance and search scores against AP-17', async
         cli!, `${BASE}${watchPath(key)}`, '--quiet', '--output=json', `--output-path=${report}`,
         '--only-categories=performance,seo', '--blocked-url-patterns=*cdn.shopify.com*', '--blocked-url-patterns=*googletagmanager.com*',
         '--blocked-url-patterns=*google-analytics.com*', `--chrome-path=${chromium.executablePath()}`, '--chrome-flags=--headless=new',
+        // A run that sends a header to every page (a guarded production server) sends it from Lighthouse too.
+        ...(extraHTTPHeaders ? [`--extra-headers=${JSON.stringify(extraHTTPHeaders)}`] : []),
       ], { encoding: 'utf8', timeout: 240_000 })
       expect(run.status, run.stderr.slice(-2000)).toBe(0)
       const lh = JSON.parse(readFileSync(report, 'utf8')) as {
