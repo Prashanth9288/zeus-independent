@@ -83,6 +83,7 @@ export interface Config {
     'audit-events': AuditEvent;
     'link-checks': LinkCheck;
     'lookup-log': LookupLog;
+    'alert-contacts': AlertContact;
     images: Image;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
@@ -107,6 +108,7 @@ export interface Config {
     'audit-events': AuditEventsSelect<false> | AuditEventsSelect<true>;
     'link-checks': LinkChecksSelect<false> | LinkChecksSelect<true>;
     'lookup-log': LookupLogSelect<false> | LookupLogSelect<true>;
+    'alert-contacts': AlertContactsSelect<false> | AlertContactsSelect<true>;
     images: ImagesSelect<false> | ImagesSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
@@ -544,6 +546,26 @@ export interface LookupLog {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "alert-contacts".
+ */
+export interface AlertContact {
+  id: number;
+  email: string;
+  watch: number | Watch;
+  tokenNonce: string;
+  tokenHash: string;
+  consentAt: string;
+  consentWording: string;
+  confirmedAt?: string | null;
+  lastLowUsd?: number | null;
+  lastHighUsd?: number | null;
+  alertsSent?: number | null;
+  lastAlertAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "images".
  */
 export interface Image {
@@ -647,6 +669,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'lookup-log';
         value: number | LookupLog;
+      } | null)
+    | ({
+        relationTo: 'alert-contacts';
+        value: number | AlertContact;
       } | null)
     | ({
         relationTo: 'images';
@@ -1019,6 +1045,25 @@ export interface LookupLogSelect<T extends boolean = true> {
   dropped?: T;
   nextLookupOn?: T;
   reason?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "alert-contacts_select".
+ */
+export interface AlertContactsSelect<T extends boolean = true> {
+  email?: T;
+  watch?: T;
+  tokenNonce?: T;
+  tokenHash?: T;
+  consentAt?: T;
+  consentWording?: T;
+  confirmedAt?: T;
+  lastLowUsd?: T;
+  lastHighUsd?: T;
+  alertsSent?: T;
+  lastAlertAt?: T;
   updatedAt?: T;
   createdAt?: T;
 }
