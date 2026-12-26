@@ -8,6 +8,7 @@ import { ImportRuns } from './ImportRuns'
 import { Leads } from './Leads'
 import { LinkChecks } from './LinkChecks'
 import { LookupLog } from './LookupLog'
+import { AlertContacts } from './AlertContacts'
 import { MarketNotes } from './MarketNotes'
 import { PricePoints } from './PricePoints'
 import { Redirects } from './Redirects'
@@ -40,4 +41,6 @@ export const collectionsB: CollectionConfig[] = [
   LinkChecks,
   // B-5.2: every market lookup (only the market job writes it).
   LookupLog,
+  // B-6.6: save a watch and get alerts (only the save-and-alert code writes it).
+  AlertContacts,
 ]

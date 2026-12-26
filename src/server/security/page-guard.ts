@@ -36,7 +36,16 @@ export function readPageGuardMode(env: GuardEnv): PageGuardMode {
 // public; the rest of /api is Payload's API and our admin-only routes, each with its own access check.
 const isAdmin = (path: string) => path === '/admin' || path.startsWith('/admin/')
 const isApi = (path: string) => path === '/api' || path.startsWith('/api/')
-const isPublicApi = (path: string) => path === '/api/enquiry-click' || path === '/api/quote-lead' || path === '/api/health'
+// B-6.6: the save-and-alert route and the two links in its emails (confirm, unsubscribe) are open too.
+const PUBLIC_API = new Set([
+  '/api/enquiry-click',
+  '/api/quote-lead',
+  '/api/health',
+  '/api/save-alert',
+  '/api/save-alert/confirm',
+  '/api/save-alert/unsubscribe',
+])
+const isPublicApi = (path: string) => PUBLIC_API.has(path)
 // Only the built files and the image optimiser; every other /_next/ path is guarded like a page.
 const isStaticFile = (path: string) => path.startsWith('/_next/static/') || path === '/_next/image' || path === '/favicon.ico'
 // The App Proxy adds these to every request it forwards; a direct visitor has no reason to send them.

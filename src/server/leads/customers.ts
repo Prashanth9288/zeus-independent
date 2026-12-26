@@ -35,7 +35,7 @@ const JOINER_BETWEEN_LETTERS = /(?<=[\p{L}\p{M}])[\u200C\u200D](?=\p{L})/gu
 const PHONE = /^\+[1-9][0-9]{6,14}$/
 // A local part with no dot at either end, and a domain of letter-digit labels ending in a letter top-level domain or an
 // internationalised one (xn--...).
-const EMAIL =
+export const EMAIL =
   /^[A-Za-z0-9%+_-](?:[A-Za-z0-9._%+-]{0,62}[A-Za-z0-9%+_-])?@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{1,59})$/
 
 const refuse = (error: string): Parsed => ({ ok: false, error })
