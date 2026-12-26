@@ -149,7 +149,11 @@ test('view-source: the watch page is real HTML, before any script runs', async (
 
 test('the detail sheet opens over the brand page, puts the watch address in the bar, and closes back', async ({ page }) => {
   await page.goto(brandPath, slow)
-  await page.locator('[data-watch-card] h2 a', { hasText: 'Heritage Regulator' }).click()
+  // Opened the keyboard way (section 9: a keyboard-usable sheet). A mouse click here stalled twice in a full run on the
+  // test machine, in Playwright's wait for the link to stop moving, though the link was found and visible; alone, the
+  // same click worked in 0.3 s.
+  await page.locator('[data-watch-card] h2 a', { hasText: 'Heritage Regulator' }).focus()
+  await page.keyboard.press('Enter')
   const sheet = page.getByRole('dialog')
   await expect(sheet).toBeVisible(slow)
   await expect(page).toHaveURL(new RegExp(`${watchPath('full')}$`), slow)
