@@ -76,6 +76,10 @@ export type BrandPageQuery = {
 export type BrandPage = {
   brand: BrandSummary
   collections: CollectionSummary[]
+  // AP-17: the Ladies and Men buttons this brand can fill, in the order of the buttons. A button that is not in the list
+  // is hidden: the whole brand has no active watch marked that way, whatever the search or filter in use. Optional;
+  // missing means not known, so show both.
+  audiences?: ('ladies' | 'men')[]
   items: WatchCard[]
   total: number
   page: number
