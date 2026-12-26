@@ -36,6 +36,9 @@ export function likeLiteral(text: string): string {
   return text.replace(/[\\%_]/g, (sign) => `\\${sign}`)
 }
 
+/** The audience buttons of the brand page, in their order (BrandPage.audiences, AP-17). */
+export const AUDIENCE_BUTTONS = ['ladies', 'men'] as const
+
 const AUDIENCES: readonly Audience[] = ['men', 'ladies', 'unisex', 'unspecified']
 const PRODUCTION: readonly ProductionStatus[] = ['in_production', 'discontinued', 'unique_or_commission', 'not_confirmed']
 

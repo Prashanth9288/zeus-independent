@@ -118,7 +118,8 @@ Person A's A-3.2 proves it on a live request and builds nothing of its own.
 Pages read data only through these. **Since B-2.3 they read the database** (`src/server/queries/read.ts`): active
 brands and watches only, photos only when rule R9 allows (`isPhotoVisible`: permission `public_credited` or
 `cleared`, a credit line and a web-link source), each answer cached under the tags of C13 below. The B-1.4 stand-ins
-(made-up brands `sample-atelier` with 30 active references, `sample-maison` with 2, and the draft brand
+(made-up brands `sample-atelier` with 30 active references, `sample-maison` with 2, one men's and one unisex, so it has
+no Ladies button, and the draft brand
 `sample-draft`, which is never returned) moved to `src/server/queries/stand-ins.ts`, which does not import payload.
 **In the unit-test project `@/server/queries` resolves to the stand-ins** (`vitest.config.mts`), because unit tests
 run without a database: page tests that call these functions keep getting the sample data. The integration tests
@@ -132,7 +133,11 @@ export function getHub(): Promise<Hub>
 
 export function getBrandPage(handle: string, query?: BrandPageQuery): Promise<BrandPage | null>
 // BrandPageQuery = { search?: string; collection?: string; audience?: Audience; production?: ProductionStatus; page?: number }
-// BrandPage = { brand: BrandSummary; collections: { handle, name }[]; items: WatchCard[]; total: number; page: number; pageSize: number }
+// BrandPage = { brand: BrandSummary; collections: { handle, name }[]; audiences?: ('ladies' | 'men')[]; items: WatchCard[];
+//   total: number; page: number; pageSize: number }
+// audiences (AP-17, 26 Dec 2026): the Ladies and Men buttons this brand can fill, in the order of the buttons. Hide a button
+//   that is not in the list: the brand has no active watch marked that way. It covers the whole brand, so it stays the same
+//   under any search, filter or page. A unisex or unspecified watch counts for neither. Missing means not known: show both.
 // The search runs over every reference of the brand, never only the loaded cards; page starts at 1 (a page that is
 // not a finite number, such as NaN, gives page 1); null for an unknown or inactive brand.
 export const BRAND_PAGE_SIZE = 24 // cards per brand page; BrandPage.pageSize carries the same number

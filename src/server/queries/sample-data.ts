@@ -156,7 +156,7 @@ export const SAMPLE_WATCHES: SampleWatch[] = [
     title: 'Classic Two',
     reference: 'SM-002',
     collectionHandle: 'sample-maison-classic',
-    audience: 'ladies',
+    audience: 'unisex',
     productionStatus: 'unique_or_commission',
     editionType: 'unique',
   }),
