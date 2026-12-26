@@ -70,17 +70,17 @@ export type UnderRetailBrand = { handle: string }
 export function underRetailLine(watch: UnderRetailWatch, brand: UnderRetailBrand): string | null
 ```
 
-`underRetailLine` is the one function the brand cards (A-2.4) and the watch page (B-2.6) both call, so they follow the same three
-conditions (rule R4, decision D7): the brand's badge is on with the owner's ticked evidence, `productionStatus` is
-`in_production`, and `editionType` is `regular` or `limited`. A `unique`, `discontinued` or `unknown` edition never shows
-the line. It returns the text of the line, or `null` for none. **The stand-in always returns `null`**: no badge,
-percentage or price claim is shown until A-2.4.
+`underRetailLine` is the one function the brand cards (A-2.4) and the watch page (B-2.6) both call, so they follow the same
+conditions (rule R4, decision D7): the brand's `underRetail` badge is on **and** `underRetailVerified` (the owner's ticked
+evidence) is true, `productionStatus` is `in_production`, and `editionType` is `regular` or `limited`. It then returns
+`'Under retail'`, with no percentage and no price; otherwise `null`. Both switches are off unless the page data says
+otherwise, so nothing shows today. The two switches are read from the same `brand` object the caller passes (the B-2.3
+optional fields), so the signature did not change.
 
-Agreed shape for Person B (see `widgets.md`: "Under-retail inputs: page-data fields added by B-2.3, shape agreed with
-A-1.3"): `WatchCard`, `WatchDetailData`, `BrandSummary` and `BrandPage['brand']` are already accepted as they are
-(pinned by the test). B-2.3 adds the brand's badge switch and its ticked-evidence flag to the page-data brand as
-**optional** fields, using the names it writes in `data-model.md`; A-2.4 then reads them from this same `brand`
-parameter. Nothing in this signature changes.
+**Brand page (A-2.4).** The address holds the choices: `?q=` search, `?collection=`, `?for=men|ladies`,
+`?status=in_production|discontinued`, `?page=`. All of them go to `getBrandPage`. A card link opens the watch in Person B's
+`WatchSheet` over the brand page (an intercepting route, `brands/[brand]/@sheet`); the same address loaded directly is the
+watch page. Asked of Person B: `WatchCard` holds no size, estimate or market note, so cards show none yet (PUB-5).
 
 ### Search-engine builders (`@/lib/seo`, A-2.5)
 
