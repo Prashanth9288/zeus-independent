@@ -266,8 +266,14 @@ class PayloadClient:
         env = os.environ if env is None else env
         key = (env.get(API_KEY_VARIABLE) or "").strip()
         if not key:
-            raise MissingCredentials(f"{API_KEY_VARIABLE} is not set (put it in your .env; its value is never printed)")
+            raise MissingCredentials(f"{API_KEY_VARIABLE} is not set. Set it in the environment, or put it in your .env and "
+                                     "run with: uv run --directory importers --env-file ../.env ... (never printed)")
         return cls((env.get(SERVER_URL_VARIABLE) or "").strip() or LOCAL_ADMIN, key, **options)
+
+    @property
+    def is_local(self) -> bool:
+        """True when the site runs on this computer."""
+        return re.sub(r":[0-9]+$", "", self.base_url.split("://", 1)[1]) in _LOCAL_HOSTS
 
     def __repr__(self) -> str:
         return f"PayloadClient(base_url={self.base_url!r}, api_key=<hidden>)"
@@ -325,6 +331,12 @@ class PayloadClient:
         reply = self._json(self._send("PATCH", f"/api/{name}/{record}", self._encode(data), retry=True), "an updated record")
         return self._doc(reply)
 
+    def call(self, action: str, data: Mapping[str, Any]) -> dict:
+        """POST to one of the site's own routes, such as ``market/queue``. Only for a route where the same request twice
+        does no harm: like a read, it is sent again after a busy answer or a lost connection."""
+        path = "/".join(_check_slug(part, "the action") for part in (action.split("/") if isinstance(action, str) else [action]))
+        return self._json(self._send("POST", f"/api/{path}", self._encode(data), retry=True), "an answer")
+
     # --- the one request ---------------------------------------------------------------------------------------------
 
     @staticmethod
@@ -346,6 +358,8 @@ class PayloadClient:
         except ValueError:
             return []
         items = body.get("errors") if isinstance(body, dict) else None
+        if isinstance(body, dict) and isinstance(body.get("error"), str):  # the site's own routes
+            items = [{"message": body["error"]}]
         if not isinstance(items, list):
             return []
         out: list[str] = []
