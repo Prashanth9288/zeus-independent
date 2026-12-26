@@ -6,6 +6,7 @@ import { LeadLookup as LeadLookup_6488bda0de8fe050509b3c3a9007d658 } from '../..
 import { TwoFactor as TwoFactor_ec5ad3e68a8d3607f431737845532f4c } from '../../../components/admin/TwoFactor'
 import { TwoFactorSignIn as TwoFactorSignIn_ec5ad3e68a8d3607f431737845532f4c } from '../../../components/admin/TwoFactor'
 import { StaleReport as StaleReport_392630f6b03530e71a398500bed7c8ab } from '../../../components/admin/StaleReport'
+import { MarketQueue as MarketQueue_c49666b1cb9eac78c2c4e20ceb5961cf } from '../../../components/admin/MarketQueue'
 import { CollectionCards as CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1 } from '@payloadcms/next/rsc'
 
 /** @type import('payload').ImportMap */
@@ -18,5 +19,6 @@ export const importMap = {
   "/components/admin/TwoFactor#TwoFactor": TwoFactor_ec5ad3e68a8d3607f431737845532f4c,
   "/components/admin/TwoFactor#TwoFactorSignIn": TwoFactorSignIn_ec5ad3e68a8d3607f431737845532f4c,
   "/components/admin/StaleReport#StaleReport": StaleReport_392630f6b03530e71a398500bed7c8ab,
+  "/components/admin/MarketQueue#MarketQueue": MarketQueue_c49666b1cb9eac78c2c4e20ceb5961cf,
   "@payloadcms/next/rsc#CollectionCards": CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1
 }
