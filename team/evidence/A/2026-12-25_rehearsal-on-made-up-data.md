@@ -80,3 +80,20 @@ pnpm build                                   exit 0
 ```
 
 The end-to-end tests were not run again.
+
+## `a/1.3-local-checks` merged in, 26 December (issue 88)
+
+Two commits of 24 December had been left out of this branch: f0b164a (two evidence files) and 3f50e77 (the cold try of
+the importer guide). The rehearsal fixes (eacfece) do not cover them, so the branch was merged. There was no clash; of the
+log, only its three new rows were taken. Every other `a/` branch was compared line by line: nothing else is missing (the
+guard test marked "do not merge" stays out).
+
+What it adds: a run made from saved pages is refused unless the admin is on this computer; clearer messages; the guide.
+
+```
+uv run --directory importers pytest -q       950 passed
+pnpm typecheck, pnpm lint                    exit 0; 0 errors, 20 warnings
+pnpm test:unit                               118 files, 2776 passed
+```
+
+No TypeScript file changed, so the build and the database tests were not run again.

@@ -13,7 +13,8 @@ python -m zi_importers.runner --apply-run <import run id> [--runs data/runs]
 ```
 
 Needs `PAYLOAD_SYSTEM_API_KEY` and `ZI_SERVER_URL`. `--saved` reads saved pages (`pages.json` maps each address to a
-file) and asks no site anything.
+file) and asks no site anything. A run made from saved pages is written only to an admin on this computer
+(localhost, 127.0.0.1 or [::1]); against any other it is refused before anything is read or written.
 
 Before a run: the brand is loaded, and the `sources` table holds a row whose `name` is the settings file's `source` and
 whose `url` is on the same host. Its `dailyLimit` caps the run.
