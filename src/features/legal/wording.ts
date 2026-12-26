@@ -2,7 +2,7 @@
 // file, so the owner (AP-17) and counsel (AP-25, before Phase 3) review them in one place and a change is one edit.
 // No other file writes these sentences itself (tests/unit/page-blocks/legal.test.tsx checks it).
 //
-// Status (24 Dec 2026): the written-quote line, the retail-price label, the 'unverified' marker and the model label are
+// Status (27 Dec 2026): the written-quote line, the retail-price label, the 'unverified' marker and the model label are
 // the guide's own words. The estimate disclaimer and the duties notice are drafts in plain words, waiting for the
 // owner's yes (AP-17) and counsel's review (AP-25). The two trust promises were approved word for word by the
 // owner on 26 Dec 2026 (AP-17).
