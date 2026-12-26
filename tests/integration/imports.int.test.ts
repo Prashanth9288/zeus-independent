@@ -75,11 +75,15 @@ async function approveAs(who: 'owner' | 'editor', run: ImportRun): Promise<boole
 const statusOf = async (id: number) => (await payload.findByID({ collection: 'import-runs', id })).status
 const tried = (work: Promise<unknown>) => work.then(() => 'saved', (error: Error) => error.message)
 
-type Caller = Role | 'nobody'
+type Caller = Role | 'nobody' | 'owner from another site'
+// The admin's own pages send the cookie with sec-fetch-site: same-origin; Payload ignores a cookie sent from another
+// site (its CSRF check), so a request without it is a signed-out one.
+const sameSite = { 'sec-fetch-site': 'same-origin' }
 function headersOf(who: Caller): Record<string, string> {
   if (who === 'nobody') return {}
   if (who === 'system') return { authorization: `users API-Key ${KEY}` }
-  return { cookie: `zi-token=${cookies[who]}` }
+  if (who === 'owner from another site') return { cookie: `zi-token=${cookies.owner}`, 'sec-fetch-site': 'cross-site' }
+  return { cookie: `zi-token=${cookies[who]}`, ...sameSite }
 }
 const get = (who: Caller, id: number) => new Request(`http://localhost:3000/api/imports/${id}/preview`, { headers: headersOf(who) })
 const post = (who: Caller, id: number, what: 'approve' | 'apply', body: unknown = {}) =>
@@ -183,7 +187,7 @@ describe('only a person approves a run (AP-35), from its preview', () => {
 })
 
 describe('the routes let in the owner and editors only', () => {
-  it.each(['nobody', 'sales', 'system'] as const)('%s gets 403 from preview, approve and apply, and nothing changes', async (who) => {
+  it.each(['nobody', 'sales', 'system', 'owner from another site'] as const)('%s gets 403 from preview, approve and apply, and nothing changes', async (who) => {
     const run = await runOf('pending_approval')
     const fingerprint = diffFingerprint(sampleDiff())
     expect((await handleImportPreview(get(who, run.id), String(run.id), deps)).status).toBe(403)
