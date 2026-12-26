@@ -261,7 +261,21 @@ export function simulateMerge(cwd, baseRef, mergeRef) {
   const worktree = join(parent, `${WORKTREE_PREFIX}wt`)
   try {
     git(cwd, 'worktree', 'add', '--detach', worktree, baseSha)
-    const merged = tryGit(worktree, 'merge', '--no-commit', '--no-ff', mergeSha)
+    // A one-shot identity for this command only: `git merge` refuses to start without a
+    // committer identity even under --no-commit (where it never commits), and a CI runner
+    // has none configured, which made every sync-radar run on GitHub fail with exit 2 on
+    // 2026-12-25. Nothing is written to any configuration file.
+    const merged = tryGit(
+      worktree,
+      '-c',
+      'user.name=zi-collab-radar',
+      '-c',
+      'user.email=zi-collab-radar@users.noreply.github.com',
+      'merge',
+      '--no-commit',
+      '--no-ff',
+      mergeSha,
+    )
     if (merged !== null) return { clean: true, conflicts: [] }
     const unmerged = tryGit(worktree, 'diff', '--name-only', '--diff-filter=U') ?? ''
     const conflicts = unmerged
