@@ -13,4 +13,7 @@ export const adminScreensB: Record<string, AdminViewConfig> = {
   twoFactorSignIn: { Component: '/components/admin/TwoFactor#TwoFactorSignIn', path: '/sign-in' },
   // B-5.4 (PRD ADM-8): /admin/stale-data, the stale-data report. Staff who may read the catalogue ('catalogue:read').
   staleData: { Component: '/components/admin/StaleReport#StaleReport', path: '/stale-data' },
+  // B-5.3 (PRD ADM-5): /admin/market-queue, the market-note queue. Staff who may read the catalogue ('catalogue:read');
+  // the link to correct a note only for those who may change it ('catalogue:write').
+  marketQueue: { Component: '/components/admin/MarketQueue#MarketQueue', path: '/market-queue' },
 }
