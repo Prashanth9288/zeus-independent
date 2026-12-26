@@ -4,8 +4,8 @@
 //
 // Status (24 Dec 2026): the written-quote line, the retail-price label, the 'unverified' marker and the model label are
 // the guide's own words. The estimate disclaimer and the duties notice are drafts in plain words, waiting for the
-// owner's yes (AP-17) and counsel's review (AP-25). The trust promises stay empty until the owner confirms each one
-// is true (AP-17).
+// owner's yes (AP-17) and counsel's review (AP-25). The two trust promises were approved word for word by the
+// owner on 26 Dec 2026 (AP-17).
 
 /** Under every estimate and in the footer: an estimate is a guide, never a price we offer. */
 export const ESTIMATE_DISCLAIMER =
@@ -29,5 +29,12 @@ export const UNVERIFIED_MARKER = 'unverified'
 /** Added to an estimate when the market note covers the whole model, not only this reference. */
 export const MODEL_SCOPE_LABEL = 'for this model in all versions'
 
-/** The promises the footer makes about the business. Empty until the owner confirms each one is true (AP-17). */
-export const TRUST_PROMISES: readonly string[] = []
+/**
+ * The promises the footer makes about the business. The owner approved these two word for word on 26 Dec 2026 (AP-17;
+ * they match the shop's own policies: returns only for a watch that arrives damaged). Counsel reviews them with the rest
+ * of this file (AP-25). Never promised: a provenance file, live video viewing or a buy-back.
+ */
+export const TRUST_PROMISES: readonly string[] = [
+  'We check every watch for authenticity before we send it. If you report a doubt within 7 days of delivery and the watch is proved not genuine under our terms, we refund the full price you paid.',
+  'If your watch arrives damaged, tell us within 24 hours of delivery. If we approve your claim, we replace the watch or refund it.',
+]

@@ -125,8 +125,12 @@ describe('wording.ts holds every approved sentence', () => {
     expect(wording.ESTIMATE_DISCLAIMER).toMatch(/not an offer/)
   })
 
-  it('lists no trust promise until the owner confirms which are true (AP-17)', () => {
-    expect(wording.TRUST_PROMISES).toEqual([])
+  // Was: no trust promise until the owner confirms (AP-17). The owner approved two word for word on 26 Dec 2026;
+  // promises-and-currency.test.tsx checks the exact sentences.
+  it('lists exactly the two trust promises the owner approved (AP-17, 26 Dec 2026)', () => {
+    expect(wording.TRUST_PROMISES).toHaveLength(2)
+    expect(wording.TRUST_PROMISES[0]).toMatch(/^We check every watch for authenticity/)
+    expect(wording.TRUST_PROMISES[1]).toMatch(/^If your watch arrives damaged/)
   })
 
   it('the model label is the same everywhere: the domain rule and the watch page use the wording.ts sentence', () => {
@@ -171,12 +175,13 @@ describe('LegalNotice and LegalFooter', () => {
       expect(screen.getByText(s)).toBeTruthy()
   })
 
-  it('LegalFooter is the page footer and carries the same three lines, with no trust list while none is confirmed', () => {
+  it('LegalFooter is the page footer and carries the same three lines, then the approved trust promises as one list', () => {
     render(<legal.LegalFooter />)
     const footer = screen.getByRole('contentinfo')
     for (const s of [wording.ESTIMATE_DISCLAIMER, wording.WRITTEN_QUOTE_LINE, wording.DUTIES_NOTICE])
       expect(within(footer).getByText(s)).toBeTruthy()
-    expect(within(footer).queryByRole('list')).toBeNull()
+    const items = within(within(footer).getByRole('list')).getAllByRole('listitem')
+    expect(items.map((li) => li.textContent)).toEqual([...wording.TRUST_PROMISES])
   })
 
   it('UnverifiedMarker marks a brand story that is not checked', () => {
