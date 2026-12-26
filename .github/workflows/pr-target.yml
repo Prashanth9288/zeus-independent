@@ -1,0 +1,40 @@
+# PR-target guard (branch b/collab-pr-target-guard; campaign 2026-12-25, section 2). A developer
+# branch (a/* or b/*) must target a phase branch, never main: PR #75 (A-2.4) landed on main only
+# because GitHub's pull-request form defaults its base to the default branch, and nothing checked
+# it. This job fails such a pull request at once, with one line saying how to fix it. It reads
+# nothing and writes nothing: the two branch names come from the event itself.
+name: pr target
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+concurrency:
+  group: pr-target-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-target:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: A developer branch may only target a phase branch
+        env:
+          HEAD: ${{ github.head_ref }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          case "$HEAD" in
+            a/*|b/*)
+              case "$BASE" in
+                phase-*)
+                  echo "ok: $HEAD -> $BASE" ;;
+                *)
+                  echo "::error::a developer branch targets the phase branch, never $BASE:" \
+                    "press Edit next to the pull request's title and change the base to the" \
+                    "current phase branch (this is how A-2.4 (#75) ended up on main)"
+                  exit 1 ;;
+              esac ;;
+            *)
+              echo "ok: $HEAD -> $BASE (not a developer branch)" ;;
+          esac
