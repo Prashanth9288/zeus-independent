@@ -11,6 +11,7 @@ import type { BrandSummary, MarketNoteView, WatchDetailData, WatchPage } from '@
 
 import { BASIS_WORDS, formatDay, MODEL_SCOPE_LABEL, POSITION_WORDS } from './copy'
 import { OpenWatchTracker } from './OpenWatchTracker'
+import { PHOTO_BOX, PHOTO_SIZES, watchPhotoSources } from './photo'
 import { ValueChart } from './ValueChart'
 
 // B-2.6 (PRD PUB-4, PUB-6, contract C7): the watch page. Person A's watch route calls getWatchPage() and renders this
@@ -132,11 +133,22 @@ export function WatchDetail({ page }: { page: WatchPage }) {
       </h1>
       {watch.subtitle ? <p>{watch.subtitle}</p> : null}
 
-      {photos.map((p) => (
+      {photos.map((p, n) => (
         <figure key={p.url}>
-          {/* The photo's own address on cdn.shopify.com; Person A's photo delivery (A-2.4) owns resizing. */}
+          {/* A plain img with resized copies from the Shopify CDN (photo.ts). The first photo is the page's main
+              content and loads at once; the others wait until they come near the screen (B-2.10). */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={p.url} alt={p.alt} style={{ maxWidth: '100%', height: 'auto' }} />
+          <img
+            {...watchPhotoSources(p.url)}
+            alt={p.alt}
+            sizes={PHOTO_SIZES}
+            width={PHOTO_BOX.width}
+            height={PHOTO_BOX.height}
+            loading={n === 0 ? 'eager' : 'lazy'}
+            fetchPriority={n === 0 ? 'high' : 'auto'}
+            decoding="async"
+            style={{ width: '100%', maxWidth: '42rem', height: 'auto', aspectRatio: '4 / 5', objectFit: p.fillFrame ? 'cover' : 'contain' }}
+          />
           <figcaption>
             <PhotoCredit credit={p.credit} sourceUrl={p.sourceUrl} watchHandle={watch.handle} />
           </figcaption>
