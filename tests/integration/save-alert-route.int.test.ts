@@ -22,6 +22,9 @@ beforeAll(async () => {
   const brand = (await payload.create({ collection: 'brands', data: { handle: 'route-b66', name: 'Route B66', status: 'active' } as Brand })).id
   watchId = (await payload.db.create({ collection: 'watches', data: { handle: 'route-b66-watch', brand, title: 'Route Watch', status: 'active', sourceUrl: 'https://example.com/w' } })).id as number
   await payload.db.create({ collection: 'watches', data: { handle: 'route-b66-draft', brand, title: 'Route Draft', status: 'draft', sourceUrl: 'https://example.com/w' } })
+  // A live watch of a brand that is not live yet: its page answers 404, so it cannot be saved either.
+  const hiddenBrand = (await payload.create({ collection: 'brands', data: { handle: 'route-b66-hidden', name: 'Route Hidden', status: 'draft' } as Brand })).id
+  await payload.db.create({ collection: 'watches', data: { handle: 'route-b66-hidden-watch', brand: hiddenBrand, title: 'Hidden Watch', status: 'active', sourceUrl: 'https://example.com/w' } })
 })
 
 const valid = { email: 'route-visitor@example.test', consent: true, watch: 'route-b66-watch' }
@@ -43,11 +46,12 @@ describe('POST /api/save-alert on the real tables', () => {
     expect(await rows()).toHaveLength(0)
   })
 
-  it('refuses a post without consent, with any extra field, or for a draft; stores and sends nothing', async () => {
+  it('refuses a post without consent, with any extra field, for a draft, or for a watch of a brand not live yet; stores and sends nothing', async () => {
     expect((await post({ ...valid, consent: false })).status).toBe(400)
     expect((await post({ email: valid.email, watch: valid.watch })).status).toBe(400)
     expect((await post({ ...valid, name: 'Extra' })).status).toBe(400)
     expect((await post({ ...valid, watch: 'route-b66-draft' })).status).toBe(400)
+    expect((await post({ ...valid, watch: 'route-b66-hidden-watch' })).status).toBe(400)
     expect(await rows()).toHaveLength(0)
     expect(sent).toHaveLength(0)
   })

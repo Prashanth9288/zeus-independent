@@ -1,3 +1,5 @@
+import { after } from 'next/server'
+
 import { ALERT_CONSENT_WORDING_VERSION, saveAlertsSwitchedOn } from '@/features/save-alerts'
 import { recordSaveAlert } from '@/server/alerts'
 import { liveBase, liveMailer, liveSecret, liveStore } from '@/server/alerts/live'
@@ -14,5 +16,7 @@ export async function POST(request: Request) {
     wording: ALERT_CONSENT_WORDING_VERSION,
     base: liveBase(),
     secret: liveSecret(),
+    // The confirmation email goes out after the answer, so the answer never depends on it.
+    defer: after,
   })
 }

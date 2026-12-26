@@ -13,8 +13,11 @@ import { type Mailer, type StoreSource, openStore } from './types'
 //    any other field is refused, and nothing is stored without consent;
 //  - the consent time is the server's clock, and the wording version the visitor saw is stored beside it;
 //  - a new contact is only a request: it gets one email with a confirmation link and gets no alert until its owner
-//    clicks it (so nobody can sign a stranger up). A repeat for the same email and watch answers the same and sends
-//    nothing (so the route cannot be used to fill someone's inbox, and does not tell whether an address is known);
+//    clicks it (so nobody can sign a stranger up). A repeat for the same email and watch, and a fourth request in a
+//    day from one address (counted without its +tag, and for Gmail without its dots, whatever the watch), answer the
+//    same and store and send nothing, so the route cannot fill someone's inbox;
+//  - the answer is the same whether the address is known or not and whether the email could be sent: the email goes
+//    out after the answer (Next's after()); one that fails removes its request, so a later try sends a new one;
 //  - posts only from the storefront, only as JSON, small bodies only; limits per visitor (every post, and stored
 //    requests) and for everybody together, as the quote form's route (B-6.12) does;
 //  - a database or email failure answers 500 with a fixed message, and the log gets a fixed line without the address.
@@ -38,6 +41,24 @@ export function parseSaveAlert(body: unknown): Parsed {
 }
 
 const MAX_BODY_BYTES = 1_024
+/** Confirmation emails one address (as counted by alertEmailKey) may get in a day, over all watches. */
+export const ALERT_REQUESTS_PER_ADDRESS = 3
+const DAY_MS = 86_400_000
+const GMAIL = new Set(['gmail.com', 'googlemail.com'])
+
+/** The address as counted for the per-address limit: without its +tag, and for Gmail without its dots. */
+export function alertEmailKey(email: string): string {
+  const at = email.lastIndexOf('@')
+  let local = email.slice(0, at).toLowerCase()
+  let domain = email.slice(at + 1).toLowerCase()
+  const plus = local.indexOf('+')
+  if (plus > 0) local = local.slice(0, plus)
+  if (GMAIL.has(domain)) {
+    local = local.replace(/\./g, '')
+    domain = 'gmail.com'
+  }
+  return `${local}@${domain}`
+}
 const EVERYBODY = 'everybody'
 
 const reply = (status: number, error?: string, headers: Record<string, string> = {}) =>
@@ -68,6 +89,7 @@ export async function recordSaveAlert(
     attemptLimiter = defaultAlertAttemptLimiter,
     now = Date.now,
     nonce = newAlertNonce,
+    defer = (task) => void task(),
   }: {
     store: StoreSource
     send: Mailer
@@ -82,6 +104,8 @@ export async function recordSaveAlert(
     attemptLimiter?: RateLimiter
     now?: () => number
     nonce?: () => string
+    /** Runs the email after the answer; the route passes Next's after(). */
+    defer?: (task: () => Promise<void>) => void
   },
 ): Promise<Response> {
   if (!enabled) return reply(404, 'not found')
@@ -131,12 +155,16 @@ export async function recordSaveAlert(
   const everybody = floodLimiter.allow(EVERYBODY, at)
   if (!everybody.allowed) return tooMany(everybody.retryAfterS)
 
+  const emailKey = alertEmailKey(alert.email)
   const tokenNonce = nonce()
   const token = alertToken(secret, tokenNonce)
   let id: number | null
   try {
+    // Over the day's limit for this address: the same answer, nothing stored, nothing sent.
+    if ((await db.recentRequests(emailKey, new Date(at - DAY_MS).toISOString())) >= ALERT_REQUESTS_PER_ADDRESS) return reply(201)
     id = await db.addContact({
       email: alert.email,
+      emailKey,
       watchId: watch.id,
       tokenNonce,
       tokenHash: hashAlertToken(token),
@@ -150,21 +178,23 @@ export async function recordSaveAlert(
   // Already asked for: the same answer, and no second email.
   if (id === null) return reply(201)
 
-  let sent = false
-  try {
-    sent = await send(confirmationEmail({ to: alert.email, watchName: watch.name, links: alertLinks(base, token) }))
-  } catch {
-    sent = false
-  }
-  if (!sent) {
-    // No request is kept that its owner could never confirm, so a later try sends a new email.
+  const requestId = id
+  const message = confirmationEmail({ to: alert.email, watchName: watch.name, links: alertLinks(base, token) })
+  defer(async () => {
+    let sent = false
     try {
-      await db.remove(id)
+      sent = await send(message)
+    } catch {
+      sent = false
+    }
+    if (sent) return
+    // No request is kept that its owner could never confirm, so a later try sends a new email.
+    console.error('save-alert: the confirmation email could not be sent; its request is removed')
+    try {
+      await db.remove(requestId)
     } catch {
       console.error('save-alert: an unconfirmable request could not be removed (the retention job removes it later)')
     }
-    console.error('save-alert: the confirmation email could not be sent')
-    return reply(500, 'the confirmation email could not be sent; please try again later')
-  }
+  })
   return reply(201)
 }

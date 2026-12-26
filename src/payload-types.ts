@@ -551,6 +551,7 @@ export interface LookupLog {
 export interface AlertContact {
   id: number;
   email: string;
+  emailKey: string;
   watch: number | Watch;
   tokenNonce: string;
   tokenHash: string;
@@ -559,7 +560,6 @@ export interface AlertContact {
   confirmedAt?: string | null;
   lastLowUsd?: number | null;
   lastHighUsd?: number | null;
-  alertsSent?: number | null;
   lastAlertAt?: string | null;
   updatedAt: string;
   createdAt: string;
@@ -1054,6 +1054,7 @@ export interface LookupLogSelect<T extends boolean = true> {
  */
 export interface AlertContactsSelect<T extends boolean = true> {
   email?: T;
+  emailKey?: T;
   watch?: T;
   tokenNonce?: T;
   tokenHash?: T;
@@ -1062,7 +1063,6 @@ export interface AlertContactsSelect<T extends boolean = true> {
   confirmedAt?: T;
   lastLowUsd?: T;
   lastHighUsd?: T;
-  alertsSent?: T;
   lastAlertAt?: T;
   updatedAt?: T;
   createdAt?: T;

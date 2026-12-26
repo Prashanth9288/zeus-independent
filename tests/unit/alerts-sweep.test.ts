@@ -9,6 +9,7 @@ import {
   alertLinks,
   alertSweepCommand,
   alertToken,
+  hashAlertToken,
   readAlertSweepSettings,
   runAlertSweep,
 } from '@/server/alerts'
@@ -26,6 +27,7 @@ const contact = (id: number, watchId: number, last: NoteRange | null, confirmed 
   email: `person${id}@example.test`,
   watchId,
   tokenNonce: `nonce-${id}`,
+  tokenHash: hashAlertToken(alertToken(SECRET, `nonce-${id}`)),
   createdAt: '2027-03-01T00:00:00.000Z',
   confirmedAt: confirmed ? '2027-03-01T01:00:00.000Z' : null,
   lastLowUsd: last?.lowUsd ?? null,
@@ -37,9 +39,12 @@ const WATCHES: AlertWatch[] = [
   { id: 9, handle: 'quiet', name: 'Quiet One', path: '/brands/f-p-journe/quiet', live: true },
 ]
 
-function world(contacts: AlertContact[], ranges: Record<number, NoteRange>, { sendFails = false } = {}) {
+function world(contacts: AlertContact[], ranges: Record<number, NoteRange>, { sendFails = false, refuse = '' } = {}) {
   const sent: MailMessage[] = []
-  const store: Pick<AlertStore, 'confirmedContacts' | 'newestRanges' | 'watches' | 'markAlerted'> = {
+  const store: Pick<AlertStore, 'confirmedContacts' | 'newestRanges' | 'watches' | 'markAlerted' | 'rekey'> = {
+    async rekey(id, tokenHash) {
+      contacts.find((x) => x.id === id)!.tokenHash = tokenHash
+    },
     async confirmedContacts(limit) {
       return contacts.filter((c) => c.confirmedAt !== null).slice(0, limit)
     },
@@ -56,7 +61,7 @@ function world(contacts: AlertContact[], ranges: Record<number, NoteRange>, { se
     },
   }
   const send = async (m: MailMessage) => {
-    if (sendFails) return false
+    if (sendFails || m.to === refuse) return false
     sent.push(m)
     return true
   }
@@ -99,12 +104,21 @@ describe('runAlertSweep', () => {
     expect(contacts[0].lastLowUsd).toBe(1)
   })
 
-  it('a failed send records nothing (the next run tries again) and stops the run', async () => {
-    const contacts = [contact(1, 7, { lowUsd: 1, highUsd: 2 }), contact(2, 7, { lowUsd: 1, highUsd: 2 })]
+  it('a failed send records nothing (the next run tries again); three in a row stop the run', async () => {
+    const contacts = [1, 2, 3, 4].map((id) => contact(id, 7, { lowUsd: 1, highUsd: 2 }))
     const w = world(contacts, { 7: { lowUsd: 3, highUsd: 4 } }, { sendFails: true })
     const report = await run(w)
-    expect(report).toMatchObject({ sent: 0, failed: 1, stopped: true })
-    expect(contacts[0].lastLowUsd).toBe(1)
+    expect(report).toMatchObject({ sent: 0, failed: 3, stopped: true })
+    expect(contacts.map((c) => c.lastLowUsd)).toEqual([1, 1, 1, 1])
+  })
+
+  it('one address the email service always refuses holds nobody else up', async () => {
+    const contacts = [contact(1, 7, null), contact(2, 7, null), contact(3, 7, null)]
+    const w = world(contacts, { 7: { lowUsd: 3, highUsd: 4 } }, { refuse: 'person1@example.test' })
+    const report = await run(w)
+    expect(report).toMatchObject({ sent: 2, failed: 1, stopped: false })
+    expect(w.sent.map((m) => m.to)).toEqual(['person2@example.test', 'person3@example.test'])
+    expect(contacts[0].lastLowUsd).toBeNull()
   })
 
   it('sends at most the fixed number per run', async () => {

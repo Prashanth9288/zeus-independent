@@ -3230,6 +3230,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "email_key": {
+          "name": "email_key",
+          "type": "varchar",
+          "primaryKey": false,
+          "notNull": true
+        },
         "watch_id": {
           "name": "watch_id",
           "type": "integer",
@@ -3278,13 +3284,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "alerts_sent": {
-          "name": "alerts_sent",
-          "type": "numeric",
-          "primaryKey": false,
-          "notNull": false,
-          "default": 0
-        },
         "last_alert_at": {
           "name": "last_alert_at",
           "type": "timestamp(3) with time zone",
@@ -3312,6 +3311,21 @@
           "columns": [
             {
               "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "alert_contacts_email_key_idx": {
+          "name": "alert_contacts_email_key_idx",
+          "columns": [
+            {
+              "expression": "email_key",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4973,6 +4987,6 @@
     "tables": {},
     "columns": {}
   },
-  "id": "d4cc8e71-67f0-4061-bd43-906791bbe6ef",
+  "id": "3438086b-7b0e-4441-828f-5c8ebaefb0e2",
   "prevId": "00000000-0000-0000-0000-000000000000"
 }

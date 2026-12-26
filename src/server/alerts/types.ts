@@ -14,6 +14,8 @@ export type AlertContact = {
   watchId: number
   /** The stored value the link token is made from (with the server's secret); never shown, never logged. */
   tokenNonce: string
+  /** The SHA-256 of the link token the row is found by. */
+  tokenHash: string
   createdAt: string
   /** When its owner clicked the confirmation link; null while it is only a request. */
   confirmedAt: string | null
@@ -24,6 +26,8 @@ export type AlertContact = {
 
 export type NewAlertContact = {
   email: string
+  /** The address as counted for the per-address limit (alertEmailKey). */
+  emailKey: string
   watchId: number
   tokenNonce: string
   tokenHash: string
@@ -36,9 +40,13 @@ export interface AlertStore {
   liveWatch(handle: string): Promise<AlertWatch | null>
   /** Adds the request and answers its id, or null when this email already has one for this watch. */
   addContact(contact: NewAlertContact): Promise<number | null>
+  /** How many requests this address (as counted, emailKey) made since `since`, for any watch. */
+  recentRequests(emailKey: string, since: string): Promise<number>
   contactByTokenHash(hash: string): Promise<AlertContact | null>
   confirm(id: number, at: string, range: NoteRange | null): Promise<void>
   remove(id: number): Promise<void>
+  /** Stores the hash of the link token made with the current secret (after PAYLOAD_SECRET changed). */
+  rekey(id: number, tokenHash: string): Promise<void>
   /** The newest note's range for each watch that has a note. */
   newestRanges(watchIds: number[]): Promise<Map<number, NoteRange>>
   /** These watches, live or not. */

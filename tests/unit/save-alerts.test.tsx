@@ -49,7 +49,7 @@ const WATCHES: AlertWatch[] = [
 ]
 
 function memoryStore(ranges: Record<number, NoteRange> = {}) {
-  const contacts: (AlertContact & { tokenHash: string; consentAt: string; consentWording: string })[] = []
+  const contacts: (AlertContact & { emailKey: string; consentAt: string; consentWording: string })[] = []
   let next = 1
   const store: AlertStore = {
     async liveWatch(handle) {
@@ -61,6 +61,7 @@ function memoryStore(ranges: Record<number, NoteRange> = {}) {
       contacts.push({
         id,
         email: data.email,
+        emailKey: data.emailKey,
         watchId: data.watchId,
         tokenNonce: data.tokenNonce,
         tokenHash: data.tokenHash,
@@ -72,6 +73,12 @@ function memoryStore(ranges: Record<number, NoteRange> = {}) {
         lastHighUsd: null,
       })
       return id
+    },
+    async recentRequests(emailKey, since) {
+      return contacts.filter((c) => c.emailKey === emailKey && c.createdAt >= since).length
+    },
+    async rekey(id, tokenHash) {
+      contacts.find((c) => c.id === id)!.tokenHash = tokenHash
     },
     async contactByTokenHash(hash) {
       return contacts.find((c) => c.tokenHash === hash) ?? null
@@ -300,12 +307,14 @@ describe('POST /api/save-alert', () => {
     expect((await save(valid)).status).toBe(429)
   })
 
-  it('when the confirmation email cannot be sent, keeps no request (so the visitor can try again) and says so', async () => {
+  it('when the confirmation email cannot be sent, keeps no request (so the visitor can try again), with the same answer', async () => {
     const { store, contacts } = memoryStore()
     const broken = mailer(false)
     const base = setup().opts
-    const response = await recordSaveAlert(post(valid), { ...base, store, send: broken.send })
-    expect(response.status).toBe(500)
+    const tasks: (() => Promise<void>)[] = []
+    const response = await recordSaveAlert(post(valid), { ...base, store, send: broken.send, defer: (task) => void tasks.push(task) })
+    expect(response.status).toBe(201)
+    await Promise.all(tasks.map((task) => task()))
     expect(contacts).toHaveLength(0)
   })
 

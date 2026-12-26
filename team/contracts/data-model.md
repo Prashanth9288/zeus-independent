@@ -199,7 +199,7 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
 
 | Slug | Fields |
 |---|---|
-| `alert-contacts` | `email` (personal), `watch` (to `watches`), `tokenNonce` and `tokenHash` (the link values; never readable through the API), `consentAt` (the server's time), `consentWording` (the wording version the visitor saw), `confirmedAt` (empty until the confirmation link is clicked), `lastLowUsd` and `lastHighUsd` (the range last told about, or confirmed against), `alertsSent`, `lastAlertAt` |
+| `alert-contacts` | `email` (personal), `emailKey` (the address without its +tag, for Gmail without its dots; never readable), `watch` (to `watches`), `tokenNonce` and `tokenHash` (the link values; never readable through the API), `consentAt` (the server's time), `consentWording` (the wording version the visitor saw), `confirmedAt` (empty until the confirmation link is clicked), `lastLowUsd` and `lastHighUsd` (the range last told about, or confirmed against), `lastAlertAt` |
 
 - **One row per email and watch** (a unique index on the pair): a repeat request stores nothing and sends nothing.
   Written only by the save-and-alert code (`src/server/alerts/`); through the API nobody creates or edits a row; the
@@ -208,19 +208,25 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
 - **The form and its route** (`POST /api/save-alert`, closed with 404 until `ZI_SAVE_ALERTS=on`, AP-40): exactly
   `{ email, consent: true, watch }` (the watch's handle; a live watch only). It refuses a post without consent, any
   other field, a body over 1 KB, another website, and a flood (3 stored requests per visitor in 10 minutes, 60 for
-  everybody in an hour, 20 posts of any kind per visitor in 10 minutes). A new row is only a request: one email with a
-  confirmation link and an unsubscribe link goes out, and nothing more until the link is clicked.
+  everybody in an hour, 20 posts of any kind per visitor in 10 minutes, and 3 confirmation emails a day per address
+  counted by `emailKey`, over all watches). A new row is only a request: one email with a confirmation link and an
+  unsubscribe link goes out after the answer, and nothing more until the link is clicked. The answer (201) is the same
+  for a new, a known and an over-the-limit address, and when the email fails (its request is then removed). A watch
+  counts as live only with a live brand.
 - **The links** (`/api/save-alert/confirm?token=...` and `/api/save-alert/unsubscribe?token=...`, on the public address
   `ZI_PUBLIC_URL`): opening one shows a page with a button; the button does the work (mail scanners open links by
   themselves). The token is HMAC-SHA256 of `tokenNonce` with `PAYLOAD_SECRET` (43 characters of base64url); the row
   keeps only its SHA-256 (`tokenHash`). Changing `PAYLOAD_SECRET` makes every link already sent stop working.
-  Confirming records the newest note's range, so the first alert is for the next change. Unsubscribing deletes the row
-  at once and works even while the feature is off.
+  Confirming records the newest note's range, so the first alert is for the next change; a confirmation link older
+  than 7 days answers 410. Unsubscribing deletes the row at once and works even while the feature is off; a link that
+  matches no row says so. Link clicks are limited per link (10 in 10 minutes) and per connection (300). The daily
+  check stores a new `tokenHash` before sending when `PAYLOAD_SECRET` has changed, so new links always work.
 - **The daily alert check** (`src/server/alerts/sweep.ts`, a dry run unless `--apply`, at most 200 emails a run by
   default, `ZI_ALERT_SWEEP_MAX` up to 1000): a confirmed contact whose watch is live gets one email when the watch's
   newest note (latest `date`, then latest made) has a range other than `lastLowUsd`/`lastHighUsd`; a first range
-  counts, no note does not. The email names the watch, links to its page and to unsubscribe, and shows no figure. The
-  run stops at the first email that is not sent (that contact is tried again next run) and logs counts only.
+  counts, no note does not. The email names the watch, links to its page and to unsubscribe, and shows no figure. An
+  email not sent is counted and tried again next run while the run goes on; 3 in a row stop the run. Counts only in
+  the log.
 - **Retention** (`src/server/alerts/retention.ts`, AP-25): a row older than `ZI_ALERT_RETENTION_DAYS` (30 to 3650) is
   deleted, and a request never confirmed after 7 days; a dry run unless `--apply`, at most 50 a run by default
   (`ZI_ALERT_RETENTION_MAX` up to 200), counts only in the log, off until `ZI_ALERT_RETENTION=on`.

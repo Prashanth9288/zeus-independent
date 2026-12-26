@@ -4,8 +4,12 @@
 // may correct a note by hand (B-5.3); both are caught the same way, and the same change is never sent twice.
 //
 //  - Only confirmed contacts, only live watches; a watch with no note sends nothing.
-//  - It is a dry run unless --apply is given, sends at most a fixed number per run (the next run goes on) and stops at
-//    the first email that is not sent (that contact is tried again next run).
+//  - It is a dry run unless --apply is given and sends at most a fixed number per run (the next run goes on). An email
+//    that is not sent is counted and that contact is tried again next run; the run goes on with the others, so one
+//    address the email service always refuses holds nobody else up, and stops after STOP_AFTER_FAILURES in a row (the
+//    service itself is failing).
+//  - Each link is made with the current PAYLOAD_SECRET; when the secret has changed, the contact's stored hash is
+//    brought up to date first, so the unsubscribe link in the email works.
 //  - It logs counts only: never an address.
 //  - It is switched on with save-and-alert itself (ZI_SAVE_ALERTS=on, AP-40). Its schedule is its row in
 //    ops/schedules.md (B-3.3), after the daily market job.
@@ -16,13 +20,15 @@ import { pathToFileURL } from 'node:url'
 import { readPublicBase } from '@/lib/seo/site'
 
 import { alertEmail } from './emails'
-import { alertLinks, alertToken } from './tokens'
+import { alertLinks, alertToken, hashAlertToken } from './tokens'
 import type { AlertStore, Mailer, NoteRange } from './types'
 
 export const DEFAULT_SWEEP_MAX = 200
 export const SWEEP_HARD_MAX = 1_000
 /** How many confirmed contacts one run reads at most. */
 export const SWEEP_READ_MAX = 10_000
+/** Emails not sent in a row after which the run stops: the email service itself is failing. */
+export const STOP_AFTER_FAILURES = 3
 
 /** A different range, or a first one, is a change; the same range, or no note at all, is not. */
 export function rangeChanged(contact: { lastLowUsd: number | null; lastHighUsd: number | null }, range: NoteRange | null): boolean {
@@ -52,7 +58,7 @@ export async function runAlertSweep({
   now = () => new Date(),
   log = console.log,
 }: {
-  store: Pick<AlertStore, 'confirmedContacts' | 'newestRanges' | 'watches' | 'markAlerted'>
+  store: Pick<AlertStore, 'confirmedContacts' | 'newestRanges' | 'watches' | 'markAlerted' | 'rekey'>
   send: Mailer
   base: string
   secret: string
@@ -80,6 +86,7 @@ export async function runAlertSweep({
     stopped: false,
   }
 
+  let failedInARow = 0
   for (const contact of contacts) {
     if (contact.confirmedAt === null) continue
     const range = ranges.get(contact.watchId) ?? null
@@ -95,23 +102,33 @@ export async function runAlertSweep({
       report.reachedMax = true
       continue
     }
-    const message = alertEmail({
-      to: contact.email,
-      watchName: watch.name,
-      watchUrl: `${base}${watch.path}`,
-      unsubscribeUrl: alertLinks(base, alertToken(secret, contact.tokenNonce)).unsubscribe,
-    })
+    const token = alertToken(secret, contact.tokenNonce)
+    const tokenHash = hashAlertToken(token)
     let ok = false
     try {
-      ok = await send(message)
+      // PAYLOAD_SECRET changed since this contact asked: store the new link's hash before sending the link.
+      if (tokenHash !== contact.tokenHash) await store.rekey(contact.id, tokenHash)
+      ok = await send(
+        alertEmail({
+          to: contact.email,
+          watchName: watch.name,
+          watchUrl: `${base}${watch.path}`,
+          unsubscribeUrl: alertLinks(base, token).unsubscribe,
+        }),
+      )
     } catch {
       ok = false
     }
     if (!ok) {
       report.failed++
-      report.stopped = true
-      break
+      failedInARow++
+      if (failedInARow >= STOP_AFTER_FAILURES) {
+        report.stopped = true
+        break
+      }
+      continue
     }
+    failedInARow = 0
     try {
       await store.markAlerted(contact.id, range, now().toISOString())
     } catch {
@@ -128,7 +145,7 @@ export async function runAlertSweep({
     `${head}: confirmed contacts ${report.contacts}, watches ${report.watches}; due ${report.due}, sent ${report.sent}, ` +
       `failed ${report.failed}; skipped: watch not live ${report.skippedNotLive}.`,
   )
-  if (report.stopped) log('The run stopped at the first email that was not sent; nothing after it was tried.')
+  if (report.stopped) log(`The run stopped after ${STOP_AFTER_FAILURES} emails in a row were not sent; nothing after them was tried.`)
   if (report.reachedMax) log(`This run reached its maximum of ${maxPerRun}; the next run continues.`)
   return report
 }

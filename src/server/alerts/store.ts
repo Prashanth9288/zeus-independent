@@ -23,6 +23,7 @@ type ContactDoc = {
   email: string
   watch: unknown
   tokenNonce: string
+  tokenHash: string
   createdAt: string
   confirmedAt?: string | null
   lastLowUsd?: number | null
@@ -33,6 +34,7 @@ const toContact = (doc: ContactDoc): AlertContact => ({
   email: doc.email,
   watchId: idOf(doc.watch) ?? -1,
   tokenNonce: doc.tokenNonce,
+  tokenHash: doc.tokenHash,
   createdAt: doc.createdAt,
   confirmedAt: doc.confirmedAt ?? null,
   lastLowUsd: numberOrNull(doc.lastLowUsd),
@@ -46,7 +48,7 @@ async function toWatches(db: Db, docs: WatchDoc[]): Promise<Map<number, AlertWat
   const brands =
     brandIds.length === 0
       ? []
-      : (await db.find({ collection: 'brands', where: { id: { in: brandIds } }, pagination: false, select: { handle: true, name: true }, ...SYSTEM })).docs
+      : (await db.find({ collection: 'brands', where: { id: { in: brandIds } }, pagination: false, select: { handle: true, name: true, status: true }, ...SYSTEM })).docs
   const brandOf = new Map(brands.map((b) => [b.id, b]))
   const out = new Map<number, AlertWatch>()
   for (const w of docs) {
@@ -57,14 +59,15 @@ async function toWatches(db: Db, docs: WatchDoc[]): Promise<Map<number, AlertWat
       handle: w.handle,
       name: watchName({ handle: w.handle, brandName: brand.name, reference: w.reference ?? null, title: w.title }),
       path: watchPath(brand.handle, w.handle),
-      live: w.status === 'active',
+      // As the watch page: a live watch of a live brand (src/server/queries/).
+      live: w.status === 'active' && brand.status === 'active',
     })
   }
   return out
 }
 
 const WATCH_FIELDS = { handle: true, title: true, reference: true, status: true, brand: true } as const
-const CONTACT_FIELDS = { email: true, watch: true, tokenNonce: true, createdAt: true, confirmedAt: true, lastLowUsd: true, lastHighUsd: true } as const
+const CONTACT_FIELDS = { email: true, watch: true, tokenNonce: true, tokenHash: true, createdAt: true, confirmedAt: true, lastLowUsd: true, lastHighUsd: true } as const
 
 export function payloadAlertStore(db: Db): AlertStore {
   const contacts = async (where: Record<string, unknown>, limit: number, sort = 'createdAt') =>
@@ -84,7 +87,8 @@ export function payloadAlertStore(db: Db): AlertStore {
         ...SYSTEM,
       })
       const doc = found.docs[0] as unknown as WatchDoc | undefined
-      return doc ? ((await toWatches(db, [doc])).get(doc.id) ?? null) : null
+      const watch = doc ? (await toWatches(db, [doc])).get(doc.id) : undefined
+      return watch?.live ? watch : null
     },
 
     async addContact(contact) {
@@ -94,6 +98,7 @@ export function payloadAlertStore(db: Db): AlertStore {
           collection: 'alert-contacts',
           data: {
             email: contact.email,
+            emailKey: contact.emailKey,
             watch: contact.watchId,
             tokenNonce: contact.tokenNonce,
             tokenHash: contact.tokenHash,
@@ -108,6 +113,21 @@ export function payloadAlertStore(db: Db): AlertStore {
         if (await existing(contact.email, contact.watchId)) return null
         throw error
       }
+    },
+
+    async recentRequests(emailKey, since) {
+      const found = await db.find({
+        collection: 'alert-contacts',
+        where: { and: [{ emailKey: { equals: emailKey } }, { createdAt: { greater_than_equal: since } }] },
+        limit: 1,
+        select: {},
+        ...SYSTEM,
+      })
+      return found.totalDocs
+    },
+
+    async rekey(id, tokenHash) {
+      await db.update({ collection: 'alert-contacts', id, data: { tokenHash }, ...SYSTEM })
     },
 
     async contactByTokenHash(hash) {
@@ -172,13 +192,15 @@ export function payloadAlertStore(db: Db): AlertStore {
 /**
  * The email service of B-2.4 (Payload's adapter: Resend when RESEND_API_KEY is set, a console stand-in that sends
  * nothing otherwise). The Resend adapter never throws and answers an empty id when Resend refused or could not be
- * reached; both count as not sent.
+ * reached; both count as not sent, and so does the stand-in.
  */
 export function payloadMailer(payload: Pick<Payload, 'sendEmail'>): Mailer {
   return async (message) => {
     try {
       const result = (await payload.sendEmail({ to: message.to, subject: message.subject, text: message.text, html: message.html })) as unknown
-      return !(typeof result === 'object' && result !== null && (result as { id?: unknown }).id === '')
+      // Only an id from the service counts: the console stand-in (no RESEND_API_KEY) answers nothing and sends nothing.
+      const id = typeof result === 'object' && result !== null ? (result as { id?: unknown }).id : undefined
+      return typeof id === 'string' && id !== ''
     } catch {
       return false
     }

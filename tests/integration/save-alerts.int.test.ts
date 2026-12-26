@@ -109,7 +109,7 @@ describe('save a watch and get one alert when its note changes', () => {
 describe('the alert-contacts table', () => {
   it('nobody creates or edits a row through the API; the owner and sales read it, an editor does not', async () => {
     await expect(
-      payload.create({ collection: 'alert-contacts', data: { email: 'x@example.test', watch: ids['b66-live'], tokenNonce: 'n', tokenHash: 'h', consentAt: '2026-11-01T00:00:00.000Z', consentWording: 'w' }, user: people.owner, overrideAccess: false }),
+      payload.create({ collection: 'alert-contacts', data: { email: 'x@example.test', emailKey: 'x@example.test', watch: ids['b66-live'], tokenNonce: 'n', tokenHash: 'h', consentAt: '2026-11-01T00:00:00.000Z', consentWording: 'w' }, user: people.owner, overrideAccess: false }),
     ).rejects.toMatchObject({ status: 403 })
     const [row] = await contactsFor(ids['b66-other'])
     await expect(payload.update({ collection: 'alert-contacts', id: row.id, data: { email: 'y@example.test' }, user: people.owner, overrideAccess: false })).rejects.toMatchObject({ status: 403 })

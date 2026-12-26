@@ -18,6 +18,8 @@ export const AlertContacts: CollectionConfig = {
   indexes: [{ fields: ['email', 'watch'], unique: true }],
   fields: [
     { name: 'email', type: 'text', required: true, index: true, custom: { personal: true } },
+    // The address as counted for the per-address limit (without its +tag; for Gmail without its dots).
+    { name: 'emailKey', type: 'text', required: true, index: true, access: hidden, admin: { hidden: true }, custom: { personal: true } },
     { name: 'watch', type: 'relationship', relationTo: 'watches', required: true, index: true },
     // The link token is made from tokenNonce with the server's secret; tokenHash finds the row from a link.
     { name: 'tokenNonce', type: 'text', required: true, access: hidden, admin: { hidden: true }, custom: { personal: true } },
@@ -26,10 +28,9 @@ export const AlertContacts: CollectionConfig = {
     { name: 'consentAt', type: 'date', required: true, admin: { readOnly: true } },
     { name: 'consentWording', type: 'text', required: true, admin: { readOnly: true } },
     { name: 'confirmedAt', type: 'date', admin: { readOnly: true } },
-    // The range the contact was last told about (or confirmed against), and how many alerts it got.
+    // The range the contact was last told about (or confirmed against), and when it last got an alert.
     { name: 'lastLowUsd', type: 'number', admin: { readOnly: true } },
     { name: 'lastHighUsd', type: 'number', admin: { readOnly: true } },
-    { name: 'alertsSent', type: 'number', defaultValue: 0, admin: { readOnly: true } },
     { name: 'lastAlertAt', type: 'date', admin: { readOnly: true } },
   ],
 }
