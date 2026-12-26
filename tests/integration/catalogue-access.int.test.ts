@@ -207,7 +207,6 @@ describe('owner-only fields', () => {
   it.each(['editor', 'system'] as const)('%s cannot set them when creating a brand (they keep their safe defaults)', async (name) => {
     const brand = await newBrand(people[name], flags as Partial<Brand>)
     expect(brand).toMatchObject({ adsExcluded: true, underRetail: false, excluded: false })
-    expect(brand.tier ?? null).toBeNull()
     expect(brand.underRetailEvidence?.retailerName ?? null).toBeNull()
     expect(brand.underRetailEvidence?.verified ?? false).toBe(false)
   })
@@ -224,6 +223,27 @@ describe('owner-only fields', () => {
     const updated = await payload.update({ collection: 'brands', id: brand.id, data: flags as Partial<Brand>, user: people.owner, overrideAccess: false })
     expect(updated).toMatchObject({ tier: 'A', adsExcluded: false, underRetail: true, excluded: true })
     expect(updated.underRetailEvidence).toMatchObject({ retailerName: 'Example retailer', verified: true })
+  })
+  // 26 Dec 2026 (issue 96, part 3): the store's tier names come over with the import, once, when a brand is created.
+  it('an editor cannot set the tier when creating a brand', async () => {
+    const brand = await newBrand(people.editor, { tier: 'Independent' })
+    expect((await payload.findByID({ collection: 'brands', id: brand.id })).tier ?? null).toBeNull()
+  })
+  it('the importer account sets the tier when it creates a brand', async () => {
+    const brand = await newBrand(people.system, { tier: 'Independent' })
+    expect((await payload.findByID({ collection: 'brands', id: brand.id })).tier).toBe('Independent')
+  })
+  it('after that only the owner changes the tier: a later import neither replaces it nor fills it again', async () => {
+    const brand = await newBrand(people.system, { tier: 'Independent' })
+    const saveTier = async (user: Actor, tier: string | null) => {
+      await payload.update({ collection: 'brands', id: brand.id, data: { tier }, user, overrideAccess: false })
+      return (await payload.findByID({ collection: 'brands', id: brand.id })).tier ?? null
+    }
+    expect(await saveTier(people.system, 'Maison')).toBe('Independent')
+    expect(await saveTier(people.editor, 'Maison')).toBe('Independent')
+    expect(await saveTier(people.owner, null)).toBeNull()
+    expect(await saveTier(people.system, 'Independent')).toBeNull()
+    expect(await saveTier(people.owner, 'Maison')).toBe('Maison')
   })
   it("a watch's percentClaim is the owner's alone", async () => {
     // B-1.6: complete, valid evidence, so the save-time rules accept the owner's claim; this test is about who sets it.

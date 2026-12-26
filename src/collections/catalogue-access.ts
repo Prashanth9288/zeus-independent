@@ -12,7 +12,7 @@ export const ownerWrite: Access = ({ req }) => can(req.user?.role, 'brand-flags:
 // Brands and watches are archived, never deleted (an archived record keeps its address and its redirects).
 export const never: Access = () => false
 
-// Owner-only fields (adsExcluded, underRetail, underRetailEvidence, percentClaim, excluded, tier): everyone who reads
+// Owner-only fields (adsExcluded, underRetail, underRetailEvidence, percentClaim, excluded): everyone who reads
 // the table sees them; only the owner sets them. For anyone else Payload drops the value, so the default stays.
 export const ownerFlag: { create: FieldAccess; update: FieldAccess } = {
   create: ({ req }) => can(req.user?.role, 'brand-flags:write'),
@@ -22,7 +22,8 @@ export const ownerFlag: { create: FieldAccess; update: FieldAccess } = {
 // B-1.6 (plan v2 Task 8 step 4): where a record came from (sourceHandle, shopifyVisibility, shopifySource) and why it
 // is held (holdReasons). Set when the owner or the importer account creates the record; changed afterwards only by
 // the owner. For anyone else Payload keeps the stored value (or the default on create). Brands use importerFills
-// below for the three source fields.
+// below for the three source fields. A brand's tier follows this rule too (issue 96, 26 Dec 2026): the store's tier
+// names come over with the import, and a tier the owner changed or cleared is never set again by a later import.
 export const importerRecorded: { create: FieldAccess; update: FieldAccess } = {
   create: ({ req }) => can(req.user?.role, 'brand-flags:write') || req.user?.role === 'system',
   update: ({ req }) => can(req.user?.role, 'brand-flags:write'),
