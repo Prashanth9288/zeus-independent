@@ -6,10 +6,11 @@ import { verifyAppProxySignature } from './app-proxy-signature'
 
 // B-2.4: which requests reach a page. src/proxy.ts calls guardRequest() for every request except the built files.
 //   signature (production): a page answers only a request Shopify signed (the App Proxy, store.com/apps/zi/...);
-//   password (staging):     a page answers only with the shared staging password (B-2.9 sets it);
+//   password (staging):     a page, the admin and the private API answer only with the shared staging password
+//                           (B-2.9 sets it), so a stranger sees nothing;
 //   off (this computer):    every request goes through; only an explicit ZI_PAGE_GUARD=off outside production.
-// The admin, the API and the click route keep their own rules (sign-in, access checks, the click route's rate limit),
-// and the admin and private API are never served through the App Proxy.
+// Outside staging the admin, the API and the click route keep their own rules (sign-in, access checks, the click
+// route's rate limit), and the admin and private API are never served through the App Proxy.
 export type PageGuardMode = 'off' | 'password' | 'signature'
 export type GuardEnv = Record<string, string | undefined>
 export type GuardRequest = {
@@ -60,15 +61,17 @@ function passwordFrom(authorization: string | null): string | undefined {
 export function guardRequest(req: GuardRequest, env: GuardEnv, nowMs: number): GuardResult {
   const { pathname } = req
   if (isStaticFile(pathname)) return { pass: true }
-  if (isAdmin(pathname) || (isApi(pathname) && !isPublicApi(pathname))) {
-    return cameThroughAppProxy(req.rawQuery)
-      ? { pass: false, status: 403, reason: 'the admin is never served through the App Proxy' }
-      : { pass: true }
+  const adminOrPrivateApi = isAdmin(pathname) || (isApi(pathname) && !isPublicApi(pathname))
+  if (adminOrPrivateApi && cameThroughAppProxy(req.rawQuery)) {
+    return { pass: false, status: 403, reason: 'the admin is never served through the App Proxy' }
   }
   if (isPublicApi(pathname)) return { pass: true }
 
   const mode = readPageGuardMode(env)
   if (mode === 'off') return { pass: true }
+  // B-2.9: on staging the password also covers the admin and the private API, so a stranger sees nothing and cannot
+  // create the first account (whoever creates it becomes the owner). Elsewhere they keep their own sign-in.
+  if (adminOrPrivateApi && mode !== 'password') return { pass: true }
 
   if (mode === 'password') {
     const expected = env.ZI_STAGING_PASSWORD ?? ''

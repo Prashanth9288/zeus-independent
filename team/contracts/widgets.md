@@ -108,7 +108,8 @@ Shopify's published steps, a 90-second timestamp window); anything else gets 403
 missing secret gets 500. `/admin` and `/api` keep their own rules, except that a request that came through the App
 Proxy (it carries `path_prefix` or `signature`) to `/admin` or a private `/api` route gets 403; `/api/enquiry-click`
 and `/api/health` are public. `ZI_PAGE_GUARD=password` (staging) asks for the shared password instead (the browser's
-own password box; ten wrong tries a minute from one address or a hundred from all, then a wait). On this computer
+own password box; ten wrong tries a minute from one address or a hundred from all, then a wait); since B-2.9 it
+covers `/admin` and the private `/api` routes too, so only the public routes and the built files answer without it. On this computer
 it is off only with `ZI_PAGE_GUARD=off`; anything else means the signature. `SHOPIFY_APP_PROXY_SHOP`, when set, pins
 the signing store.
 Person A's A-3.2 proves it on a live request and builds nothing of its own.
