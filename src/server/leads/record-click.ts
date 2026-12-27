@@ -1,6 +1,7 @@
 import type { Payload } from 'payload'
 
 import { isValidHandle } from '../../domain/rules/handle'
+import { clientAddress, limitKey } from '../security/client-address'
 import { createRateLimiter, type RateLimiter } from './rate-limit'
 
 // B-2.2 (LEAD-1, AP-16): the public endpoint that stores every Enquire, Quote and Sell click in the leads table. It is
@@ -71,24 +72,13 @@ const reply = (status: number, error?: string, headers: Record<string, string> =
     },
   })
 
-// Who is counting against the flood limit. On Vercel the first x-forwarded-for address is the visitor as the
-// platform saw it (Vercel overwrites the header). It is only counted, never stored; it is cut short so a forged
-// header cannot fill memory, and an IPv6 address counts by its /64 network (one connection usually owns one).
+// Who is counting against the flood limit: B-2.4's rule (src/server/security/client-address.ts), the host's own
+// x-real-ip, else the LAST x-forwarded-for hop; the hops to its left were written by the caller and are never used
+// (B-1.16). It is only counted, never stored; it is cut short so a forged header cannot fill memory, and an IPv6
+// address counts by its /64 network (one connection usually owns one).
 export function visitorKey(request: Request): string {
-  const first = (
-    request.headers.get('x-forwarded-for')?.split(',')[0] ??
-    request.headers.get('x-real-ip') ??
-    ''
-  )
-    .trim()
-    .slice(0, 64)
-  if (first === '') return 'unknown'
-  if (first.includes(':')) {
-    const [head] = first.split('::')
-    const groups = head.split(':').filter((g) => g !== '')
-    return `${groups.slice(0, 4).join(':')}::/64`
-  }
-  return first
+  const address = clientAddress(request.headers).slice(0, 64)
+  return address === '' ? 'unknown' : limitKey(address)
 }
 
 // The storefront pages run on zeuskicks.com (Shopify App Proxy, /apps/zi/...) and on the app's own address. A click
