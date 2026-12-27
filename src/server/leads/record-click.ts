@@ -75,10 +75,11 @@ const reply = (status: number, error?: string, headers: Record<string, string> =
 // Who is counting against the flood limit: B-2.4's rule (src/server/security/client-address.ts), the host's own
 // x-real-ip, else the LAST x-forwarded-for hop; the hops to its left were written by the caller and are never used
 // (B-1.16). It is only counted, never stored; it is cut short so a forged header cannot fill memory, and an IPv6
-// address counts by its /64 network (one connection usually owns one).
+// address counts by its /64 network (one connection usually owns one). Open (B-2.2 evidence, B-1.16 pregate): a click
+// sent through the Shopify App Proxy reaches the host from Shopify's servers, so those clicks may share Shopify's
+// address here; which header carries the visitor needs one real proxied request before go-live.
 export function visitorKey(request: Request): string {
-  const address = clientAddress(request.headers).slice(0, 64)
-  return address === '' ? 'unknown' : limitKey(address)
+  return limitKey(clientAddress(request.headers).slice(0, 64))
 }
 
 // The storefront pages run on zeuskicks.com (Shopify App Proxy, /apps/zi/...) and on the app's own address. A click
