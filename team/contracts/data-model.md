@@ -20,6 +20,41 @@ importer) the value is dropped and the safe default stays. The import never writ
 There is no field for a selling price. `sourceHandle` is the record's Shopify handle: the import sets it once and
 finds records by it, so a rename never creates a duplicate.
 
+## Extract of loaded rows (B-1.12, contract C1)
+
+The read-only copy of the loaded rows that Person B hands to Person A through the `from-B` folder (guide section 3.2),
+with its SHA-256 list: for the spot check (A-1.15), the 301 list (A-3.3) and the page tests (A-2.12, B-2.10). Made by
+`pnpm tsx scripts/extract-loaded-rows.ts` (not `pnpm payload run`, which drops the script's arguments; it is refused), which
+`tests/unit/extract-loaded-rows.test.ts` pins to this table: a field is added or removed only by a pull request from
+Person B that changes the script, its test and this table together.
+
+| File | Fields, in this order (one JSON object a line, every field on every line, `null` or `[]` when empty) |
+|---|---|
+| `brands.jsonl` | `handle`, `sourceHandle`, `name`, `status`, `shopifyVisibility` |
+| `watches.jsonl` | `handle`, `sourceHandle`, `brand`, `title`, `reference`, `watchCollection`, `caseMaterial`, `caseDiameterMm`, `caseDiameterText`, `caseText`, `thicknessMm`, `dialColour`, `strap`, `movement`, `calibre`, `powerReserveH`, `waterResistanceM`, `complications`, `limitedTo`, `yearIntroduced`, `yearDiscontinued`, `yearText`, `description`, `sourceUrl`, `status`, `shopifyVisibility`, `holdReasons`, `subtitle`, `editionType`, `productionStatus`, `audience`, `lastChecked`, `shopifySource`, `retailPriceUsd`, `retailPriceOriginal`, `retailCurrency`, `retailPriceAsOfText`, `retailSourceUrl` |
+| `images.jsonl` | `watch`, `url`, `position`, `alt`, `credit`, `sourceUrl`, `permission` |
+| `market-notes.jsonl` | `watch`, `lowUsd`, `highUsd`, `date`, `basis`, `sources` |
+
+- **Names:** the field names of the tables above. A watch names its `brand` by the brand's `handle` and its
+  `watchCollection` by the collection's `name`; a photo or an estimate names its `watch` by the watch's `handle`. No row
+  carries a database id. Numbers are JSON numbers; `lastChecked` and `date` are ISO date-times (`2026-12-07T00:00:00.000Z`);
+  `holdReasons` and `sources` are lists of text.
+- **Why these fields:** the guide's list (handle, sourceHandle, brand, name, reference, collection, specs, the estimate
+  with its sources and date, status, shopifyVisibility, holdReasons, the source link, the photo links and credits and the
+  photo permission state). On 27 Dec 2026 the owner added the watch fields `subtitle`, `editionType`, `productionStatus`,
+  `audience`, `lastChecked`, `shopifySource` and the five retail fields (the brand's list price with its source link,
+  not a selling price), because Person A's merged spot check (`zi_importers/migrate/spot_check.py`, which compares the
+  loader's fields) and 301 list (`src/server/shopify/redirects.ts`, which reads `shopifySource`) read them, and the photo
+  `position` and `alt`.
+- **Never in it:** users, password hashes, API keys, any `.env` value, the import bookkeeping (`importHash`,
+  `importRunId`, `importedAt`), `modelKey`, the refresh dates, `everActive` and the owner-only fields (`tier`,
+  `underRetail`, `percentClaim` and the rest). There is no selling price to leave out: no table has one.
+- **Files:** a new folder `data/extract/<name>/` (git-ignored; an existing folder is never written into) holding the four
+  files and `sha256.txt` (`<sha-256>  <file name>`, one line a file). The receiver checks `sha256.txt` before using
+  anything. The script reads only, inside one `READ ONLY` transaction on a read-only session; on the real database it is
+  a real-database step (AP-6), run by Person B with the owner present, after the second `--apply` of B-1.12 and again
+  after B-3.6.
+
 ## Evidence and pipeline tables (B-1.5)
 
 | Slug | Fields |
