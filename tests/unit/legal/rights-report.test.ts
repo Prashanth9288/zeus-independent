@@ -45,7 +45,8 @@ describe('sourceOf', () => {
     expect(sourceOf('http://studio-lens.example/a')).toBe('studio-lens.example')
   })
 
-  it('is NO_SOURCE when there is no web link to name a site', () => {
+  it('is NO_SOURCE, "(no usable source link)", when there is no web link to name a site', () => {
+    expect(NO_SOURCE).toBe('(no usable source link)')
     for (const bad of [null, undefined, '', '   ', 'not a link', 'javascript:alert(1)', 'ftp://example.com/x', 'https://']) {
       expect(sourceOf(bad)).toBe(NO_SOURCE)
     }
@@ -111,6 +112,18 @@ describe('buildRightsReport', () => {
     expect(sources).not.toContain('forum.example')
     // studio-lens.example is listed only for Maison South's credited photo, not Atelier North's cleared one.
     expect(buildRightsReport(sample).stillPublicCredited.find((s) => s.source === 'studio-lens.example')?.brands).toEqual(['Maison South'])
+  })
+
+  it('keeps two brands that share a name apart in the to-clear list (names are not unique; handles are)', () => {
+    const report = buildRightsReport({
+      brands: [
+        { id: 'b1', name: 'Twin Works' },
+        { id: 'b2', name: 'Twin Works' },
+      ],
+      watches: [{ id: 'w1', title: 'One' }],
+      images: ['b1', 'b2'].map((brand, n) => ({ id: `t${n}`, url: cdn(`t${n}.jpg`), watch: 'w1', brand, position: 0, permission: 'public_credited' as const, credit: 'C', sourceUrl: 'https://same.example/x' })),
+    })
+    expect(report.stillPublicCredited).toEqual([{ source: 'same.example', brands: ['Twin Works', 'Twin Works'], images: 2, credits: ['C'] }])
   })
 
   it('names a brand or watch it cannot find by its id, rather than dropping the photo', () => {

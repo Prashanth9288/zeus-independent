@@ -3,11 +3,11 @@ import { getPayload } from 'payload'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import type { Brand, User, Watch } from '@/payload-types'
-import { loadRightsReport } from '@/server/legal/rights-report'
+import { NO_SOURCE, loadRightsReport } from '@/server/legal/rights-report'
 
 // B-3.5 (P3-03, rule R9): the photo-rights report reads the photos, brands and watches tables as the signed-in person
-// (their read rules apply) and changes nothing. Other test files leave their own rows in the shared test database,
-// so these tests look only at their own brands. Made-up test values only.
+// (their read rules apply) and changes nothing. The tests look only at their own brands (names starting "B35 "),
+// so they do not depend on what else is in the test database. Made-up test values only.
 const payload = await getPayload({ config })
 const PASSWORD = 'long-enough-password-1'
 type Actor = User & { collection: 'users' }
@@ -56,7 +56,7 @@ describe('loadRightsReport', () => {
       [SOUTH, 'b35-lens.example', 'B35 Two', cdn('box.jpg'), 'B35 Lens'],
     ])
     expect(where('cleared')).toEqual([[NORTH, 'b35-lens.example', 'B35 One', cdn('back.jpg'), 'B35 Lens']])
-    expect(where('not_cleared')).toEqual([[SOUTH, '(no source link)', 'B35 Two', cdn('side.jpg'), null]])
+    expect(where('not_cleared')).toEqual([[SOUTH, NO_SOURCE, 'B35 Two', cdn('side.jpg'), null]])
     expect(where('removed_on_request')).toEqual([[SOUTH, 'b35-forum.example', 'B35 Two', cdn('wrist.jpg'), 'B35 Forum']])
     expect(report.total).toBe(report.states.reduce((n, s) => n + s.count, 0))
     expect(report.total).toBe((await payload.count({ collection: 'images', overrideAccess: true })).totalDocs)

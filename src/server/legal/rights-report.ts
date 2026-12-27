@@ -17,9 +17,16 @@ import { isWebLink } from '@/domain/rules/web-link'
 
 /** The four permission states, in the order the report shows them. */
 export const PERMISSION_STATES = ['public_credited', 'cleared', 'not_cleared', 'removed_on_request'] as const satisfies readonly PhotoPermission[]
+// If the photos table ever gains a state that is not listed above, this line stops the typecheck, so no photo can
+// drop out of the report without anyone noticing.
+const everyStateListed: [Exclude<PhotoPermission, (typeof PERMISSION_STATES)[number]>] extends [never] ? true : never = true
+void everyStateListed
 
-/** The source of a photo whose source link is not a web link that names a site (rule src/domain/rules/web-link.ts). */
-export const NO_SOURCE = '(no source link)'
+/**
+ * The source of a photo with no source link, or one that is not a web link naming a site that someone can check
+ * (rule src/domain/rules/web-link.ts refuses, for example, IP addresses, WhatsApp links and our own shop).
+ */
+export const NO_SOURCE = '(no usable source link)'
 
 export type RightsInput = {
   brands: Array<{ id: string; name: string }>
@@ -102,20 +109,21 @@ export function buildRightsReport(input: RightsInput): RightsReport {
     }
   })
 
+  // Brands are kept by id (two brands may share a name; only the handle is unique) and named at the end.
   const toClear = new Map<string, { brands: Set<string>; images: number; credits: Set<string> }>()
   for (const i of input.images) {
     if (i.permission !== 'public_credited') continue
     const source = sourceOf(i.sourceUrl)
     const entry = toClear.get(source) ?? { brands: new Set<string>(), images: 0, credits: new Set<string>() }
     toClear.set(source, entry)
-    entry.brands.add(nameOf(i.brand))
+    entry.brands.add(i.brand)
     entry.images += 1
     const credit = creditOf(i.credit)
     if (credit !== null) entry.credits.add(credit)
   }
   const stillPublicCredited = [...toClear]
     .sort(([a], [b]) => bySource(a, b))
-    .map(([source, e]) => ({ source, brands: [...e.brands].sort(byText), images: e.images, credits: [...e.credits].sort(byText) }))
+    .map(([source, e]) => ({ source, brands: [...e.brands].map(nameOf).sort(byText), images: e.images, credits: [...e.credits].sort(byText) }))
 
   return { total: input.images.length, states, stillPublicCredited }
 }
