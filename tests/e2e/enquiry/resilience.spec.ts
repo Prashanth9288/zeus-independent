@@ -37,6 +37,10 @@ const OLD_RATE_DAY = '2026-01-15'
 // A new made-up password for each run: never written down, never shown.
 const PASSWORD = `e2e-${randomBytes(18).toString('hex')}`
 const EDITORS = ['e2e-res-editor-one@example.com', 'e2e-res-editor-two@example.com'] as const
+// The made-up owner the other end-to-end tests share (tests/e2e/pages/quality.spec.ts, zx-link.spec.ts). On an empty
+// test database the first account always becomes the owner (src/collections/Users.ts), so it is made first: otherwise
+// an editor of this file would become the only owner and could never be an editor again.
+const SHARED_OWNER = { email: 'owner-zx-e2e@example.test', password: 'Made-up-local-test-pass-27' }
 
 const watchPath = (n: number) => `/brands/${BRAND}/${handleOf(n)}`
 const ids = new Map<number, number | string>()
@@ -134,7 +138,10 @@ test.beforeAll(async ({ playwright }) => {
   const storedRate = (await payload.find({ collection: 'fx-rates', where: { currency: { equals: TEST_CURRENCY } }, limit: 1, depth: 0 })).docs[0]
   expect(storedRate.updatedAt.slice(0, 10), 'the stored rate must look days old').toBe(OLD_RATE_DAY)
 
-  // Two editors with a new made-up password each run; any lock an earlier run left on the locked watch is cleared.
+  // The shared owner first, then two editors with a new made-up password each run; any lock an earlier run left on the
+  // locked watch is cleared.
+  const owner = (await payload.find({ collection: 'users', where: { email: { equals: SHARED_OWNER.email } }, limit: 1 })).docs[0]
+  if (!owner) await payload.create({ collection: 'users', data: { ...SHARED_OWNER, role: 'owner' } })
   for (const email of EDITORS) {
     const user = (await payload.find({ collection: 'users', where: { email: { equals: email } }, limit: 1 })).docs[0]
     const data = { email, password: PASSWORD, role: 'editor' as const, loginAttempts: 0, lockUntil: null }
@@ -149,6 +156,17 @@ test.beforeAll(async ({ playwright }) => {
   // Each page is compiled once before the first test.
   const warm = await playwright.request.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` })
   for (const path of [`/brands/${BRAND}`, watchPath(EDITED), '/admin/login']) await warm.get(path, { timeout: 240_000 })
+  // The resets above were written by this process, which holds no page cache. Saved once more through the server, they
+  // purge the pages a run in the last 5 minutes left cached (the edited title, the taken-down photo).
+  await signIn(warm, EDITORS[0])
+  const photoId = (await payload.find({ collection: 'images', where: { url: { equals: PHOTO_URL } }, limit: 1, depth: 0 })).docs[0].id
+  for (const [path, data] of [
+    [`/api/watches/${ids.get(EDITED)}`, { title: titleOf(EDITED) }],
+    [`/api/images/${photoId}`, { permission: 'public_credited' }],
+  ] as const) {
+    const reset = await warm.patch(path, { data })
+    expect(reset.ok(), `reset through the server: ${await answerOf(reset)}`).toBe(true)
+  }
   await warm.dispose()
 })
 
@@ -203,9 +221,18 @@ test('G2.9: a photo take-down shows on the public page well within 5 minutes', a
 test('P2-39: with the rate source down, the last dated rate shows and says it is the last one', async ({ page }) => {
   await page.goto(watchPath(EDITED))
   const menu = page.getByLabel('Currency').first()
-  await menu.selectOption(TEST_CURRENCY)
+  // The pages keep the rate list for an hour (src/features/currency-switcher/load-rates.ts): a list read before this
+  // file stored its test rate does not offer it yet.
+  await expect(
+    menu.locator(`option[value="${TEST_CURRENCY}"]`),
+    `${TEST_CURRENCY} is not offered: the server still has a rate list from before this run (kept up to an hour); run again later`,
+  ).toHaveCount(1)
   const note = page.locator('[data-currency]').first()
-  await expect(note).toContainText('Converted from US dollars at the rate of 15 January 2026.')
+  // Chosen again until the page has started (the development server can answer before the page reacts).
+  await expect(async () => {
+    await menu.selectOption(TEST_CURRENCY)
+    await expect(note).toContainText('Converted from US dollars at the rate of 15 January 2026.', { timeout: 2_000 })
+  }).toPass({ timeout: 60_000 })
   await expect(note).toContainText('This is the last rate we could get.')
 })
 
@@ -220,24 +247,21 @@ test('P2-39: two editors open the same watch; the second cannot save while the f
     await firstPage.goto(`/admin/collections/watches/${id}`)
     const title = firstPage.locator('#field-title')
     await expect(title).toBeVisible({ timeout: 90_000 })
-    await title.fill(`${titleOf(LOCKED)} being edited`)
-    await expect
-      .poll(
-        async () =>
-          (
-            await payload.find({
-              collection: 'payload-locked-documents',
-              where: { and: [{ 'document.relationTo': { equals: 'watches' } }, { 'document.value': { equals: id } }] },
-              limit: 1,
-            })
-          ).totalDocs,
-        { timeout: 60_000, message: 'Payload should lock the watch for the first editor' },
-      )
-      .toBe(1)
+    // Typed again until the form has started and Payload has stored the lock.
+    let typed = 0
+    await expect(async () => {
+      await title.fill(`${titleOf(LOCKED)} being edited ${++typed}`)
+      const locks = await payload.find({
+        collection: 'payload-locked-documents',
+        where: { and: [{ 'document.relationTo': { equals: 'watches' } }, { 'document.value': { equals: id } }] },
+        limit: 1,
+      })
+      expect(locks.totalDocs, 'Payload should lock the watch for the first editor').toBe(1)
+    }).toPass({ timeout: 90_000, intervals: [2_000] })
 
     // The second editor's save is refused, and nothing changes.
     const refused = await second.request.patch(`/api/watches/${id}`, { data: { title: `${titleOf(LOCKED)} second editor` } })
-    expect(refused.ok(), `the second save answered ${refused.status()}`).toBe(false)
+    expect(refused.status(), `the second save must be refused as locked: ${await answerOf(refused)}`).toBe(423)
     const stored = await payload.findByID({ collection: 'watches', id, depth: 0 })
     expect(stored.title).toBe(titleOf(LOCKED))
 
