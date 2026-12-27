@@ -16,4 +16,7 @@ export const adminScreensB: Record<string, AdminViewConfig> = {
   // B-5.3 (PRD ADM-5): /admin/market-queue, the market-note queue. Staff who may read the catalogue ('catalogue:read');
   // the link to correct a note only for those who may change it ('catalogue:write').
   marketQueue: { Component: '/components/admin/MarketQueue#MarketQueue', path: '/market-queue' },
+  // B-3.5 (P3-03, rule R9): /admin/photo-rights, the photo-rights report. Staff who may read the catalogue
+  // ('catalogue:read'). It only reads; a photo's state is changed on the photo itself.
+  photoRights: { Component: '/components/admin/PhotoRights#PhotoRights', path: '/photo-rights' },
 }
