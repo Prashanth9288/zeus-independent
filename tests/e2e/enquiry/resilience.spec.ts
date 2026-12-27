@@ -69,13 +69,17 @@ async function stubPhotoHost(context: BrowserContext): Promise<void> {
   await context.route('https://cdn.shopify.com/**', (route) => route.fulfill({ status: 204, body: '' }))
 }
 
+// These API calls come from this test, not from another website: say so, or Payload ignores the sign-in cookie (as in
+// tests/e2e/pages/quality.spec.ts). A real browser page says it by itself.
+const SAME_ORIGIN = { headers: { 'Sec-Fetch-Site': 'same-origin' } }
+
 /** The server's answer, for a failed check's message (made-up records only; no secret is in it). */
 async function answerOf(response: { status(): number; text(): Promise<string> }): Promise<string> {
   return `${response.status()} ${(await response.text()).slice(0, 300)}`
 }
 
 async function signIn(request: APIRequestContext, email: string): Promise<void> {
-  const answer = await request.post('/api/users/login', { data: { email, password: PASSWORD } })
+  const answer = await request.post('/api/users/login', { ...SAME_ORIGIN, data: { email, password: PASSWORD } })
   expect(answer.ok(), `sign-in of ${email}`).toBe(true)
 }
 
@@ -164,7 +168,7 @@ test.beforeAll(async ({ playwright }) => {
     [`/api/watches/${ids.get(EDITED)}`, { title: titleOf(EDITED) }],
     [`/api/images/${photoId}`, { permission: 'public_credited' }],
   ] as const) {
-    const reset = await warm.patch(path, { data })
+    const reset = await warm.patch(path, { ...SAME_ORIGIN, data })
     expect(reset.ok(), `reset through the server: ${await answerOf(reset)}`).toBe(true)
   }
   await warm.dispose()
@@ -187,7 +191,7 @@ test('G2.9: an edit made by an editor shows on the public page well within 5 min
 
   const editor = await editorBrowser(browser, EDITORS[0])
   const newTitle = `${titleOf(EDITED)} Edited ${randomBytes(3).toString('hex')}`
-  const saved = await editor.request.patch(`/api/watches/${ids.get(EDITED)}`, { data: { title: newTitle } })
+  const saved = await editor.request.patch(`/api/watches/${ids.get(EDITED)}`, { ...SAME_ORIGIN, data: { title: newTitle } })
   expect(saved.ok(), `the editor may save the watch: ${await answerOf(saved)}`).toBe(true)
   await editor.close()
 
@@ -204,9 +208,9 @@ test('G2.9: a photo take-down shows on the public page well within 5 minutes', a
   await expect(page.locator(`img[src="${PHOTO_URL}"]`)).toHaveCount(1)
 
   const editor = await editorBrowser(browser, EDITORS[0])
-  const photos = await editor.request.get(`/api/images?where[url][equals]=${encodeURIComponent(PHOTO_URL)}&depth=0`)
+  const photos = await editor.request.get(`/api/images?where[url][equals]=${encodeURIComponent(PHOTO_URL)}&depth=0`, SAME_ORIGIN)
   const photoId = (await photos.json()).docs[0].id
-  const takenDown = await editor.request.patch(`/api/images/${photoId}`, { data: { permission: 'removed_on_request' } })
+  const takenDown = await editor.request.patch(`/api/images/${photoId}`, { ...SAME_ORIGIN, data: { permission: 'removed_on_request' } })
   expect(takenDown.ok(), `the editor may take the photo down: ${await answerOf(takenDown)}`).toBe(true)
   await editor.close()
 
@@ -260,7 +264,7 @@ test('P2-39: two editors open the same watch; the second cannot save while the f
     }).toPass({ timeout: 90_000, intervals: [2_000] })
 
     // The second editor's save is refused, and nothing changes.
-    const refused = await second.request.patch(`/api/watches/${id}`, { data: { title: `${titleOf(LOCKED)} second editor` } })
+    const refused = await second.request.patch(`/api/watches/${id}`, { ...SAME_ORIGIN, data: { title: `${titleOf(LOCKED)} second editor` } })
     expect(refused.status(), `the second save must be refused as locked: ${await answerOf(refused)}`).toBe(423)
     const stored = await payload.findByID({ collection: 'watches', id, depth: 0 })
     expect(stored.title).toBe(titleOf(LOCKED))
