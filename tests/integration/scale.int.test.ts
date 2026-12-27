@@ -171,7 +171,12 @@ beforeAll(async () => {
 }, 30 * 60_000)
 
 afterAll(async () => {
-  if (process.env.ZI_SCALE_REPORT) writeFileSync(process.env.ZI_SCALE_REPORT, `${JSON.stringify(results, null, 2)}\n`)
+  const report = process.env.ZI_SCALE_REPORT
+  if (report) {
+    // A new .json file only: a mistyped path never overwrites a settings file or a document.
+    if (path.extname(report) !== '.json' || path.basename(report).startsWith('.env')) throw new Error('ZI_SCALE_REPORT must name a new .json file')
+    writeFileSync(report, `${JSON.stringify(results, null, 2)}\n`, { flag: 'wx' })
+  }
   console.info(`B-6.4 scale results (${profile}):\n${JSON.stringify(results, null, 2)}`)
   await client?.end()
 })

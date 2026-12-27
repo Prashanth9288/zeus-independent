@@ -5,7 +5,7 @@ evidence files named below. Gate 6 is signed by the owner in package G-6 (approv
 and tells the owner, who copies it into the documents folder's evidence index and progress log. Nobody but the owner
 writes in the documents folder.
 
-**Result today: the gate cannot be signed yet.** G6.3: GATE63_PLACEHOLDER. The other two checks wait for work that is not done: no brand has a wave settings file or a draft import yet, and nobody new
+**Result today: the gate cannot be signed yet.** G6.3: **met** on 27 December 2026 (500 brands and 50,000 made-up watches, every budget met; the sitemap list at its budget, see `ops/checks/scale-test.md`). The other two checks wait for work that is not done: no brand has a wave settings file or a draft import yet, and nobody new
 has timed adding a brand from the guide.
 
 | Check | What must be true | Result | Evidence |
