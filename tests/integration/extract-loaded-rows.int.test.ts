@@ -5,14 +5,21 @@ import path from 'node:path'
 import config from '@payload-config'
 import { getPayload } from 'payload'
 import pg from 'pg'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Brand, Watch } from '@/payload-types'
 import { EXTRACT_FIELDS, extractFolder, readExtract, writeExtract } from '../../scripts/extract-loaded-rows'
 
 // B-1.12 on the test database, with made-up rows: the extract's SQL reads the real table layout (Payload's hasMany text
 // rows included), on a read-only session, and writes only the listed fields. Test values for the disposable test
-// database only.
+// database only. Shopify is faked: the photos' link-check hook makes one HEAD request per photo, answered here, so no
+// test touches the network.
+const fakeShopify = async (input: unknown, init?: RequestInit): Promise<Response> => {
+  if (init?.method !== 'HEAD' || !String(input).startsWith('https://cdn.shopify.com/s/files/1/x112-')) {
+    throw new Error('a test must not make any other request')
+  }
+  return new Response(null, { status: 200, headers: { 'content-type': 'image/jpeg' } })
+}
 const payload = await getPayload({ config })
 const HOLD = 'description quotes a price not yet checked'
 const OWNER_EMAIL = 'owner-extract@example.test'
@@ -28,6 +35,9 @@ const counts = async () =>
   ).rows[0]
 
 beforeAll(async () => {
+  vi.stubGlobal('fetch', fakeShopify)
+  // A shop folder set on this computer must not change what these tests see.
+  vi.stubEnv('ZI_SHOP_FILES_PREFIX', '')
   const owner = await payload.create({ collection: 'users', data: { email: OWNER_EMAIL, password: 'long-enough-password-1', role: 'owner' } })
   const user = { ...(await payload.findByID({ collection: 'users', id: owner.id })), collection: 'users' as const }
   const brand = await payload.create({
@@ -75,6 +85,8 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
   await client?.end()
   rmSync(root, { recursive: true, force: true })
 })
