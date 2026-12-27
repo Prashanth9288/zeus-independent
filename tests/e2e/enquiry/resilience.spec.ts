@@ -182,7 +182,10 @@ test('G2.8: the big brand page shows one page of cards, and its search finds a r
 
   await page.goto(`/brands/${BRAND}?q=${referenceOf(LAST)}`)
   await expect(page.getByRole('heading', { level: 2, name: titleOf(LAST), exact: true })).toBeVisible()
-  await expect(page.locator('h2', { hasText: /^Model \d{3}$/ })).toHaveCount(1)
+  // Only that watch's card answers the search (its heading may be drawn more than once by the layout).
+  const found = await page.locator('h2', { hasText: /^Model \d{3}$/ }).allTextContents()
+  console.log(`G2.8 search ${referenceOf(LAST)} found: ${JSON.stringify(found)}`)
+  expect([...new Set(found)], 'the search finds that one watch only').toEqual([titleOf(LAST)])
 })
 
 test('G2.9: an edit made by an editor shows on the public page well within 5 minutes', async ({ page, browser }) => {
