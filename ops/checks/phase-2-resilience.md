@@ -1,7 +1,7 @@
 # Phase 2 speed, freshness and resilience checks (B-2.14)
 
-**Status: the checks that can run on this computer are written and run (`tests/e2e/enquiry/resilience.spec.ts`, made-up
-data). The proof on staging is held until B-2.9's staging exists (AP-23, AP-5, AP-20). The gate summary
+**Status: the checks that can run on this computer are written (`tests/e2e/enquiry/resilience.spec.ts`, made-up data);
+the result of the local run is in `team/evidence/B/2026-12-27_phase-2_B-2.14_resilience-spec.md`. The proof on staging is held until B-2.9's staging exists (AP-23, AP-5, AP-20). The gate summary
 `team/evidence/B/gate-2.md` is held until every Phase 2 package has its evidence and the owner walks through staging.**
 
 Staging's catalogue comes from B-2.9's own load, never from the real database. Fill in the "Result" column on staging,
@@ -32,7 +32,7 @@ stopped (that needs the hosting's cache). Those are proved on staging below.
 | 2 | G2.8 search beyond page 1 | On the biggest brand page, type the reference of a watch that is on page 3 or later (sorted by title) in the search box | The watch is found on the first page of results | `..._g2-8-search.png` | held |
 | 3 | G2.9 edit | Sign in as an editor, change one watch's title, save; open the public page in another window and reload once a minute | The new title shows within 5 minutes (write down the minutes) | `..._g2-9-edit.png` | held |
 | 4 | G2.9 photo take-down | As an editor, press "Take down" on one photo; reload the public page once a minute | The photo is gone within 5 minutes | `..._g2-9-takedown.png` | held |
-| 5 | G2.10 cached page with the app stopped | Open a watch page twice (so it is cached). In Vercel, the owner pauses the project's functions (or points `DATABASE_URL` at nothing and redeploys, owner only). Open the same page again | The page still shows (from the cache); note how it behaves when the cache has expired | `..._g2-10-cached.png` | held |
+| 5 | G2.10 cached page with the app stopped | Open a watch page twice (so it is cached). In the staging Vercel project only, the owner pauses the project (Settings → General → Pause Project, then resumes it straight after). Never change `DATABASE_URL` for this check. Open the same page again | The page still shows (from the cache); note how it behaves when the cache has expired | `..._g2-10-cached.png` | held |
 | 6 | P2-39 rates with the source down | Only once A-2.8's source is approved (AP-21). The owner blocks the source for a day (or the job is not run); open a page and choose a currency | The last dated rate shows with "This is the last rate we could get." | `..._rates-stale.png` | held |
 | 7 | P2-39 two editors | Two editors sign in on two computers and open the same watch | The second sees that the first is editing and cannot save; note that Payload offers "Take over", which lets the second continue only after the first is pushed out | `..._two-editors.png` | held |
 | 8 | G2.1 walk-through | Walk the owner through hub, brand and watch pages on staging | The owner approves the look | the owner's written yes | held |

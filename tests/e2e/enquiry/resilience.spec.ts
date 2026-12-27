@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 
-import { expect, test, type APIRequestContext, type Browser } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Browser, type BrowserContext } from '@playwright/test'
 
 import type { Watch } from '../../../src/payload-types'
 import { E2E_PORT, e2eServerEnv } from '../../../scripts/e2e-guard'
@@ -49,11 +49,25 @@ function pointAtTestDatabase(): void {
   Object.assign(process.env, env)
 }
 
-async function payloadOfTestDatabase() {
+// The settings are swapped once per worker: a second swap would find DATABASE_URL already set to the test database and
+// the guard would (rightly) refuse it, so every test shares this one Payload.
+let testPayload: ReturnType<typeof loadPayload> | undefined
+async function loadPayload() {
   pointAtTestDatabase()
   const { getPayload } = await import('payload')
   const { default: config } = await import('../../../src/payload.config')
   return getPayload({ config })
+}
+const payloadOfTestDatabase = () => (testPayload ??= loadPayload())
+
+// Every browser context of this file answers the made-up photo address itself: it is never fetched from the internet.
+async function stubPhotoHost(context: BrowserContext): Promise<void> {
+  await context.route('https://cdn.shopify.com/**', (route) => route.fulfill({ status: 204, body: '' }))
+}
+
+/** The server's answer, for a failed check's message (made-up records only; no secret is in it). */
+async function answerOf(response: { status(): number; text(): Promise<string> }): Promise<string> {
+  return `${response.status()} ${(await response.text()).slice(0, 300)}`
 }
 
 async function signIn(request: APIRequestContext, email: string): Promise<void> {
@@ -63,6 +77,7 @@ async function signIn(request: APIRequestContext, email: string): Promise<void> 
 
 async function editorBrowser(browser: Browser, email: string) {
   const context = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` })
+  await stubPhotoHost(context)
   await signIn(context.request, email)
   return context
 }
@@ -70,6 +85,9 @@ async function editorBrowser(browser: Browser, email: string) {
 // The development server compiles each page on its first visit, which on this 8 GB computer can take longer than one
 // test's 30 seconds. The tests share records, so they run one after another.
 test.describe.configure({ mode: 'serial', timeout: 120_000 })
+// No trace: a trace would keep the sign-in requests, made-up password and session cookie included.
+test.use({ trace: 'off' })
+test.beforeEach(async ({ context }) => stubPhotoHost(context))
 
 test.beforeAll(async ({ playwright }) => {
   test.setTimeout(480_000)
@@ -152,7 +170,7 @@ test('G2.9: an edit made by an editor shows on the public page well within 5 min
   const editor = await editorBrowser(browser, EDITORS[0])
   const newTitle = `${titleOf(EDITED)} Edited ${randomBytes(3).toString('hex')}`
   const saved = await editor.request.patch(`/api/watches/${ids.get(EDITED)}`, { data: { title: newTitle } })
-  expect(saved.ok(), 'the editor may save the watch').toBe(true)
+  expect(saved.ok(), `the editor may save the watch: ${await answerOf(saved)}`).toBe(true)
   await editor.close()
 
   const start = Date.now()
@@ -164,8 +182,6 @@ test('G2.9: an edit made by an editor shows on the public page well within 5 min
 })
 
 test('G2.9: a photo take-down shows on the public page well within 5 minutes', async ({ page, browser }) => {
-  // The made-up photo address is never fetched from the internet.
-  await page.route('https://cdn.shopify.com/**', (route) => route.fulfill({ status: 204, body: '' }))
   await page.goto(watchPath(PHOTO))
   await expect(page.locator(`img[src="${PHOTO_URL}"]`)).toHaveCount(1)
 
@@ -173,7 +189,7 @@ test('G2.9: a photo take-down shows on the public page well within 5 minutes', a
   const photos = await editor.request.get(`/api/images?where[url][equals]=${encodeURIComponent(PHOTO_URL)}&depth=0`)
   const photoId = (await photos.json()).docs[0].id
   const takenDown = await editor.request.patch(`/api/images/${photoId}`, { data: { permission: 'removed_on_request' } })
-  expect(takenDown.ok(), 'the editor may take the photo down').toBe(true)
+  expect(takenDown.ok(), `the editor may take the photo down: ${await answerOf(takenDown)}`).toBe(true)
   await editor.close()
 
   const start = Date.now()
