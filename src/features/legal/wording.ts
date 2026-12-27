@@ -17,6 +17,44 @@ export const WRITTEN_QUOTE_LINE = 'The final price is given in a written quote o
 /** Who pays duties and taxes on a delivery abroad. */
 export const DUTIES_NOTICE = 'Buyers pay any import duties and taxes due in their country.'
 
+// B-6.3 (P6-14) DRAFT, NOT APPROVED: the international selling terms (payment, insured shipping, duties, delivery
+// country), drafted on 27 Dec 2026 at the owner's request, waiting for the accountant (AP-40) and counsel (AP-25).
+// Nothing below is shown to visitors: the FAQ is rendered nowhere, it is not exported from index.ts, and quoteUrl()
+// adds the quote line only once the status is 'approved'. The accountant's questions: ops/legal/international-terms.md.
+// On approval, set the status here AND QUOTE_TERMS_STATUS in src/domain/whatsapp/quote-terms.ts (a test pins them).
+
+/** 'draft' until the accountant (AP-40) and counsel (AP-25) approve the terms in writing. */
+export type InternationalTermsStatus = 'draft' | 'approved'
+export const INTERNATIONAL_TERMS_STATUS: InternationalTermsStatus = 'draft'
+
+/** DRAFT: the line a quote request adds once approved. The visitor asks; it promises nothing. */
+export const QUOTE_TERMS_LINE_DRAFT =
+  'Please also tell me how I can pay, how the watch is sent insured to my country, and which import duties and taxes I would pay.'
+
+/** DRAFT: the selling-terms questions and answers for the FAQ. No page shows them yet. */
+export const INTERNATIONAL_TERMS_FAQ_DRAFT: readonly { question: string; answer: string }[] = [
+  {
+    question: 'How do I pay for a watch?',
+    answer:
+      'By bank transfer, only to the account in our registered business name that your written quote shows, or through an escrow service that we both agree to in writing. We never change our bank details by message and we never send a payment or escrow link: before you pay, confirm the details by calling the number shown on this site. We send the watch once your payment has cleared.',
+  },
+  {
+    question: 'How is the watch sent?',
+    answer:
+      'By an insured carrier. Your written quote names the carrier, the insurance and the shipping cost.',
+  },
+  {
+    question: 'Who pays import duties and taxes?',
+    answer:
+      'The buyer pays any import duties, taxes and customs fees charged in the delivery country, usually to the carrier or to customs on delivery. They are not part of the quoted price unless your written quote says so.',
+  },
+  {
+    question: 'Which countries do you deliver to?',
+    answer:
+      'We deliver only to the country named in your written quote, to the buyer’s own address there. We cannot send to every country; ask us on WhatsApp before you decide.',
+  },
+]
+
 /** Beside every retail price: what the figure is. */
 export const RETAIL_PRICE_LABEL = 'Official brand list price for a new piece'
 

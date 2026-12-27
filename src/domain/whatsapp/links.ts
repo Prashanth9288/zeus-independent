@@ -1,3 +1,5 @@
+import { QUOTE_TERMS_LINE, QUOTE_TERMS_STATUS } from './quote-terms'
+
 // R1: enquiry only. These links are the only way a visitor can buy or sell.
 const CHAT = 'https://wa.me/919000301208'
 
@@ -32,9 +34,11 @@ export function sellUrl(watch?: LinkWatch): string {
 }
 
 // 'Get a quote' shares the enquiry code ZI-{handle} unless the owner decides otherwise (AP-17).
-// B-6.3 applies the approved quote wording here without changing the signature.
+// B-6.3: the international terms line follows on its own line only once the accountant approves it (AP-40);
+// while it is a draft the text is exactly what it was before.
 export function quoteUrl(watch: LinkWatch): string {
-  return chat(`Hi Zeus Kicks, I'd like a written quote for ${nameOf(watch)} (ZI-${watch.handle})`)
+  const request = `Hi Zeus Kicks, I'd like a written quote for ${nameOf(watch)} (ZI-${watch.handle})`
+  return chat(QUOTE_TERMS_STATUS === 'approved' ? `${request}\n${QUOTE_TERMS_LINE}` : request)
 }
 
 // R9: the 'Ask us to remove it' link under every photo (PhotoCredit). Its own code ZI-PHOTO-{handle} keeps
