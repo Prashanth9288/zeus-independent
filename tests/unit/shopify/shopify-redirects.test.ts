@@ -92,6 +92,24 @@ describe('the list of old addresses', () => {
     expect(store.requests).toEqual([])
   })
 
+  // Issue 95, point 5: a real export names a watch's brand by its record id, not by its handle.
+  it('sends a watch that was not loaded to the page of its brand, when the export names the brand by id', async () => {
+    const { deps, texts } = setup({}, {
+      ...files(),
+      'export/metaobjects/zi_watch.jsonl': lines([
+        entry('atelier-lost', entry('atelier').id),
+        entry('forge-lost', entry('forge').id),
+        entry('nobody-lost', 'gid://shopify/Metaobject/not-in-the-export'),
+      ]),
+    })
+    expect(await runRedirects([...run, '--out', 'list.csv'], deps)).toBe(0)
+    expect(listed(texts['list.csv'])).toMatchObject({
+      '/pages/zi-watch/atelier-lost': ['/apps/zi/brands/atelier-new', 'watch', 'not-loaded'],
+      '/pages/zi-watch/forge-lost': ['/apps/zi', 'watch', 'not-loaded'],
+      '/pages/zi-watch/nobody-lost': ['/apps/zi', 'watch', 'not-loaded'],
+    })
+  })
+
   it('has no watch page address for a watch that only ever lived in a theme file', () => {
     const list = buildRedirectList(
       { brands: [], watches: [] },
@@ -186,6 +204,70 @@ describe('adding the redirects', () => {
     expect(errors.join('\n')).toContain('three failures')
     expect(store.writes).toEqual([])
     expect(store.failures).toHaveLength(2)
+  })
+})
+
+// Issue 95, point 2: the store can carry out a change whose answer never arrives.
+describe('a change whose answer is lost', () => {
+  const apply = [...run, '--apply', '--record', 'record.jsonl']
+  const undo = ['--rollback', 'record.jsonl', '--apply']
+  const onePage = () => setup({ brands: seed().brands.slice(0, 1), hubPublished: false })
+  const loseAnswer = (deps: RedirectDeps, name: string) => {
+    const real = deps.fetch
+    let lost = false
+    deps.fetch = async (url, init) => {
+      const answer = await real(url, init)
+      if (lost || !init.body.includes(`mutation ${name}`)) return answer
+      lost = true
+      throw new Error('the made-up answer never came')
+    }
+  }
+
+  it('is known to the rollback when it was a page taken off', async () => {
+    const { deps, store } = onePage()
+    loseAnswer(deps, 'ZiEntryStatus')
+    expect(await runRedirects(apply, deps)).toBe(1)
+    expect(store.brands[0].status).toBe('DRAFT')
+    expect(await runRedirects(undo, deps)).toBe(0)
+    expect(store.brands[0].status).toBe('ACTIVE')
+  })
+
+  it('is finished by the next run when it was a page taken off', async () => {
+    const { deps, store } = onePage()
+    loseAnswer(deps, 'ZiEntryStatus')
+    await runRedirects(apply, deps)
+    expect(await runRedirects(apply, deps)).toBe(0)
+    expect(store.redirects.map((r) => r.path)).toEqual(['/pages/zi-brand/atelier'])
+  })
+
+  it('is known to the rollback when it was a redirect, also after another run', async () => {
+    for (const again of [false, true]) {
+      const { deps, store } = onePage()
+      loseAnswer(deps, 'ZiRedirectCreate')
+      expect(await runRedirects(apply, deps)).toBe(1)
+      expect(store.redirects).toHaveLength(1)
+      if (again) expect(await runRedirects(apply, deps)).toBe(0)
+      expect(await runRedirects(undo, deps)).toBe(0)
+      expect(store.redirects).toEqual([])
+      expect(store.brands[0].status).toBe('ACTIVE')
+    }
+  })
+
+  it('is not confused with a change Shopify refused: the rollback changes nothing then', async () => {
+    const { deps, store } = onePage()
+    store.failures.push('error')
+    expect(await runRedirects(apply, deps)).toBe(1)
+    expect(await runRedirects(undo, deps)).toBe(0)
+    expect(store.writes).toEqual([])
+  })
+
+  it('cannot happen unrecorded: when the record cannot be written, nothing is changed', async () => {
+    const { deps, store } = setup(seed())
+    deps.appendLine = async () => {
+      throw new Error('the made-up disk is full')
+    }
+    expect(await runRedirects(apply, deps)).toBe(1)
+    expect(store.writes).toEqual([])
   })
 })
 

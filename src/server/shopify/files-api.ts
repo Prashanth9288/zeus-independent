@@ -24,9 +24,12 @@ export type FetchResponse = { status: number; text(): Promise<string> }
 export type FetchLike = (url: string, init: FetchInit) => Promise<FetchResponse>
 
 export class ShopifyFilesError extends Error {
-  constructor(message: string) {
+  /** True only when it is certain that this request left no usable file in the store, so it may be made again. */
+  readonly nothingMade: boolean
+  constructor(message: string, nothingMade = false) {
     super(message)
     this.name = 'ShopifyFilesError'
+    this.nothingMade = nothingMade
   }
 }
 
@@ -94,8 +97,8 @@ export function createFilesClient(options: {
     throw new ShopifyFilesError('The shop must be exactly <name>.myshopify.com (lower-case letters, digits and hyphens).')
   }
   const token = options.token.trim()
-  if (token === '') throw new ShopifyFilesError('The write token is missing.')
-  if (!TOKEN_SHAPE.test(token)) throw new ShopifyFilesError('The write token is not written the way a token is (visible characters only).')
+  if (token === '') throw new ShopifyFilesError('The write token is missing.', true)
+  if (!TOKEN_SHAPE.test(token)) throw new ShopifyFilesError('The write token is not written the way a token is (visible characters only).', true)
 
   const clean = (text: string): string => redactSecrets(text, [token, options.token])
   const reason = (error: unknown): string => clean(error instanceof Error ? error.message : 'unknown error').slice(0, 200)
@@ -122,10 +125,10 @@ export function createFilesClient(options: {
     }
     const { status } = response
     if (status === 401 || status === 403) {
-      throw new ShopifyFilesError('Shopify refused the write token. It must belong to this shop\'s app and have the write_files permission.')
+      throw new ShopifyFilesError('Shopify refused the write token. It must belong to this shop\'s app and have the write_files permission.', true)
     }
-    if (status === 429) throw new ShopifyFilesError('Shopify asked us to slow down. Try again in a minute.')
-    if (status >= 300 && status < 400) throw new ShopifyFilesError('Shopify answered with a redirect, which is never followed.')
+    if (status === 429) throw new ShopifyFilesError('Shopify asked us to slow down. Try again in a minute.', true)
+    if (status >= 300 && status < 400) throw new ShopifyFilesError('Shopify answered with a redirect, which is never followed.', true)
     if (status !== 200) throw new ShopifyFilesError(`Shopify answered with status ${status}.`)
 
     let body: unknown
@@ -138,7 +141,7 @@ export function createFilesClient(options: {
     if (body.errors !== undefined) {
       const errors = body.errors
       const throttled = Array.isArray(errors) && errors.some((e) => isRecord(e) && isRecord(e.extensions) && e.extensions.code === 'THROTTLED')
-      if (throttled) throw new ShopifyFilesError('Shopify asked us to slow down. Try again in a minute.')
+      if (throttled) throw new ShopifyFilesError('Shopify asked us to slow down. Try again in a minute.', true)
       throw new ShopifyFilesError(`Shopify reported an error: ${said(errors) || 'no details'}`)
     }
     if (!isRecord(body.data)) throw new ShopifyFilesError('Shopify\'s answer held no data.')
@@ -216,7 +219,7 @@ export function createFilesClient(options: {
       })
       const payload = isRecord(data.fileCreate) ? data.fileCreate : {}
       const refusal = said(payload.userErrors)
-      if (refusal) throw new ShopifyFilesError(`Shopify refused the file: ${refusal}`)
+      if (refusal) throw new ShopifyFilesError(`Shopify refused the file: ${refusal}`, true)
       const files = Array.isArray(payload.files) ? payload.files : []
       const file = isRecord(files[0]) ? files[0] : null
       if (!file || typeof file.id !== 'string' || !MEDIA_IMAGE_ID.test(file.id)) {
@@ -230,7 +233,10 @@ export function createFilesClient(options: {
       const attempts = waiting.attempts ?? DEFAULT_ATTEMPTS
       const delayMs = waiting.delayMs ?? DEFAULT_DELAY_MS
       for (let attempt = 1; attempt <= attempts; attempt += 1) {
-        const data = await admin(POLL, { id })
+        // The file exists by now, so no failure of this question may say that nothing was made.
+        const data = await admin(POLL, { id }).catch((error: unknown) => {
+          throw new ShopifyFilesError(reason(error))
+        })
         const node = isRecord(data.node) ? data.node : null
         if (!node) throw new ShopifyFilesError('Shopify has no such file.')
         if (node.fileStatus === 'READY') {
@@ -242,7 +248,7 @@ export function createFilesClient(options: {
         }
         if (node.fileStatus === 'FAILED') {
           const why = said(node.fileErrors)
-          throw new ShopifyFilesError(`Shopify could not process the file${why ? `: ${why}` : '.'}`)
+          throw new ShopifyFilesError(`Shopify could not process the file${why ? `: ${why}` : '.'}`, true)
         }
         if (attempt < attempts) await sleep(delayMs)
       }

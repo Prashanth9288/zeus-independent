@@ -122,14 +122,18 @@ def resolve_shop(environ: Mapping[str, str], live: bool) -> tuple[str, str]:
     """(shop, token). The live store is named even for a dev run, so that it can be told apart."""
     get = lambda name: (environ.get(name) or "").strip()  # noqa: E731
     live_shop = get("SHOPIFY_SHOP")
-    shop = live_shop if live else get("SHOPIFY_DEV_SHOP")
+    shop_name = "SHOPIFY_SHOP" if live else "SHOPIFY_DEV_SHOP"
+    shop = get(shop_name)
     token_name = "SHOPIFY_LIVE_WRITE_TOKEN" if live else "SHOPIFY_DEV_WRITE_TOKEN"
     if not live_shop or not shop:
         raise BadInput("SHOPIFY_SHOP and SHOPIFY_DEV_SHOP name the live and the dev store; both are needed")
-    try:
-        shop_domain(shop)
-    except BadShopDomain as error:
-        raise BadInput(str(error)) from error
+    # Both are checked on every run: a live name written another way (https://, a capital letter) would never equal the dev
+    # name, and the check below would pass although both are the same shop.
+    for name in ("SHOPIFY_SHOP", shop_name):
+        try:
+            shop_domain(get(name))
+        except BadShopDomain as error:
+            raise BadInput(f"{name} must be exactly <name>.myshopify.com, in lower case") from error
     if not live and shop == live_shop:
         raise BadInput("SHOPIFY_DEV_SHOP names the live store. The live store is changed only with --live")
     if not get(token_name):
@@ -147,7 +151,7 @@ def read_record(path: Path) -> list[dict]:
 
 
 def still_off(steps: list[dict], shop: str) -> dict[str, dict]:
-    """The records this script took off in ``shop`` and has not put back."""
+    """The records this script took off, or tried to, in ``shop`` and has not put back."""
     off: dict[str, dict] = {}
     for step in steps:
         if step.get("shop") != shop:
@@ -223,8 +227,9 @@ def _archive(args, environ, transport, sleep, say) -> int:
     _can_note(record)
 
     def take_off(item: dict) -> None:
-        admin.set_status(item["id"], "DRAFT")
+        # Noted first: Shopify can carry the change out while its answer is lost, and --undo must know about it.
         _note(record, {"shop": shop, "action": "off", **item})
+        admin.set_status(item["id"], "DRAFT")
 
     done, failed = _each(work, take_off, say)
     for handle in fixed:
@@ -240,11 +245,15 @@ def _undo(args, environ, transport, sleep, say) -> int:
     off = list(still_off(read_record(args.undo), shop).values())
     if not args.apply:
         for item in off:
-            say(f"would publish {item['handle']} again")
+            say(f"would publish {item['handle']} again, if it is off")
         say(f"dry run: {len(off)} records. Add --apply to publish them again.")
         return 0
     _can_note(args.undo)
     admin = Admin(shop, token, transport, sleep)
+    # A record that is on now was never taken off, or a person put it back: either way there is nothing to undo.
+    on = {row["id"] for kind in {item["type"] for item in off} for row in admin.records(kind)
+          if ((row.get("capabilities") or {}).get("publishable") or {}).get("status") == "ACTIVE"}
+    off = [item for item in off if item["id"] not in on]
 
     def put_back(item: dict) -> None:
         admin.set_status(item["id"], "ACTIVE")

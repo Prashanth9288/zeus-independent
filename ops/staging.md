@@ -28,15 +28,11 @@ Shopify store's write token, the email key unless the owner chose to enter it (A
 
 ## Node version (AP-5)
 
-The team runs Node **22.23.5** until the owner answers AP-5, then **22.24.0**. `/api/health` accepts that version or
-any later 22.x (Vercel offers only the major version, 22.x, and rolls patches itself) and answers 503 on anything else.
-Raising the minimum after AP-5 is one line: `MIN_NODE` in `src/app/api/health/health.ts`.
-
-**Found while building this (for the owner):** Vercel takes the Node version from `engines.node` in `package.json`,
-and that wins over the project setting. Ours reads `^22.23.5 || ^24.22.3 || >=26.13.1`, which Vercel can map to
-**Node 26**, not 22. Before the first deploy, `package.json` needs `"node": "22.x"` (or the owner's choice) in its own
-tiny pull request (`package.json` is a shared file). Until then `/api/health` would answer 503 `wrong-node`, which is
-the check doing its job. `vercel.json` has no Node setting.
+The owner chose Node **22.24.0** on 28 Dec 2026 (AP-5). `package.json` asks for `^22.24.0`, GitHub's checks run
+22.24.0, and `/api/health` accepts 22.24.0 or any later 22.x (Vercel offers only the major version, 22.x, and rolls
+patches itself) and answers 503 on anything else. Vercel takes the Node version from `engines.node`, which now maps to
+22.x (before this it could have mapped to Node 26). Each person installs Node 22.24.0 on their own computer; until then
+`pnpm install` only warns.
 
 ## Settings the owner enters in Vercel (names only)
 

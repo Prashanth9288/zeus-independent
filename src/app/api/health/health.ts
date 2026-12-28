@@ -2,9 +2,9 @@
 // the reply says only whether all is well: no version number, no setting, and no database call that a stranger could
 // use to load the database. The exact Node version goes only to the host's log, and only when it is wrong.
 
-// The oldest supported Node. The team runs 22.23.5 until the owner answers AP-5, then 22.24.0: change this one line.
+// The oldest supported Node: 22.24.0, the owner's answer to AP-5 (28 Dec 2026).
 // Vercel offers only the major version (22.x) and rolls patches itself, so any later 22.x is accepted too.
-export const MIN_NODE = '22.23.5'
+export const MIN_NODE = '22.24.0'
 
 const VERSION = /^v?(\d+)\.(\d+)\.(\d+)$/
 
