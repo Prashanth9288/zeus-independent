@@ -87,7 +87,15 @@ optional fields), so the signature did not change.
 **Brand page (A-2.4).** The address holds the choices: `?q=` search, `?collection=`, `?for=men|ladies`,
 `?status=in_production|discontinued`, `?page=`. All of them go to `getBrandPage`. A card link opens the watch in Person B's
 `WatchSheet` over the brand page (an intercepting route, `brands/[brand]/@sheet`); the same address loaded directly is the
-watch page. Asked of Person B: `WatchCard` holds no size, estimate or market note, so cards show none yet (PUB-5).
+watch page.
+
+- **A card (PRD PUB-5)** shows the photo with its credit, the name, the reference, the size (`caseDiameterMm`, or else
+  `caseDiameterText`), the market chip and the estimate line of `WatchCard.marketNote`, in the words of Person B's watch page
+  (a test keeps them equal). The line gives the basis, the date and the first web link to a source; a note without a date or
+  a web link shows neither chip nor estimate. When `underRetailLine` answers, the card says "Under retail" in place of both.
+- **Ladies and Men** are shown only when `BrandPage.audiences` holds them (AP-17); both are shown when it is missing.
+- **Page weight (AP-17):** the first view of a brand page stays under 100 KB without scripts and images, and its scripts under
+  180 KB (`tests/e2e/pages/quality.spec.ts`, against a production build).
 
 ### Search-engine builders (`@/lib/seo`, A-2.5)
 
@@ -237,7 +245,7 @@ link is new or changed), so a photo whose link has died can still be taken down.
 | | |
 |---|---|
 | Who | as for take-down: a signed-in owner or editor. Nobody signed in: **401**. Sales or system user: **403**. The caller is judged before the body is read. |
-| Request | `multipart/form-data` (else **415**) with `brandId`, `alt`, `credit`, `sourceUrl` and either `file` or `address` (both or neither: **400**). A picture over 9 MB: **413**. |
+| Request | `multipart/form-data` (else **415**) with `brandId`, `alt`, `credit`, `sourceUrl` and either `file` or `address` (both or neither: **400**). A picture over 9 MB: **413**; the bytes are counted as they arrive, so a request without a length stops at the limit too. |
 | Reply 200 | `{ "ok": true, "url": "https://cdn.shopify.com/..." }`. No record is written: the screen puts the link into the form and the editor's Save stores it. |
 | Reply 404 | no brand with that number |
 | Reply 422 | the upload service's reason (A-2.6): missing credit, not a picture, an address that is not public https, and so on |
@@ -315,6 +323,10 @@ Stand-in from A-1.3 (`src/collections/Images.ts`), finished by A-1.7. Person B's
 - **No delete, for anyone.** A take-down sets `permission` to `removed_on_request` and keeps the record. A photo with a
   removed permission is never returned by a page-data function.
 - Read needs the role action `catalogue:read`, create and update need `catalogue:write` (`src/access/roles.ts`).
+- **Only the owner clears a photo** (issue 120). From an editor or the importer's account a new photo is stored as
+  `not_cleared`, whatever was sent. An editor may take a photo down or set it back to `not_cleared`; the importer's account
+  may only do the second. Once a photo is `removed_on_request`, only the owner changes its state. A refused value is
+  dropped without an error and the stored state stays, so a caller that must know reads the saved record.
 - Pixels are never stored: only the link, the credit and the permission state.
 - `relationTo` is cast once in the file because `payload-types.ts` does not know `watches` and `brands` until B-1.3
   regenerates it; A-1.7 removes the cast.

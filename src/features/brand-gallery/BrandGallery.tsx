@@ -104,8 +104,9 @@ export function BrandGallery({ page, query = {}, lang = DEFAULT_LANGUAGE }: { pa
             </nav>
           ) : null}
 
+          {/* Ladies and Men only when the brand has a watch marked that way (AP-17); both when that is not known. */}
           <nav aria-label={words.filtersLabel} className="zi:flex zi:flex-wrap zi:gap-2">
-            {(['ladies', 'men'] as const).map((audience) => (
+            {(page.audiences ?? (['ladies', 'men'] as const)).map((audience) => (
               <Choice
                 key={audience}
                 href={choose({ audience: query.audience === audience ? undefined : audience })}
