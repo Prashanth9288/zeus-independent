@@ -182,6 +182,30 @@ def test_two_watches_with_one_reference_are_a_conflict(tmp_path):
     assert outcome.diff["conflicts"][0]["reason"] == "more than one watch has this reference"
 
 
+def photo_lines(outcome):
+    return [json.loads(line) for line in (outcome.folder / "photos.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def test_the_photos_of_a_matched_watch_name_that_watch(tmp_path):
+    # Issue 95, point 4: the watch keeps its old handle, so a photo under the new one could never be recorded.
+    fake = server()
+    fake.seed("watches", [{"id": 50, "handle": "old-shopify-name", "brand": 7, "reference": "sa 1", "title": "Sample One"}])
+    photos = photo_lines(go(fake, tmp_path))
+    assert {p.get("watch") for p in photos if p["handle"] == "sample-atelier-sa-1"} == {"old-shopify-name"}
+    assert all("watch" not in p for p in photos if p["handle"] != "sample-atelier-sa-1")
+
+
+@pytest.mark.parametrize("already_here", [
+    [{"handle": "a", "brand": 7, "reference": "SA-1"}, {"handle": "b", "brand": 7, "reference": "SA1"}],
+    [{"handle": "sample-atelier-sa-1", "brand": 99, "reference": "XX-1"}],
+], ids=["two watches with this reference", "a watch of another brand"])
+def test_photos_without_one_sure_watch_are_not_listed_for_copying(tmp_path, already_here):
+    fake = server()
+    fake.seed("watches", already_here)
+    photos = photo_lines(go(fake, tmp_path))
+    assert photos and "sample-atelier-sa-1" not in {p["handle"] for p in photos}
+
+
 def test_nothing_is_written_until_the_run_is_approved(tmp_path):
     fake = server()
     outcome = go(fake, tmp_path)
