@@ -85,10 +85,18 @@ def _model_name(item: dict) -> str:
     return _plain(str(item.get("modelKey") or "").rsplit("--", 1)[-1]) if item.get("brand") in MODEL_BRANDS else ""
 
 
+# Any sign, code or name of money that is not the US dollar. TRY only in capitals: "try" is a word.
+_OTHER_MONEY = re.compile(
+    "[\u20ac\u00a3\u00a5\u20a3\u20b9\u20a9\u20bd\u20ba\u0e3f\u20ab\u20aa]|(?<![a-z])(?!usd?\\$)[a-z]{1,3}\\$|(?-i:TRY)|(?<![a-z])(?:"
+    "aed|aud|bhd|brl|cad|chf|cny|czk|dkk|eur|gbp|hkd|huf|idr|ils|inr|jpy|krw|kwd|mxn|myr|nok|ntd|nzd|php|pln|qar|rmb|rub|"
+    "sar|sek|sfr|sgd|thb|twd|vnd|zar|australian|canadian|hong kong|new zealand|singapore|euros?|francs?|pounds?|yen"
+    ")(?![a-z])", re.IGNORECASE)
+
+
 def _usd(text: str) -> int | float | None:
-    """The amount, only when the price says it is in US dollars."""
+    """The amount, only when the price says it is in US dollars and names no other money."""
     text = text.strip()
-    if not (re.search(r"\bUSD\b", text) or re.match(r"(?:US)?\$\s*\d", text)):
+    if _OTHER_MONEY.search(text) or not (re.search(r"\bUSD\b", text) or re.match(r"(?:US)?\$\s*\d", text)):
         return None
     try:
         amount = float(clean_number(text))

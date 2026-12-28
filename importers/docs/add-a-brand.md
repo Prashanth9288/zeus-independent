@@ -147,6 +147,9 @@ retail_currency = "CHF"
 `water_resistance_m`, `complications`, `limited_to`, `year_introduced`, `year_discontinued`, `year_text`,
 `edition_type`, `production_status`, `audience`, `retail_price_original`, `retail_price_as_of_text`.
 
+A measure is changed to the unit of its field: `10 bar` is stored as 100 (metres), `8 days` as 192 (hours) and `40,5 mm` as
+40.5. A value in any other unit is left out and listed in `exceptions.csv`.
+
 `[constants]` may set the same value on every watch: `retail_currency`, `collection`, `case_material`, `strap`,
 `movement`, `audience`, `production_status`, `edition_type`. A brand's own words (description, story and the like) are
 never copied.
@@ -232,4 +235,5 @@ This only writes the list. Uploading is a separate command with its own approval
 | `failed` with a daily limit message | run again tomorrow |
 | `PAYLOAD_SYSTEM_API_KEY is not set` | the command has no `--env-file ../.env`, or the file has no key |
 | `saved pages are for a trial` | `ZI_SERVER_URL` points at an admin on another computer |
-| no watches found | the selectors do not match, or the page is built by JavaScript |
+| `failed` with `no usable watch was found` | the selectors do not match, the site has changed, or the page is built by JavaScript |
+| `not an https page of this brand's own site` in `exceptions.csv` | a link leads to another site and was not read, so the run calls nothing missing |

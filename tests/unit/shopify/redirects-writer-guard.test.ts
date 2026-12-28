@@ -62,6 +62,14 @@ describe('the redirect script and the live store', () => {
     )
   })
 
+  // Issue 95, point 1: written this way, the live name never equals the dev name, even when both are the same shop.
+  it.each(['https://made-up-dev.myshopify.com', 'Made-Up-Dev.myshopify.com', 'made-up-dev.myshopify.com/', 'made-up-dev'])(
+    'refuses every run when the live shop is written as %j, because the two names could not be compared',
+    (written) => {
+      expect(code(() => resolveRedirectTarget({ live: false, apply: true }, { ...env, SHOPIFY_SHOP: written }))).toBe('bad-shop')
+    },
+  )
+
   it('sends the token only to that shop, follows no redirect, and never prints it', async () => {
     const { store, fetch } = fakeStore({
       brands: [{ id: 'gid://shopify/Metaobject/1', handle: 'atelier', status: 'ACTIVE' }],

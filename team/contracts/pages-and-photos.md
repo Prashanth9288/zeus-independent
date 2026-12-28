@@ -61,6 +61,13 @@ export async function getRates(): Promise<Rate[]> // one Rate per currency: the 
 - `runFxFetch(): Promise<Rate[]>` in `src/server/fx/index.ts` is the one function B-3.3's scheduler route calls. It
   stores the dated rows and returns the latest rate of every currency; a rate that run did not confirm is returned as
   stale. It throws, and touches nothing, while no rate source is approved (AP-21).
+- The source is the European Central Bank's daily file (`src/server/fx/ecb.ts`; the owner's yes of 26 December 2026,
+  AP-21). It writes units for one euro; we store units for one US dollar, so every figure is worked out. The bank asks
+  to be named as the source and that a worked-out figure is said to be one: the line under a converted price does both
+  and calls the price approximate. The bank publishes around 16:00 Central European Time on working days, so at a
+  weekend the date stays Friday's and the rate is not stale.
+- `OFFERED_CURRENCIES` (`@/domain/currency`) is the fixed list of every currency a visitor may be offered, US dollars
+  first. `offeredRates()` keeps only these; Person B's enquiry click accepts the same list.
 
 ### underRetailLine (`@/features/brand-gallery`)
 
@@ -330,8 +337,11 @@ file names, not the export names). If B-1.3 needs different ones, ask through an
 - **Command.** `pnpm tsx src/server/shopify/redirects.ts --export data/export/<date> --extract <folder>` with `--out`,
   `--baseline`, `--apply`, `--live`, `--record`; or `--rollback <record file>`. Without `--apply` it makes no request. It
   writes to the dev store unless `--live` is given, and needs `SHOPIFY_SHOP` named either way so a live store typed into the
-  dev setting is refused. The app behind the write token needs read and write on metaobjects, content (pages) and online
+  dev setting is refused. Both names must be exactly `<name>.myshopify.com`, in lower case, on every run. The app behind the write token needs read and write on metaobjects, content (pages) and online
   store navigation (redirects).
+- **Record.** Every change is written to the record file before it is made (`page-off`, `redirect-planned`), because
+  Shopify can carry out a change whose answer is lost. `--rollback` therefore looks at the store first: it publishes only the
+  recorded pages that are off, and removes only the redirects it made or asked for.
 - **Proposed: the extract's shape (asked of Person B, B-1.12).** A folder with `brands.jsonl` and `watches.jsonl`, one
   object per line with the data model's field names: `handle`, `sourceHandle`, `status`; a watch also `brand` (the brand's
   `handle`) and `shopifySource`. Not agreed yet.
@@ -349,7 +359,8 @@ python -m zi_importers.migrate.archive_metaobjects --undo <record file> --apply 
 ```
 
 "Archive" here means **unpublish** (status draft); nothing is deleted. That meaning is Person A's proposal. It stops if
-the store holds a `zi_` record the export does not, or if it cannot write its record file.
+the store holds a `zi_` record the export does not, or if it cannot write its record file. The two shop names, the record
+and `--undo` work as they do for the redirect script above.
 
 ## Addresses in other languages (A-6.8)
 

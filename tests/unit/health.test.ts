@@ -12,16 +12,16 @@ afterEach(() => {
 })
 
 describe('the Node version check', () => {
-  it('starts at the team version until the owner answers AP-5', () => {
-    expect(MIN_NODE).toBe('22.23.5')
+  it('is Node 22.24.0, the version the owner chose on 28 Dec 2026 (AP-5)', () => {
+    expect(MIN_NODE).toBe('22.24.0')
   })
 
   it('accepts the minimum and any later 22.x', () => {
-    for (const v of ['22.23.5', '22.23.6', '22.24.0', '22.30.1', 'v22.24.0']) expect(nodeIsSupported(v), v).toBe(true)
+    for (const v of ['22.24.0', '22.24.1', '22.25.0', '22.30.1', 'v22.24.0']) expect(nodeIsSupported(v), v).toBe(true)
   })
 
   it('refuses an older 22.x, another major version and anything that is not a version', () => {
-    for (const v of ['22.23.4', '22.22.9', '20.19.0', '20.30.0', '24.22.3', '24.30.0', '26.13.1', '26.23.5', '23.0.0', '', 'abc', '22', '22.23', '22.x.1']) {
+    for (const v of ['22.23.5', '22.23.9', '22.23.4', '22.22.9', '20.19.0', '20.30.0', '24.22.3', '24.30.0', '26.13.1', '26.23.5', '23.0.0', '', 'abc', '22', '22.23', '22.x.1']) {
       expect(nodeIsSupported(v), v).toBe(false)
     }
   })

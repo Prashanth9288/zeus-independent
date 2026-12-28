@@ -53,6 +53,20 @@ def test_a_photo_without_a_credit_a_source_or_an_https_address_is_left_out(tmp_p
     assert listed(tmp_path) == [] and "left out 1" in capsys.readouterr().out
 
 
+def test_a_photo_that_two_watches_share_is_listed_for_both(tmp_path):
+    # Issue 95, point 16: the second watch comes in a later run, when the address is already in the list.
+    out = str(tmp_path / "photos")
+    folder = run_folder(tmp_path, [photo(0)])
+    photo_copy.main(["--run", str(folder), "--out", out])
+    with (folder / "records.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"handle": "sample-atelier-sa-2", "title": "Sample Two"}) + "\n")
+    with (folder / "photos.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(photo(0, handle="sample-atelier-sa-2")) + "\n")
+    photo_copy.main(["--run", str(folder), "--out", out])
+    photo_copy.main(["--run", str(folder), "--out", out])
+    assert [line["handle"] for line in listed(tmp_path)] == ["sample-atelier-sa-1", "sample-atelier-sa-2"]
+
+
 def test_a_folder_that_is_not_a_run_is_refused(tmp_path, capsys):
     assert photo_copy.main(["--run", str(tmp_path), "--out", str(tmp_path / "photos")]) == 1
     assert "stopped" in capsys.readouterr().err
@@ -65,7 +79,8 @@ def copied_file(tmp_path, *lines):
 
 
 COPY = {"handle": "sample-atelier-sa-1", "url": "https://cdn.shopify.com/s/files/1/a.jpg", "alt": "Sample One",
-        "credit": "Sample Atelier", "sourceUrl": "https://img.example.com/0.jpg", "permission": "cleared", "position": 0}
+        "credit": "Sample Atelier", "sourceUrl": "https://img.example.com/0.jpg", "permission": "cleared", "position": 0,
+        "shop": "made-up-live.myshopify.com"}
 
 
 def catalogue():
@@ -74,9 +89,9 @@ def catalogue():
     return fake
 
 
-def record(fake, path, *extra):
+def record(fake, path, *extra, shop=COPY["shop"]):
     client = PayloadClient("http://localhost:3000", "test-key", transport=fake, sleep=lambda _: None)
-    return photo_copy.main(["--record", str(path), *extra], client=client)
+    return photo_copy.main(["--record", str(path), *(["--shop", shop] if shop else []), *extra], client=client)
 
 
 def test_recording_is_a_dry_run_unless_apply(tmp_path, capsys):
@@ -94,3 +109,34 @@ def test_each_copied_photo_becomes_one_row_of_its_watch(tmp_path):
     assert {key: row[key] for key in ("watch", "brand", "url", "sourceUrl", "permission", "credit")} == {
         "watch": 5, "brand": 7, "url": COPY["url"], "sourceUrl": COPY["sourceUrl"], "permission": "cleared",
         "credit": "Sample Atelier"}
+
+
+def test_a_copy_in_another_store_is_never_recorded(tmp_path, capsys):
+    # Issue 95, point 3: copies in the dev store and in the live store are written to the same file.
+    fake = catalogue()
+    dev = {**COPY, "shop": "made-up-dev.myshopify.com", "sourceUrl": "https://img.example.com/1.jpg"}
+    unnamed = {key: value for key, value in COPY.items() if key != "shop"}
+    assert record(fake, copied_file(tmp_path, dev, COPY, unnamed), "--apply") == 0
+    assert [row["sourceUrl"] for row in fake.docs("images")] == [COPY["sourceUrl"]]
+    assert "left out 2" in capsys.readouterr().out
+
+
+def test_a_file_with_nothing_from_the_named_store_is_an_error(tmp_path, capsys):
+    fake = catalogue()
+    assert record(fake, copied_file(tmp_path, COPY), "--apply", shop="made-up-dev.myshopify.com") == 1
+    assert fake.docs("images") == [] and "made-up-live.myshopify.com" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("shop", [None, "https://made-up-live.myshopify.com", "Made-Up-Live.myshopify.com"])
+def test_recording_needs_the_store_written_plainly(tmp_path, shop):
+    fake = catalogue()
+    assert record(fake, copied_file(tmp_path, COPY), "--apply", shop=shop) == 1
+    assert fake.docs("images") == []
+
+
+def test_a_photo_is_listed_under_the_watch_the_run_matched(tmp_path):
+    # Issue 95, point 4: the watch keeps the name it had, so that is the name the copy has to carry.
+    folder = run_folder(tmp_path, [photo(0, handle="old-shopify-name", record="sample-atelier-sa-1")])
+    photo_copy.main(["--run", str(folder), "--out", str(tmp_path / "photos")])
+    (line,) = listed(tmp_path)
+    assert (line["handle"], line["alt"]) == ("old-shopify-name", "Sample One, reference SA-1")
