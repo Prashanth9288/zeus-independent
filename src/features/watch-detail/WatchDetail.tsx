@@ -71,7 +71,7 @@ export function specRows(w: WatchDetailData): Spec[] {
     ['Power reserve', w.powerReserveH === null ? null : `${w.powerReserveH} hours`],
     ['Water resistance', w.waterResistanceM === null ? null : `${w.waterResistanceM} m`],
     ['Complications', w.complications],
-    ['Edition', w.limitedTo === null ? null : `Limited to ${w.limitedTo} pieces`],
+    ['Edition', w.limitedTo === null ? null : `Limited to ${w.limitedTo} ${w.limitedTo === 1 ? 'piece' : 'pieces'}`],
     ['Years', years],
   ]
   return rows
