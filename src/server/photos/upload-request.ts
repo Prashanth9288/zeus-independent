@@ -65,19 +65,44 @@ export function plainFileName(name: string): string {
   return `${plain(name.slice(0, dot)) || 'photo'}.${name.slice(dot + 1).replace(/[^A-Za-z0-9]/g, '')}`
 }
 
+/**
+ * The form in the body, or 'too large' as soon as more than MAX_BODY_BYTES have arrived. The bytes are counted because a
+ * request sent in pieces has no Content-Length (issue 121). Throws when the body is not a readable form.
+ */
+async function readForm(request: Request): Promise<FormData | 'too large'> {
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) return 'too large'
+  let size = 0
+  const counted = request.body?.pipeThrough(
+    new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+      transform(piece, controller) {
+        size += piece.byteLength
+        // An error here also stops the sender: nothing more is read.
+        if (size > MAX_BODY_BYTES) controller.error(new Error('too large'))
+        else controller.enqueue(piece)
+      },
+    }),
+  )
+  try {
+    return await new Response(counted, { headers: { 'content-type': request.headers.get('content-type') ?? '' } }).formData()
+  } catch (error) {
+    if (size > MAX_BODY_BYTES) return 'too large'
+    throw error
+  }
+}
+
 async function upload(request: Request, deps: PhotoUploadDeps): Promise<Response> {
   const user = await deps.authenticate(request.headers)
   if (!user) return refuse(401, 'Sign in to upload a photo.')
   if (!canUploadPhotos(user.role)) return refuse(403, 'Only an owner or an editor can upload a photo.')
 
   if (!isMultipart(request.headers.get('content-type'))) return refuse(415, 'Send the photo as a form.')
-  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) return refuse(413, TOO_LARGE)
-  let form: FormData
+  let form: FormData | 'too large'
   try {
-    form = await request.formData()
+    form = await readForm(request)
   } catch {
     return refuse(400, 'The upload could not be read. Try again.')
   }
+  if (form === 'too large') return refuse(413, TOO_LARGE)
 
   const brandId = wholeNumber(form.get('brandId'))
   if (brandId === null) return refuse(400, 'brandId must be a whole number from 1 up.')
