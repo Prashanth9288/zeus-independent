@@ -47,6 +47,9 @@ section and the code ever differ.
 | `UNVERIFIED_MARKER` | After a brand story not checked against a source | The guide's own words |
 | `MODEL_SCOPE_LABEL` | After an estimate that covers every version of a model | The guide's own words |
 | `TRUST_PROMISES` | Footer promises about the business | The two sentences the owner approved (AP-17); counsel reviews them before Phase 3 (see below) |
+| `INTERNATIONAL_TERMS_STATUS` | Nowhere: it decides whether the quote link adds the terms line (B-6.3) | `draft`: waiting for the accountant (AP-40) and counsel (AP-25) |
+| `QUOTE_TERMS_LINE_DRAFT` | Nowhere yet: added to the 'Get a quote' WhatsApp message only once the status is approved | DRAFT, not approved (AP-40) |
+| `INTERNATIONAL_TERMS_FAQ_DRAFT` | Nowhere yet: the FAQ on payment, shipping, duties and delivery country | DRAFT, not approved (AP-40) |
 
 The sentences:
 
@@ -57,6 +60,17 @@ The sentences:
 - `UNDATED_PRICE`: "date not recorded"
 - `UNVERIFIED_MARKER`: "unverified"
 - `MODEL_SCOPE_LABEL`: "for this model in all versions"
+- `INTERNATIONAL_TERMS_STATUS`: "draft"
+- `QUOTE_TERMS_LINE_DRAFT`: "Please also tell me how I can pay, how the watch is sent insured to my country, and which import duties and taxes I would pay."
+- `INTERNATIONAL_TERMS_FAQ_DRAFT` (four questions, each with its answer):
+  - "How do I pay for a watch?" "By bank transfer, only to the account in our registered business name that your written quote shows, or through an escrow service that we both agree to in writing. We never change our bank details by message and we never send a payment or escrow link: before you pay, confirm the details by calling the number shown on this site. We send the watch once your payment has cleared."
+  - "How is the watch sent?" "By an insured carrier. Your written quote names the carrier, the insurance and the shipping cost."
+  - "Who pays import duties and taxes?" "The buyer pays any import duties, taxes and customs fees charged in the delivery country, usually to the carrier or to customs on delivery. They are not part of the quoted price unless your written quote says so."
+  - "Which countries do you deliver to?" "We deliver only to the country named in your written quote, to the buyer’s own address there. We cannot send to every country; ask us on WhatsApp before you decide."
+
+**International selling terms (B-6.3) are a DRAFT.** They wait for the accountant (AP-40) and counsel (AP-25); no
+page shows them and the quote link does not send them. The accountant's questions on them (IT1-IT10) are in
+`ops/legal/international-terms.md`.
 
 **Footer promises.** On 26 December 2026 the owner approved two sentences, word for word (AP-17; **the owner confirms
 this text before sending the pack**). They go into `TRUST_PROMISES` in `src/features/legal/wording.ts` and the footer
@@ -219,7 +233,8 @@ watches are held before a sale (in India or abroad), and how buyers abroad pay.
 ## 8. What is not in this pack
 
 - The per-photo rights report (B-3.5) follows when it is built.
-- International selling terms (B-6.3) and the WhatsApp Business API (B-6.1) come later and may need their own review.
+- The WhatsApp Business API (B-6.1) comes later and may need its own review. The international selling terms (B-6.3)
+  are quoted in section 2 as a DRAFT; their own questions for the accountant are in `ops/legal/international-terms.md`.
 - No real customer's details appear anywhere in this pack.
 
 ## 9. Where each fact comes from
