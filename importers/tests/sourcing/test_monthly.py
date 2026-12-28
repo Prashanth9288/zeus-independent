@@ -6,10 +6,11 @@ import json
 import shutil
 from pathlib import Path
 
+import pytest
 from fake_payload import FakePayload
 
 from zi_importers import config, monthly, runner
-from zi_importers.common.payload_client import PayloadClient
+from zi_importers.common.payload_client import PayloadClient, PayloadError
 
 SITE = Path(__file__).resolve().parent / "samples" / "site"
 SAMPLE = Path(__file__).resolve().parents[2] / "configs" / "sample-atelier.toml"
@@ -28,9 +29,9 @@ def client(fake):
 
 def first_month(fake, tmp_path):
     outcome = runner.run(config.load_config(SAMPLE), client=client(fake), saved=SITE, runs_dir=tmp_path / "runs",
-                         now="2026-12-01T00:00:00.000Z")
+                         now=lambda: "2026-12-01T00:00:00.000Z")
     fake.collections["import-runs"][-1]["status"] = "approved"
-    runner.apply_run(outcome.run_id, client=client(fake), runs_dir=tmp_path / "runs", now="2026-12-01T00:00:00.000Z")
+    runner.apply_run(outcome.run_id, client=client(fake), runs_dir=tmp_path / "runs", now=lambda: "2026-12-01T00:00:00.000Z")
 
 
 def later_snapshot(tmp_path):
@@ -59,7 +60,7 @@ def configs(tmp_path):
 
 def check(fake, tmp_path, saved):
     return monthly.check(configs(tmp_path), client=client(fake), runs_dir=tmp_path / "runs",
-                         reports_dir=tmp_path / "monthly", saved=saved, now="2027-01-01T00:00:00.000Z")
+                         reports_dir=tmp_path / "monthly", saved=saved, now=lambda: "2027-01-01T00:00:00.000Z")
 
 
 def test_new_discontinued_and_changed_watches_are_flagged(tmp_path):
@@ -91,3 +92,26 @@ def test_a_blocked_brand_is_named_and_the_exit_code_says_so(tmp_path):
     shutil.copy(SITE.parent / "bot_check_cloudflare.html", saved / "sample-atelier" / "one.html")
     report, code = check(fake, tmp_path, saved)
     assert report["brands"][0]["status"] == "blocked" and report["needs_owner_data"] == ["sample-atelier"] and code == 3
+
+
+@pytest.mark.parametrize("error", [PayloadError("Payload answered 500"), KeyError("a made-up slip")])
+def test_an_error_in_one_brand_does_not_stop_the_others(tmp_path, monkeypatch, error):
+    # Issue 95, point 13: the month's report was never written.
+    fake, real = server(), runner.run
+
+    def run(brand, **options):
+        if brand.brand == "another-atelier":
+            raise error
+        return real(brand, **options)
+
+    monkeypatch.setattr(runner, "run", run)
+    folder = configs(tmp_path)
+    text = SAMPLE.read_text(encoding="utf-8").replace('brand = "sample-atelier"', 'brand = "another-atelier"')
+    (folder / "another-atelier.toml").write_text(text, encoding="utf-8")
+    (folder / "odd-setting.toml").write_text(text.replace('credit = "Sample Atelier"', "hosts = 5"), encoding="utf-8")
+    report, code = monthly.check(folder, client=client(fake), runs_dir=tmp_path / "runs", reports_dir=tmp_path / "monthly",
+                                 saved=later_snapshot(tmp_path), now=lambda: "2027-01-01T00:00:00.000Z")
+    assert [(b["brand"], b["status"]) for b in report["brands"]] == [
+        ("another-atelier", "failed"), ("odd-setting", "failed"), ("sample-atelier", "pending_approval")]
+    assert str(error) in report["brands"][0]["message"] and report["brands"][0]["run_id"] is None and code == 1
+    assert (tmp_path / "monthly" / "2027-01.json").is_file()
