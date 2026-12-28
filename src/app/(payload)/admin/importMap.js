@@ -7,6 +7,7 @@ import { TwoFactor as TwoFactor_ec5ad3e68a8d3607f431737845532f4c } from '../../.
 import { TwoFactorSignIn as TwoFactorSignIn_ec5ad3e68a8d3607f431737845532f4c } from '../../../components/admin/TwoFactor'
 import { StaleReport as StaleReport_392630f6b03530e71a398500bed7c8ab } from '../../../components/admin/StaleReport'
 import { MarketQueue as MarketQueue_c49666b1cb9eac78c2c4e20ceb5961cf } from '../../../components/admin/MarketQueue'
+import { PhotoRights as PhotoRights_a288a35a0acfa829745736b0376ce069 } from '../../../components/admin/PhotoRights'
 import { CollectionCards as CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1 } from '@payloadcms/next/rsc'
 
 /** @type import('payload').ImportMap */
@@ -20,5 +21,6 @@ export const importMap = {
   "/components/admin/TwoFactor#TwoFactorSignIn": TwoFactorSignIn_ec5ad3e68a8d3607f431737845532f4c,
   "/components/admin/StaleReport#StaleReport": StaleReport_392630f6b03530e71a398500bed7c8ab,
   "/components/admin/MarketQueue#MarketQueue": MarketQueue_c49666b1cb9eac78c2c4e20ceb5961cf,
+  "/components/admin/PhotoRights#PhotoRights": PhotoRights_a288a35a0acfa829745736b0376ce069,
   "@payloadcms/next/rsc#CollectionCards": CollectionCards_f9c02e79a4aed9a3924487c0cd4cafb1
 }
