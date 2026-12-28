@@ -53,6 +53,8 @@ def test_defaults_are_polite(tmp_path):
         (('title = "h1"', 'title = "h1"\nunder_retail = ".badge"'), "under_retail"),
         (('title = "h1"', 'title = "h1"\nretail_price_original = ".p"'), "retail_currency"),
         (('title = "h1"', 'title = "div > h1"'), "selector"),
+        (('title = "h1"', 'title = "h1"\ncase_material = "label: Case | "'), "label"),
+        (('title = "h1"', 'title = "h1"\n[photos]\nselector = "label: Photo"'), "selector"),
         (('kind = "html_pages"', 'kind = "html_pages"\nspacing_seconds = 1'), "spacing"),
         (('kind = "html_pages"', 'kind = "html_pages"\nmax_bytes = 999999999'), "max_bytes"),
         (('title = "h1"', 'title = "h1"\n[photos]\nselector = "img@src"\npermission = "cleared"'), "permission"),
@@ -92,6 +94,12 @@ HTML = """<div id="main" class="a b"><h1 class="name">  Sample
 )
 def test_selectors(selector, expected):
     assert selectors.values(selectors.parse(HTML), selector) == expected
+
+
+def test_a_line_break_or_a_block_separates_words():
+    assert selectors.values(selectors.parse("<p>Ice<br>blue</p><div><div>5</div><div>ATM</div></div>"), "p") == ["Ice blue"]
+    assert selectors.values(selectors.parse("<div id=x><div>5</div><div>ATM</div></div>"), "#x") == ["5 ATM"]
+    assert selectors.values(selectors.parse("<p>4<b>1</b> mm</p>"), "p") == ["41 mm"]
 
 
 def test_unclosed_tags_do_not_break_the_page():

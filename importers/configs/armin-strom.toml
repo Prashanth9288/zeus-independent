@@ -1,0 +1,21 @@
+# Armin Strom (A-5.6). The site's product list names every watch page. Name and reference come from the page's JSON-LD; the
+# facts are lines under "Case", such as "Diameter: 38 mm".
+# Left out on purpose: the case material, dial and strap stand in running text, not beside a label of their own.
+brand = "armin-strom"
+source = "Armin Strom site"
+kind = "html_sitemap"
+start_urls = ["https://arminstrom.com/product-sitemap.xml"]
+spacing_seconds = 10
+daily_limit = 100
+
+[links]
+match = "/watch-collections/"
+
+[fields]
+case_diameter_mm = "label: Diameter"
+thickness_mm = "label: Height"
+water_resistance_m = "label: Water resistance"
+limited_to = "label: Limited Edition"
+
+[photos]
+credit = "Armin Strom"

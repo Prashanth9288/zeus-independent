@@ -20,22 +20,43 @@ def check(links: dict, fields: dict, photos: dict) -> None:
         raise ValueError(f"unknown link setting: {', '.join(sorted(unknown))}")
     if "title" not in fields and "reference" not in fields:
         raise ValueError("the field map needs a title or a reference")
-    for selector in (*links.values(), *fields.values(), *([photos["selector"]] if "selector" in photos else [])):
+    for selector in links.values():
         selectors.compile_selector(selector)
+    check_selectors(fields, photos)
+
+
+def check_selectors(fields: dict, photos: dict) -> None:
+    """Raises ValueError for a field that is neither a selector nor a label, or a photo selector that is not supported."""
+    for selector in fields.values():
+        if selectors.label_names(selector) is None:
+            selectors.compile_selector(selector)
+    if "selector" in photos:
+        selectors.compile_selector(photos["selector"])
 
 
 def source_hosts(brand) -> tuple[str, ...]:
     return brand.hosts
 
 
-def read_fields(brand, tree) -> dict:
-    """The mapped values of one product page, over the brand's constants."""
-    data = dict(brand.constants)
+def read_fields(brand, tree) -> tuple[dict, dict[str, str]]:
+    """The mapped values of one product page, over the brand's constants, and the values that were left out.
+
+    A page may describe several versions of a watch. A label that then has different values is not guessed at: the field
+    is left out, and what the page says is handed back to be listed.
+    """
+    data, differing = dict(brand.constants), {}
     for name, selector in brand.fields.items():
-        found = selectors.values(tree, selector)
-        if found:
-            data[name] = read_number(name, found[0]) if name in NUMERIC else found[0]
-    return data
+        labels = selectors.label_names(selector)
+        found = selectors.values(tree, selector) if labels is None else selectors.labelled(tree, labels)
+        if not found:
+            continue
+        usable = [read_number(name, text) if name in NUMERIC else text for text in found]
+        if labels is not None and len({value.casefold() for value in usable}) > 1:
+            differing[name] = " / ".join(dict.fromkeys(found))
+            data.pop(name, None)
+        else:
+            data[name] = usable[0]
+    return data, differing
 
 
 def read_photos(brand, tree, at: str) -> list[str]:
@@ -103,5 +124,6 @@ def collect(brand, fetch: Callable[[str], Page]) -> Collected:
         if got is None:
             continue
         tree, at = got
-        result.items.append(Item(data=read_fields(brand, tree), url=url, photos=read_photos(brand, tree, at)))
+        data, differing = read_fields(brand, tree)
+        result.items.append(Item(data=data, url=url, photos=read_photos(brand, tree, at), differing=differing))
     return result

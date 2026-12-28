@@ -1,6 +1,7 @@
 """A-1.2: the polite fetcher every importer uses (PRD PIPE-2, rule R11). Every test runs on a fake web and a fake
 clock; conftest.py fails any test that touches the network."""
 
+import gzip
 import io
 import socket
 
@@ -160,6 +161,49 @@ def test_a_response_over_the_size_cap_is_refused(clock):
     assert read_capped(io.BytesIO(b"x" * 1000), 1000) == b"x" * 1000
     with pytest.raises(ResponseTooLarge):
         read_capped(io.BytesIO(b"x" * 1001), 1000)
+
+
+# Some sites send a packed answer although the request says "identity"; the Internet Archive does it with every old copy that
+# was stored packed.
+
+
+def packed(text: bytes) -> RawResponse:
+    return RawResponse(200, {"content-type": "text/html"}, gzip.compress(text))
+
+
+def test_a_packed_answer_is_unpacked(clock):
+    web = FakeWeb({f"{SITE}/watches": packed(OK.body)})
+    assert fetcher(clock, web).fetch(f"{SITE}/watches").body == OK.body
+
+
+def test_a_packed_bot_check_stops_the_run(clock):
+    web = FakeWeb({f"{SITE}/watches": packed(b"<title>Just a moment...</title><div id='cf-challenge'></div>")})
+    with pytest.raises(Blocked):
+        fetcher(clock, web).fetch(f"{SITE}/watches")
+
+
+def test_a_packed_robots_txt_is_obeyed(clock):
+    web = FakeWeb({f"{SITE}/robots.txt": packed(b"User-agent: *\nDisallow: /\n"), f"{SITE}/watches": OK})
+    with pytest.raises(RobotsDisallowed):
+        fetcher(clock, web).fetch(f"{SITE}/watches")
+
+
+def test_an_answer_that_unpacks_over_the_size_cap_is_refused(clock):
+    web = FakeWeb({f"{SITE}/watches": packed(b"x" * 100_000)})
+    with pytest.raises(ResponseTooLarge):
+        fetcher(clock, web, max_bytes=1024).fetch(f"{SITE}/watches")
+
+
+@pytest.mark.parametrize("body", [gzip.compress(OK.body)[:-12], b"\x1f\x8bnot packed at all"], ids=["cut off", "broken"])
+def test_a_damaged_packed_answer_is_an_error_not_a_page(clock, body):
+    with pytest.raises(FetchError, match="packed"):
+        fetcher(clock, FakeWeb({f"{SITE}/watches": RawResponse(200, {}, body)})).fetch(f"{SITE}/watches")
+
+
+def test_a_refusal_with_a_damaged_packed_body_still_stops_the_run(clock):
+    web = FakeWeb({f"{SITE}/watches": RawResponse(429, {}, b"\x1f\x8bnot packed at all")})
+    with pytest.raises(Blocked):
+        fetcher(clock, web).fetch(f"{SITE}/watches")
 
 
 def test_pages_are_cached_and_a_cached_page_needs_no_request(clock, tmp_path):

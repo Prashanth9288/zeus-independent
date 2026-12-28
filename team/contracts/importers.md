@@ -124,12 +124,18 @@ or a block check. A brand's own prose (`description`, `subtitle`), claims and se
 
 | `kind` | `[fields]` values | `[links]` | The `sources` row's host |
 |---|---|---|---|
-| `html_pages` | CSS selectors | `product`, `next` (leave out when `start_urls` are product pages) | the brand's |
-| `wayback` | CSS selectors | none; `start_urls` are the old pages' own addresses | `web.archive.org` |
+| `html_pages` | CSS selectors or labels | `product`, `next` (leave out when `start_urls` are product pages) | the brand's |
+| `wayback` | CSS selectors or labels | none; `start_urls` are the old pages' own addresses | `web.archive.org` |
 | `csv` | column headings (optional) | none | not checked |
-| `html_sitemap` | CSS selectors, only for what the page's JSON-LD leaves out | `match` (part of a watch page's path) | the brand's |
+| `html_sitemap` | CSS selectors or labels, only for what the page's JSON-LD leaves out | `match` (part of a watch page's path) | the brand's |
 | `products_json` | JSON paths (`variants.0.sku`) | `only_path` with `only_value`, to keep one product type | the shop's |
 | `json_endpoint` | JSON paths | `items` (required), `url`, `next` | the brand's |
+
+A label (`"label: Water resistance | Water depth"`) reads a fact by the words printed beside it. When one page gives different
+values for a label, the field is left out and listed as a `dropped_value` row whose `value` holds what the page says.
+
+An answer that arrives packed (gzip) is unpacked by the shared fetcher before the block check, the robots.txt reader and the
+importers see it. `max_bytes` counts for the packed and the unpacked size.
 
 Numbers are stored in the unit of their key. 1 bar or 1 ATM is 10 m, and 1 day is 24 h. An unknown unit is refused and
 listed, and so is a value that gives two different measures (`41 x 47.2 mm`). In a millimetre field, a point or comma is
