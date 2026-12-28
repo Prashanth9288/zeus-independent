@@ -73,12 +73,16 @@ def make_export(root: Path) -> Path:
     manifest = {"export_date": "2026-12-20", "metaobject_types": {"zi_brand": 3, "zi_watch": 3, "zi_fact": 2},
                 "brand_facts": {"file": "metaobjects/zi_fact.jsonl", "count": 2}}
     (export / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    # The saved brand pages, inside the export folder. Only these show a badge or a percentage (issue 96).
+    (export / "pages").mkdir()
+    for brand, marks in (("sample-atelier", 'data-ur="" data-urp=""'), ("sample-forge", 'data-ur="1" data-urp="30%"')):
+        (export / "pages" / f"{brand}.html").write_text(f'<div id="zx-brand" {marks}></div>', encoding="utf-8")
     return export
 
 
 def normalise(export: Path, root: Path) -> Path:
     out = root / "cleaned" / "2026-12-20"
-    assert normalize.main(["--export", str(export), "--out", str(out)]) == 0
+    assert normalize.main(["--export", str(export), "--pages", str(export / "pages"), "--out", str(out)]) == 0
     return out
 
 
@@ -241,6 +245,8 @@ def test_the_totals_and_the_expected_counts_are_printed(made):
     assert "Brands: 2 copied, 2 in the database" in text
     assert "Badges listed: 1 (expected about 11)" in text
     assert "Percentage claims listed: 1 (expected about 1)" in text
+    # Counted by the agreed name, not by words: Atelier's own "30% below MRP" is another claim, listed under another name.
+    assert "30% below MRP" in (cleaned / "exceptions.csv").read_text(encoding="utf-8").split("under_retail,")[1]
     assert "expected about 123 brands and 4,769 watches" in text
 
 
@@ -283,6 +289,49 @@ def test_a_price_quote_watch_without_its_hold_fails(made):
     assert code == 1
     line = check_line(text, "Every price-quote watch has its hold")
     assert "| FAIL |" in line and "sample-atelier-one" in line
+
+
+def test_a_price_quote_whose_copied_record_lost_its_hold_fails(made):
+    tmp_path, export, cleaned = made
+    records = read_jsonl(cleaned / "records.jsonl")
+    for record in records:
+        record["hold_reasons"] = []
+    (cleaned / "records.jsonl").write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+    code, text = run(tmp_path, export, cleaned, database(cleaned))
+    assert code == 1
+    line = check_line(text, "Every price-quote watch has its hold")
+    assert "| FAIL |" in line and "sample-atelier-one quotes a price, but its copied record has no hold" in line
+
+
+def test_a_badge_on_a_saved_page_that_is_missing_from_exceptions_csv_fails(made):
+    tmp_path, export, cleaned = made
+    text = (cleaned / "exceptions.csv").read_text(encoding="utf-8")
+    kept = [line for line in text.splitlines(keepends=True) if "under_retail_badge" not in line]
+    assert len(kept) == len(text.splitlines()) - 1
+    (cleaned / "exceptions.csv").write_text("".join(kept), encoding="utf-8")
+    code, text = run(tmp_path, export, cleaned, database(cleaned))
+    assert code == 1
+    line = check_line(text, "Every claim in the export is in exceptions.csv")
+    assert "| FAIL |" in line and "sample-forge under_retail_badge" in line.replace("\\", "")
+
+
+def test_claims_of_saved_pages_need_the_pages_in_the_export(made):
+    # Without the pages nobody can say whether every badge is listed, so the check must not pass.
+    tmp_path, export, cleaned = made
+    for page in (export / "pages").iterdir():
+        page.unlink()
+    (export / "pages").rmdir()
+    code, text = run(tmp_path, export, cleaned, database(cleaned))
+    assert code == 1
+    line = check_line(text, "Every claim in the export is in exceptions.csv")
+    assert "| FAIL |" in line and "the export has no pages/ folder" in line
+
+
+def test_a_saved_page_that_is_not_on_the_list_is_refused(made):
+    tmp_path, export, cleaned = made
+    code, text = run(tmp_path, export, cleaned, database(cleaned),
+                     sha=sha_list(tmp_path, export, cleaned, skip="export/pages/sample-forge.html"))
+    assert code == 2 and "export/pages/sample-forge.html is not on the SHA-256 list" in text
 
 
 def test_a_claim_missing_from_exceptions_csv_fails(made):
@@ -518,7 +567,7 @@ def test_a_duplicate_that_quotes_a_price_needs_no_hold(tmp_path):
     }, gid="gid://shopify/Metaobject/dup"))
     cleaned = normalise(export, tmp_path)
     code, text = run(tmp_path, export, cleaned, database(cleaned), counts={**CLEAN_SNAPSHOT, "sample-atelier": 3})
-    assert f"| {reconcile.CHECKS[3]} | PASS |" in text, text
+    assert f"| {reconcile.CHECKS[3]} | PASS | 1 held, 1 not copied |" in text, text
     assert "1 duplicate: another watch already has this handle" in row_of(text, "sample-atelier")[8]
     assert code == 0, text
 
