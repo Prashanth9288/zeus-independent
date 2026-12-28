@@ -87,7 +87,15 @@ optional fields), so the signature did not change.
 **Brand page (A-2.4).** The address holds the choices: `?q=` search, `?collection=`, `?for=men|ladies`,
 `?status=in_production|discontinued`, `?page=`. All of them go to `getBrandPage`. A card link opens the watch in Person B's
 `WatchSheet` over the brand page (an intercepting route, `brands/[brand]/@sheet`); the same address loaded directly is the
-watch page. Asked of Person B: `WatchCard` holds no size, estimate or market note, so cards show none yet (PUB-5).
+watch page.
+
+- **A card (PRD PUB-5)** shows the photo with its credit, the name, the reference, the size (`caseDiameterMm`, or else
+  `caseDiameterText`), the market chip and the estimate line of `WatchCard.marketNote`, in the words of Person B's watch page
+  (a test keeps them equal). The line gives the basis, the date and the first web link to a source; a note without a date or
+  a web link shows neither chip nor estimate. When `underRetailLine` answers, the card says "Under retail" in place of both.
+- **Ladies and Men** are shown only when `BrandPage.audiences` holds them (AP-17); both are shown when it is missing.
+- **Page weight (AP-17):** the first view of a brand page stays under 100 KB without scripts and images, and its scripts under
+  180 KB (`tests/e2e/pages/quality.spec.ts`, against a production build).
 
 ### Search-engine builders (`@/lib/seo`, A-2.5)
 

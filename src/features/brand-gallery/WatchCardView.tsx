@@ -6,11 +6,18 @@ import { DEFAULT_LANGUAGE } from '@/lib/seo/languages'
 import { watchPath } from '@/lib/seo/paths'
 import type { WatchCard } from '@/server/queries'
 
+import { MarketLines } from './MarketLines'
 import { photoSources } from './photo'
 import { brandStrings } from './strings'
 
 // How wide a card is on each screen size, so the browser picks a size that fits.
 const SIZES = '(min-width: 64rem) 18rem, (min-width: 40rem) 33vw, 50vw'
+
+/** The case size: the measured millimetres, or else the words the source used. */
+function sizeOf({ caseDiameterMm: mm, caseDiameterText: text }: WatchCard, inMm: (mm: number) => string): string | null {
+  if (typeof mm === 'number' && Number.isFinite(mm) && mm > 0) return inMm(mm)
+  return text?.trim() || null
+}
 
 type Props = { watch: WatchCard; underRetail: string | null; eager: boolean; lang?: string }
 
@@ -19,6 +26,7 @@ export function WatchCardView({ watch, underRetail, eager, lang = DEFAULT_LANGUA
   // The watch page is not in other languages yet (B-6.11), so a card opens the English one.
   const href = watchPath(watch.brandHandle, watch.handle)
   const { photo } = watch
+  const size = sizeOf(watch, words.size)
   return (
     <li data-watch-card className="zi:flex zi:flex-col zi:gap-2 zi:border zi:border-border zi:rounded-md zi:p-3">
       {photo ? (
@@ -48,7 +56,17 @@ export function WatchCardView({ watch, underRetail, eager, lang = DEFAULT_LANGUA
         </Link>
       </h2>
       {watch.reference ? <p className="zi-text zi-text-muted">{words.reference(watch.reference)}</p> : null}
-      {underRetail ? <p className="zi-text">{words.underRetail}</p> : null}
+      {size ? (
+        <p data-size className="zi-text zi-text-muted">
+          {size}
+        </p>
+      ) : null}
+      {/* PRD PUB-5: a flagged brand's card says "Under retail" in place of the estimate. */}
+      {underRetail ? (
+        <p className="zi-text">{words.underRetail}</p>
+      ) : watch.marketNote ? (
+        <MarketLines note={watch.marketNote} lang={lang} />
+      ) : null}
     </li>
   )
 }
