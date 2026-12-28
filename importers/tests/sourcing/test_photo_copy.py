@@ -53,6 +53,20 @@ def test_a_photo_without_a_credit_a_source_or_an_https_address_is_left_out(tmp_p
     assert listed(tmp_path) == [] and "left out 1" in capsys.readouterr().out
 
 
+def test_a_photo_that_two_watches_share_is_listed_for_both(tmp_path):
+    # Issue 95, point 16: the second watch comes in a later run, when the address is already in the list.
+    out = str(tmp_path / "photos")
+    folder = run_folder(tmp_path, [photo(0)])
+    photo_copy.main(["--run", str(folder), "--out", out])
+    with (folder / "records.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"handle": "sample-atelier-sa-2", "title": "Sample Two"}) + "\n")
+    with (folder / "photos.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(photo(0, handle="sample-atelier-sa-2")) + "\n")
+    photo_copy.main(["--run", str(folder), "--out", out])
+    photo_copy.main(["--run", str(folder), "--out", out])
+    assert [line["handle"] for line in listed(tmp_path)] == ["sample-atelier-sa-1", "sample-atelier-sa-2"]
+
+
 def test_a_folder_that_is_not_a_run_is_refused(tmp_path, capsys):
     assert photo_copy.main(["--run", str(tmp_path), "--out", str(tmp_path / "photos")]) == 1
     assert "stopped" in capsys.readouterr().err
@@ -122,7 +136,7 @@ def test_recording_needs_the_store_written_plainly(tmp_path, shop):
 
 def test_a_photo_is_listed_under_the_watch_the_run_matched(tmp_path):
     # Issue 95, point 4: the watch keeps the name it had, so that is the name the copy has to carry.
-    folder = run_folder(tmp_path, [photo(0, watch="old-shopify-name")])
+    folder = run_folder(tmp_path, [photo(0, handle="old-shopify-name", record="sample-atelier-sa-1")])
     photo_copy.main(["--run", str(folder), "--out", str(tmp_path / "photos")])
     (line,) = listed(tmp_path)
     assert (line["handle"], line["alt"]) == ("old-shopify-name", "Sample One, reference SA-1")
