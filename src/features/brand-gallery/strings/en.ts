@@ -29,6 +29,21 @@ export const en = {
   noPhoto: 'No photo yet.',
   reference: (reference: string) => `Ref. ${reference}`,
   underRetail: 'Under retail',
+  size: (mm: number) => `${mm} mm`,
+  // The market chip and the estimate line: the words of Person B's watch page (a test keeps the two the same).
+  position: { above: 'Market above retail', around: 'Market around retail', below: 'Market below retail' },
+  basis: {
+    brand_list_price: 'brand list price',
+    auction_results: 'auction results',
+    dealer_listings: 'dealer listings',
+    mixed: 'mixed',
+  },
+  estimate: 'Estimate:',
+  estimateFrom: 'Estimate: from',
+  estimateUpTo: 'Estimate: up to',
+  to: 'to',
+  basedOn: (basis: string, day: string) => `(based on ${basis}, ${day})`,
+  source: 'source',
   // PROPOSED wording: the approved legal wording is Person B's (B-2.8, B-6.11) and the owner's to agree.
   legalNote: 'Brand and model names belong to their owners. Ask us to confirm any detail before you decide.',
   languages: 'Language',
