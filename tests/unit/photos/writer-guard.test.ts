@@ -78,6 +78,14 @@ describe('the dev store (the default)', () => {
     expect(refusal(() => resolveWriteTarget(request, { ...env, SHOPIFY_DEV_SHOP: LIVE })).code).toBe('dev-is-live')
   })
 
+  // Issue 95, point 1: written this way, the live name never equals the dev name, even when both are the same shop.
+  it.each([`https://${DEV}`, 'Zi-Dev-Test.myshopify.com', `${DEV}/`, ` ${DEV}`])(
+    'refuses a dev run when the live store is written as %j, because the two names could not be compared',
+    (written) => {
+      expect(refusal(() => resolveWriteTarget(request, { ...env, SHOPIFY_SHOP: written })).code).toBe('bad-live-shop')
+    },
+  )
+
   it('trims spaces around a token, and refuses a token that is only spaces', () => {
     expect(resolveWriteTarget(request, { ...env, SHOPIFY_DEV_WRITE_TOKEN: `  ${DEV_TOKEN}  ` }).token).toBe(DEV_TOKEN)
     expect(resolveWriteTarget({ brand: 'sample-atelier', live: true, apply: true }, { ...env, SHOPIFY_LIVE_WRITE_TOKEN: `  ${LIVE_TOKEN}\t` }, ['sample-atelier']).token).toBe(LIVE_TOKEN)

@@ -138,7 +138,11 @@ export function resolveRedirectTarget(request: { live: boolean; apply: boolean }
   if (!liveShop) throw new RedirectRefused('live-shop-missing', 'SHOPIFY_SHOP is not set: it names the live store, so that it can be told apart.')
   if (!request.live && !devShop) throw new RedirectRefused('dev-shop-missing', 'SHOPIFY_DEV_SHOP is not set.')
   const shop = request.live ? liveShop : devShop
-  if (!SHOP.test(shop)) throw new RedirectRefused('bad-shop', 'The shop must be exactly <name>.myshopify.com.')
+  // Both are checked on every run: a live name written another way (https://, a capital letter) would never equal the dev
+  // name, and the check below would pass although both are the same shop.
+  for (const [name, value] of [['SHOPIFY_SHOP', liveShop], [request.live ? 'SHOPIFY_SHOP' : 'SHOPIFY_DEV_SHOP', shop]]) {
+    if (!SHOP.test(value)) throw new RedirectRefused('bad-shop', `${name} must be exactly <name>.myshopify.com, in lower case.`)
+  }
   if (!request.live && shop === liveShop) {
     throw new RedirectRefused('dev-is-live', 'SHOPIFY_DEV_SHOP names the live store. The live store is changed only with --live.')
   }
@@ -271,8 +275,11 @@ async function setPublished(admin: Admin, kind: PageKind, id: string, published:
 // ---------------------------------------------------------------------------------------------------------------------
 // The record of what was done
 
+// page-off and redirect-planned are written BEFORE the change: Shopify can carry a change out while its answer is lost, and a
+// change nobody wrote down could never be put back. So they say what was tried; the rollback looks at what the store shows.
 type Step =
   | { action: 'page-off' | 'page-back'; kind: PageKind; id: string; path: string }
+  | { action: 'redirect-planned'; path: string; target: string }
   | { action: 'redirect-made'; id: string; path: string; target: string }
   | { action: 'redirect-removed'; id: string; path: string }
 type Recorded = Step & { shop: string }
@@ -315,11 +322,11 @@ const extractRow = (row: Json): ExtractRow | null =>
     ? (row as unknown as ExtractRow)
     : null
 
-const exportEntry = (row: Json): OldSite['watches'][number] | null => {
+const exportEntry = (row: Json): (OldSite['watches'][number] & { id: string | null }) | null => {
   if (!handle(row.handle)) return null
   const fields = Array.isArray(row.fields) ? row.fields.map(record) : []
   const brand = fields.find((f) => f.key === 'brand')?.value
-  return { handle: row.handle, brand: typeof brand === 'string' ? brand : null }
+  return { id: typeof row.id === 'string' ? row.id : null, handle: row.handle, brand: typeof brand === 'string' ? brand : null }
 }
 
 const trimSlash = (folder: string): string => folder.replace(/[\\/]+$/, '')
@@ -328,8 +335,13 @@ async function readList(deps: RedirectDeps, exportDir: string, extractDir: strin
   const from = (file: string) => readLines(deps, `${trimSlash(exportDir)}/metaobjects/${file}`, exportEntry)
   const loaded = (file: string) => readLines(deps, `${trimSlash(extractDir)}/${file}`, extractRow)
   const [brands, watches] = [await from('zi_brand.jsonl'), await from('zi_watch.jsonl')]
+  // A real export names a watch's brand by its record id; the list is made with handles (as normalise_export does).
+  const handleOf = new Map(brands.flatMap((b) => (b.id ? [[b.id, b.handle] as const] : [])))
   return buildRedirectList(
-    { brands: brands.map((b) => b.handle), watches },
+    {
+      brands: brands.map((b) => b.handle),
+      watches: watches.map(({ handle, brand }) => ({ handle, brand: handleOf.get(brand ?? '') ?? brand })),
+    },
     { brands: await loaded('brands.jsonl'), watches: await loaded('watches.jsonl') },
   )
 }
@@ -426,11 +438,12 @@ async function apply(deps: RedirectDeps, rows: RedirectRow[], target: RedirectTa
     }
     const goOn = await failures.attempt(row.path, async () => {
       if (page.published) {
-        await setPublished(admin, page.kind, page.id, false, token)
         await note({ action: 'page-off', kind: page.kind, id: page.id, path: row.path })
+        await setPublished(admin, page.kind, page.id, false, token)
       }
       if (theirs === undefined) {
         const urlRedirect = { path: row.path, target: row.target }
+        await note({ action: 'redirect-planned', ...urlRedirect })
         const made = await mutate(admin, 'urlRedirectCreate', REDIRECT_CREATE, { urlRedirect }, token)
         await note({ action: 'redirect-made', id: String(record(made.urlRedirect).id), ...urlRedirect })
         counts.added += 1
@@ -457,20 +470,37 @@ async function rollback(deps: RedirectDeps, recordFile: string, target: Redirect
   }
   const redirects = new Map<string, string>()
   const pages = new Map<string, { kind: PageKind; path: string }>()
+  /** Redirects that were asked for and never confirmed: path -> target. */
+  const unsure = new Map<string, string>()
   for (const step of mine) {
-    if (step.action === 'redirect-made') redirects.set(step.id, step.path)
-    else if (step.action === 'redirect-removed') redirects.delete(step.id)
-    else if (step.action === 'page-off') pages.set(step.id, { kind: step.kind, path: step.path })
+    if (step.action === 'redirect-planned') unsure.set(step.path, step.target)
+    else if (step.action === 'redirect-made') {
+      redirects.set(step.id, step.path)
+      unsure.delete(step.path)
+    } else if (step.action === 'redirect-removed') {
+      redirects.delete(step.id)
+      unsure.delete(step.path)
+    } else if (step.action === 'page-off') pages.set(step.id, { kind: step.kind, path: step.path })
     else pages.delete(step.id)
   }
   if (!target.token) {
     for (const path of redirects.values()) deps.log(`would remove the redirect from ${path}`)
-    for (const { path } of pages.values()) deps.log(`would publish ${path} again`)
-    deps.log(`dry run: ${redirects.size} redirects and ${pages.size} pages. Add --apply to do it.`)
+    for (const path of unsure.keys()) deps.log(`would remove the redirect from ${path}, if the store has it`)
+    for (const { path } of pages.values()) deps.log(`would publish ${path} again, if it is off`)
+    deps.log(`dry run: ${redirects.size + unsure.size} redirects and ${pages.size} pages. Add --apply to do it.`)
     return 0
   }
   const token = target.token
   const admin = createAdmin(target.shop, token, deps.fetch, deps.sleep)
+  if (unsure.size) {
+    for (const { id, path, target: to } of await all(admin, 'urlRedirects', REDIRECTS, {})) {
+      if (unsure.get(String(path)) === to) redirects.set(String(id), String(path))
+    }
+  }
+  if (pages.size) {
+    // A page that is on now was never taken off, or a person put it back: either way there is nothing to undo.
+    for (const { id, published } of (await readPages(admin)).values()) if (published) pages.delete(id)
+  }
   const note = (step: Step) => deps.appendLine(recordFile, JSON.stringify({ shop: target.shop, ...step }))
   const failures = failureCounter(deps)
   // The redirects go first, so that no visitor is sent away from a page that is back.

@@ -7,10 +7,13 @@
 // original address is kept as its source. It is a dry run unless --apply is given, writes to the dev store unless --live,
 // and --live works only for a brand on the allow-list (AP-41). Each copy is written to <brand>.copied.jsonl, which is how
 // a later run knows not to copy it again. It does not write the database: photo_copy.py --record does that.
+//
+// Before a copy is asked for it is noted in <brand>.started.jsonl. Shopify can make the file while its answer is lost; such a
+// photo has a start and no copy, and it is left for a person to look up, because copying again could publish it twice.
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
-import type { FetchLike } from '../shopify/files-api'
+import { ShopifyFilesError, type FetchLike } from '../shopify/files-api'
 import { LIVE_BRAND_ALLOW_LIST } from './live-allow-list'
 import { readShopFilesPrefix } from './shop-prefix'
 import { planUpload, uploadPhoto, type PhotoRequest } from './uploader'
@@ -64,6 +67,13 @@ function photoLine(text: string): PhotoLine | null {
 
 const key = (shop: unknown, sourceUrl: unknown): string => `${String(shop)} ${String(sourceUrl)}`
 
+type Noted = { shop?: unknown; sourceUrl?: unknown; nothingMade?: unknown }
+const noted = (text: string | null): Noted[] =>
+  (text ?? '')
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line) as Noted)
+
 /** Exit codes: 0 done (or a dry run), 1 refused or something failed, 2 the command was not written correctly. */
 export async function runCopyPhotos(argv: string[], deps: CopyPhotosDeps): Promise<number> {
   let values: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: false; strict: true }>>['values']
@@ -94,6 +104,7 @@ export async function runCopyPhotos(argv: string[], deps: CopyPhotosDeps): Promi
     )
     const listPath = values.list ?? `data/photos/${brand}.jsonl`
     const copiedPath = `${listPath.replace(/\.jsonl$/, '')}.copied.jsonl`
+    const startedPath = `${listPath.replace(/\.jsonl$/, '')}.started.jsonl`
 
     const list = await deps.readText(listPath)
     if (list === null) {
@@ -111,15 +122,12 @@ export async function runCopyPhotos(argv: string[], deps: CopyPhotosDeps): Promi
       lines.push(line)
     }
 
-    const copied = new Set(
-      ((await deps.readText(copiedPath)) ?? '')
-        .split('\n')
-        .filter((text) => text.trim() !== '')
-        .map((text) => {
-          const done = JSON.parse(text) as { shop?: unknown; sourceUrl?: unknown }
-          return key(done.shop, done.sourceUrl)
-        }),
-    )
+    const copied = new Set(noted(await deps.readText(copiedPath)).map((line) => key(line.shop, line.sourceUrl)))
+    const started = new Set<string>()
+    for (const line of noted(await deps.readText(startedPath))) {
+      if (line.nothingMade === true) started.delete(key(line.shop, line.sourceUrl))
+      else started.add(key(line.shop, line.sourceUrl))
+    }
 
     deps.log(`${apply ? 'COPY' : 'DRY RUN'} to the ${target.mode === 'live' ? 'LIVE' : 'dev'} store ${target.shop}`)
     const shopPrefix = apply ? (deps.shopPrefix ?? readShopFilesPrefix(deps.env)) : ''
@@ -128,6 +136,9 @@ export async function runCopyPhotos(argv: string[], deps: CopyPhotosDeps): Promi
     let notPermitted = 0
     let failed = 0
     let failedInARow = 0
+    let unsure = 0
+    // An empty line, to see before the first copy that this file can be written; every reader skips empty lines.
+    if (apply) await deps.appendLine(copiedPath, '')
 
     for (const line of lines) {
       if (!PERMITTED.includes(line.permission)) {
@@ -136,6 +147,14 @@ export async function runCopyPhotos(argv: string[], deps: CopyPhotosDeps): Promi
       }
       if (copied.has(key(target.shop, line.url))) {
         already += 1
+        continue
+      }
+      if (started.has(key(target.shop, line.url))) {
+        unsure += 1
+        deps.fail(
+          `  ${line.url}: may already be in Shopify Files (an earlier run got no clear answer), so it was not copied again. ` +
+            `Look for it in Files, delete it there if you find it, take its line out of ${startedPath}, then run this again.`,
+        )
         continue
       }
       if (done >= limit || failedInARow >= MAX_FAILURES_IN_A_ROW) break
@@ -151,7 +170,16 @@ export async function runCopyPhotos(argv: string[], deps: CopyPhotosDeps): Promi
         if (!apply) {
           deps.log(`  would copy ${line.url} (${line.handle})`)
         } else {
-          const saved = await uploadPhoto(request, target, { fetch: deps.fetch, sleep: deps.sleep, shopPrefix })
+          const start = { shop: target.shop, sourceUrl: line.url, handle: line.handle }
+          await deps.appendLine(startedPath, JSON.stringify(start))
+          const saved = await uploadPhoto(request, target, { fetch: deps.fetch, sleep: deps.sleep, shopPrefix }).catch(
+            async (error: unknown) => {
+              if (error instanceof ShopifyFilesError && error.nothingMade) {
+                await deps.appendLine(startedPath, JSON.stringify({ ...start, nothingMade: true }))
+              }
+              throw error
+            },
+          )
           const record = {
             handle: line.handle,
             url: saved.url,
@@ -178,10 +206,11 @@ export async function runCopyPhotos(argv: string[], deps: CopyPhotosDeps): Promi
     }
 
     deps.log(
-      `${apply ? 'copied' : 'would copy'} ${done}, already copied ${already}, not permitted ${notPermitted}, failed ${failed}`,
+      `${apply ? 'copied' : 'would copy'} ${done}, already copied ${already}, not permitted ${notPermitted}, failed ${failed}, ` +
+        `to look up by hand ${unsure}`,
     )
     if (failedInARow >= MAX_FAILURES_IN_A_ROW) deps.fail('Stopped after three failures in a row.')
-    return failed > 0 ? 1 : 0
+    return failed > 0 || unsure > 0 ? 1 : 0
   } catch (error) {
     deps.fail(error instanceof Error ? error.message : 'Something went wrong.')
     return 1
