@@ -1,7 +1,7 @@
 import type { Payload, Where } from 'payload'
 
 import type { Brand, Watch } from '../../payload-types'
-import { BRAND_PAGE_SIZE, likeLiteral, normaliseSearch, pageNumber, visiblePhotos, type StoredPhoto } from './shape'
+import { AUDIENCE_BUTTONS, BRAND_PAGE_SIZE, likeLiteral, normaliseSearch, pageNumber, visiblePhotos, type StoredPhoto } from './shape'
 import type {
   Audience,
   BrandPage,
@@ -46,8 +46,14 @@ async function activeBrand(payload: Payload, handle: string): Promise<Brand | nu
   return docs[0] ?? null
 }
 
-const activeWatchCount = async (payload: Payload, brandId: Id): Promise<number> =>
-  (await payload.count({ collection: 'watches', where: { and: [{ brand: { equals: brandId } }, ACTIVE] }, overrideAccess: true })).totalDocs
+const activeWatchCount = async (payload: Payload, brandId: Id, ...only: Where[]): Promise<number> =>
+  (await payload.count({ collection: 'watches', where: { and: [{ brand: { equals: brandId } }, ACTIVE, ...only] }, overrideAccess: true })).totalDocs
+
+/** The Ladies and Men buttons with at least one active watch of the brand behind them (AP-17). */
+async function audiencesOf(payload: Payload, brandId: Id): Promise<BrandPage['audiences']> {
+  const counts = await Promise.all(AUDIENCE_BUTTONS.map((audience) => activeWatchCount(payload, brandId, { audience: { equals: audience } })))
+  return AUDIENCE_BUTTONS.filter((_, i) => counts[i] > 0)
+}
 
 function summary(b: Brand, referenceCount: number): BrandSummary {
   return {
@@ -141,7 +147,13 @@ export async function readBrandPage(payload: Payload, handle: string, query: Bra
   const collections = await collectionsOf(payload, b.id)
   const page = pageNumber(query.page)
   const brandSummary = summary(b, await activeWatchCount(payload, b.id))
-  const empty = { brand: brandSummary, collections: collections.map(({ handle: h, name }) => ({ handle: h, name })), page, pageSize: BRAND_PAGE_SIZE }
+  const empty = {
+    brand: brandSummary,
+    collections: collections.map(({ handle: h, name }) => ({ handle: h, name })),
+    audiences: await audiencesOf(payload, b.id),
+    page,
+    pageSize: BRAND_PAGE_SIZE,
+  }
 
   const filters: Where[] = [{ brand: { equals: b.id } }, ACTIVE]
   const search = normaliseSearch(query.search)
