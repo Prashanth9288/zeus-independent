@@ -50,7 +50,7 @@ Do only the steps that match what was done, in this order.
 | 7 | O | Revoke the token | |
 
 If the run of step 5 stopped half way, running it again finishes the pages it had already taken off; the rollback puts
-them back either way.
+them back either way. This also holds for a change whose answer from Shopify never arrived.
 
 ## Rehearsal on the dev store
 

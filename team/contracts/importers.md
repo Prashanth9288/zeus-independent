@@ -35,6 +35,9 @@ the difference computed now equals the stored one; otherwise the row goes back t
 difference. The table itself does not stop another account from setting `approved`, so approval is a person's job in the
 admin.
 
+`startedAt` is read from the clock when a brand's run starts, and `finishedAt` when it ends. When an approved run is
+written, `finishedAt` is the end of that write.
+
 **Exit codes:** `0` finished, `1` failed or refused, `2` wrong usage, `3` stopped at a bot or human check.
 
 ## 2. `ImportRuns.diff`
@@ -50,8 +53,14 @@ admin.
 }
 ```
 
-A run is "empty" when `create`, `update`, `conflicts`, `missing` and `rows_differ` are all empty. `missing` is left empty
-when any page could not be read. Nothing is ever deleted.
+A run is "empty" when `create`, `update`, `conflicts`, `missing` and `rows_differ` are all empty. Nothing is ever deleted.
+
+A run is complete only when every page and every watch on it was read. A rejected record, a next page that cannot be
+followed or a link to another host makes it incomplete, and then `missing` is empty. A web run that finds no usable watch
+ends as `failed`.
+
+`missing` also leaves out a watch already marked discontinued, and one whose last import was a run of another source: it may
+never have been on this one. A watch that came from the Shopify copy is not left out.
 
 ## 3. Run folder `data/runs/<run id>/`
 
@@ -60,8 +69,12 @@ when any page could not be read. Nothing is ever deleted.
 of shopify-copy.md plus `unreadable_page`), `result.json` (`brand, source, run_id, status, finished_at, complete,
 records_sha256`; for a blocked run also `needs_owner_data, reason, url, detected_at`).
 
+In `photos.jsonl`, `handle` is the handle the watch has in the database when it was matched to one, otherwise the new
+handle. When the two differ, `record` holds the handle the watch has in `records.jsonl`.
+
 A watch is matched by handle, then by brand and reference (case and punctuation ignored). A new watch's handle is
-`<brand>-<reference or name>`. Edited-by-hand and typed-in watches are conflicts.
+`<brand>-<reference or name>`. Edited-by-hand and typed-in watches are conflicts. When it is not certain which watch a
+record is (two watches with its reference, or its handle on another brand's watch), its photos are left out of `photos.jsonl`.
 
 ## 4. Market listing collector (A-5.2)
 
@@ -83,7 +96,7 @@ the command refuses unless the settings file says `live_allowed = true`.
 - **A day's files** in `--out`: `<date>-lookups.jsonl` (one line per watch asked about: `watch`, `status`, `listings`,
   `dropped`, and `reason` when it was not read) and `<date>-delivery-01.json` onward (what is sent). `status` is `ok`, `no_data`,
   `failed` or `blocked`; `dropped` counts what was left out (`placeholder`, `not_usd`, `no_link`, `price_too_high`,
-  `too_many`). `<date>` is the queue's day, also in `seenOn`.
+  `too_many`). A price that names any other currency is `not_usd` (`$12,000 CAD`). `<date>` is the queue's day, also in `seenOn`.
 - **A failed lookup is not sent.** It is not "no data", and a watch without a line stays due, so it is taken again.
 - **Again on the same day:** a watch with an `ok` or `no_data` line is not asked about again but is sent again, which the
   route allows; after a `blocked` line nothing more is asked that day.
@@ -110,6 +123,10 @@ or a block check. A brand's own prose (`description`, `subtitle`), claims and se
 | `products_json` | JSON paths (`variants.0.sku`) | `only_path` with `only_value`, to keep one product type | the shop's |
 | `json_endpoint` | JSON paths | `items` (required), `url`, `next` | the brand's |
 
+Numbers are stored in the unit of their key. 1 bar or 1 ATM is 10 m, and 1 day is 24 h. An unknown unit is refused and
+listed, and so is a value that gives two different measures (`41 x 47.2 mm`). In a millimetre field, a point or comma is
+always the decimal mark. Examples: `10 bar` is 100, `8 days` is 192, `11.925 mm` is 11.925 and `40,5 mm` is 40.5.
+
 `products_json` refuses any price: a shop's price is an offer, not evidence. A `csv` or `wayback` run never reports anything `missing`. Archive photos of a watch marked discontinued are
 `public_credited`; every other imported photo is `not_cleared`.
 
@@ -119,18 +136,26 @@ or a block check. A brand's own prose (`description`, `subtitle`), claims and se
 ordinary import run (so changes wait for approval in the preview) and writes `data/monthly/<YYYY-MM>.json`:
 `{month, checked_at, needs_owner_data, brands: [{brand, status, run_id, new, discontinued, changed: [{handle, specs}],
 conflicts, message}]}`. `discontinued` is the run's `missing`: a watch no longer on the site, which a person confirms.
+A brand that fails for any reason gets a `failed` entry (`run_id` is null when its run could not be started or closed), and
+the others still run.
 Made-up brands (example.com hosts) are skipped on a live run. Exit `0`, `1` a brand failed, `3` a brand was blocked.
 
 ## 7. Photo copying (A-5.4)
 
 1. `python -m zi_importers.sources.photo_copy --run data/runs/<id>` writes `data/photos/<brand>.jsonl`, one line per photo:
    `{handle, url, alt, credit, pageUrl, permission, position}`. Lines already there are kept, so a person changes a
-   `permission` in this file.
+   `permission` in this file. A picture that two watches share has a line for each.
 2. `pnpm tsx src/server/photos/copy-photos.ts --brand <handle> [--apply] [--live]` copies only `public_credited` and
    `cleared` photos into Shopify Files (A-2.6 writer guard) and appends to `data/photos/<brand>.copied.jsonl`:
    `{handle, url (cdn), alt, credit, sourceUrl (the picture's original address), pageUrl, permission, position, fileId, shop}`.
-3. `python -m zi_importers.sources.photo_copy --record data/photos/<brand>.copied.jsonl [--apply]` adds one `images` row per
-   copy to its watch, skipping rows already there.
+   Before each copy it adds `{shop, sourceUrl, handle}` to `data/photos/<brand>.started.jsonl`, and the same line with
+   `nothingMade: true` when Shopify plainly refused. A photo with a start and no copy may already be in Shopify Files: it is
+   never copied again until a person has looked and taken its line out. The command says so each time and exits `1`.
+   A picture that was already copied to this store is not uploaded again for another watch: that watch gets its own line with
+   the same `url` and `fileId`. A picture that Shopify cannot take is listed and skipped; three failures in a row of any
+   other kind (the token, the connection, the store) stop the command.
+3. `python -m zi_importers.sources.photo_copy --record data/photos/<brand>.copied.jsonl --shop <name>.myshopify.com [--apply]`
+   adds one `images` row per copy to its watch, skipping rows already there and every copy made in another store.
 
 ## Spot check of the loaded rows (A-1.15)
 

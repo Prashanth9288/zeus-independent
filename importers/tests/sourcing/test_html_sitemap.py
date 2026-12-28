@@ -69,6 +69,21 @@ def test_addresses_on_other_sites_are_left_out(tmp_path):
     assert fetch.asked == [MAP]
 
 
+@pytest.mark.parametrize("sitemap", [
+    "<urlset><url><loc>https://elsewhere.example.net/watches/1</loc></url></urlset>",
+    "<sitemapindex><sitemap><loc>https://elsewhere.example.net/products.xml</loc></sitemap></sitemapindex>",
+], ids=["a watch page", "a further sitemap"])
+def test_an_address_on_another_site_is_listed_and_leaves_the_run_incomplete(tmp_path, sitemap):
+    # Issue 95, point 9: the watches behind it would be reported missing.
+    _, found, _ = collect(tmp_path, {MAP: sitemap})
+    assert not found.complete and found.problems[0][0].startswith("https://elsewhere.example.net/")
+
+
+def test_a_page_on_another_site_that_is_no_watch_page_does_not_matter(tmp_path):
+    _, found, _ = collect(tmp_path, {MAP: "<urlset><url><loc>https://elsewhere.example.net/about</loc></url></urlset>"})
+    assert found.complete and found.problems == []
+
+
 def test_a_file_that_unpacks_too_large_is_refused(tmp_path):
     brand = settings(tmp_path, "html_sitemap", "max_bytes = 1024\n" + BODY, start=MAP)
     with pytest.raises(ValueError, match="too large"):
@@ -89,7 +104,7 @@ def saved_run(tmp_path, files):
     fake.seed("sources", [{"id": 3, "name": "Sample source", "url": SHOP}])
     client = PayloadClient("http://localhost:3000", "test-key", transport=fake, sleep=lambda _: None)
     brand = settings(tmp_path, "html_sitemap", BODY, start=MAP)
-    return runner.run(brand, client=client, runs_dir=tmp_path / "runs", saved=root, now="2026-12-23T10:00:00.000Z")
+    return runner.run(brand, client=client, runs_dir=tmp_path / "runs", saved=root, now=lambda: "2026-12-23T10:00:00.000Z")
 
 
 def test_a_bot_check_stops_this_importer(tmp_path):

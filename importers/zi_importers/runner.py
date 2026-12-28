@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import json
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,7 +31,7 @@ from zi_importers.common.throttle import DailyLimitReached, SystemClock, Throttl
 from zi_importers.migrate import claims, load, normalize
 from zi_importers.saved_pages import InstantClock, SavedPages
 
-__all__ = ["Outcome", "apply_run", "build_records", "main", "run"]
+__all__ = ["Outcome", "apply_run", "build_records", "clock", "main", "run"]
 
 _WAITING = ("create", "update", "conflicts", "missing", "rows_differ")
 _FAILURES = (FetchError, RobotsDisallowed, DailyLimitReached, PayloadError, OSError, ValueError)
@@ -48,12 +49,19 @@ class Outcome:
     message: str = ""
 
 
+def clock() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
 def _refused(message: str, run_id: Any = None) -> Outcome:
     return Outcome("refused", 1, run_id=run_id, message=message)
 
 
 def build_records(brand: config.BrandConfig, collected) -> tuple[list[dict], list[dict], list[dict]]:
-    """Records in the shape of records.jsonl, the exception rows, and the photo addresses found."""
+    """Records in the shape of records.jsonl, the exception rows, and the photo addresses found.
+
+    A watch that gives no record makes ``collected`` incomplete: it was not read, so it may be one we already have.
+    """
     records: dict[str, dict] = {}
     rows: list[dict] = []
     photos: dict[str, list[dict]] = {}
@@ -68,6 +76,7 @@ def build_records(brand: config.BrandConfig, collected) -> tuple[list[dict], lis
         record, found = normalize.normalize_item(data, handle=handle, brand=brand.brand)
         rows.extend(found)
         if record is None:
+            collected.complete = False
             continue
         if handle in records:
             reason = f"two pages give the same watch; the second is {item.url}"
@@ -87,12 +96,29 @@ def build_records(brand: config.BrandConfig, collected) -> tuple[list[dict], lis
     return [records[h] for h in ordered], rows, [photo for h in ordered for photo in photos[h]]
 
 
-def _plan(client: PayloadClient, records: list[dict], run_id: Any, now: str, complete: bool) -> load.Plan:
+def _plan(client: PayloadClient, records: list[dict], run_id: Any, now: str, complete: bool, *, brand_id: Any,
+          source_id: Any) -> load.Plan:
+    elsewhere = {f"run-{row['id']}" for row in client.find("import-runs", {"brand": {"equals": brand_id}})
+                 if load.id_of(row.get("source")) != source_id}
     plan = load.build_plan(records, load.load_existing(client), run_id=f"run-{run_id}", today=now[:10],
-                           match_reference=True)
-    if not complete:
+                           match_reference=True, elsewhere=elsewhere)
+    if not complete or plan.rejected:
         plan.missing = []  # something was not read, so nothing can be called gone
     return plan
+
+
+def _placed(photos: list[dict], plan: load.Plan) -> list[dict]:
+    """The photos under the handle their watch has in the database; ``record`` is then the handle in records.jsonl.
+
+    A photo without one sure watch is left out: once copied to Shopify it could be put nowhere. Its watch is a conflict in
+    the difference, and the next run lists the photo when that is settled.
+    """
+    placed = []
+    for photo in photos:
+        watch = plan.belongs_to.get(photo["handle"], photo["handle"])
+        if watch is not None:
+            placed.append(photo if watch == photo["handle"] else {**photo, "handle": watch, "record": photo["handle"]})
+    return placed
 
 
 class _Recording:
@@ -104,7 +130,7 @@ class _Recording:
         return self.transport(url, headers, timeout, max_bytes)
 
 
-def run(brand: config.BrandConfig, *, client: PayloadClient, runs_dir: str | Path, now: str,
+def run(brand: config.BrandConfig, *, client: PayloadClient, runs_dir: str | Path, now: Callable[[], str] = clock,
         saved: str | Path | None = None) -> Outcome:
     # Saved pages are for a trial: what comes out of them must not reach the real admin and be approved by mistake.
     if saved and urlsplit(client.base_url).hostname not in _THIS_COMPUTER:
@@ -127,42 +153,48 @@ def run(brand: config.BrandConfig, *, client: PayloadClient, runs_dir: str | Pat
                         daily_limit=daily, state_path=None if saved else Path(runs_dir).parent / "throttle.json")
     fetcher = PoliteFetcher(throttle=throttle, transport=transport, max_bytes=brand.max_bytes)
 
-    run_id = client.create("import-runs", {"brand": brands[0]["id"], "source": listed[0]["id"], "startedAt": now,
+    started = now()
+    run_id = client.create("import-runs", {"brand": brands[0]["id"], "source": listed[0]["id"], "startedAt": started,
                                            "status": "running"})["id"]
     folder = Path(runs_dir) / str(run_id)
     folder.mkdir(parents=True, exist_ok=True)
-    result: dict[str, Any] = {"brand": brand.brand, "source": brand.source, "run_id": run_id, "finished_at": now}
+    result: dict[str, Any] = {"brand": brand.brand, "source": brand.source, "run_id": run_id}
     diff, code, message = None, 0, ""
     try:
         collected = sources.KINDS[brand.kind].collect(brand, fetcher.fetch)
         records, rows, photos = build_records(brand, collected)
-        plan = _plan(client, records, run_id, now, collected.complete)
+        if not records and sources.KINDS[brand.kind].NEEDS == "urls":
+            claims.write_exceptions(folder / "exceptions.csv", rows)
+            raise ValueError("no usable watch was found: the site may have changed, or the settings file does not match it")
+        plan = _plan(client, records, run_id, started, collected.complete, brand_id=brands[0]["id"],
+                     source_id=listed[0]["id"])
         diff = plan.diff()
         rows += [claims.exception_row("rejected_watch", brand.brand, r["handle"], None, r["reason"])
                  for r in plan.rejected]
         normalize.write_jsonl(folder / "records.jsonl", records)
-        normalize.write_jsonl(folder / "photos.jsonl", photos)
+        normalize.write_jsonl(folder / "photos.jsonl", _placed(photos, plan))
         claims.write_exceptions(folder / "exceptions.csv", rows)
-        result["complete"] = collected.complete
+        result["complete"] = collected.complete and not plan.rejected
         result["records_sha256"] = hashlib.sha256((folder / "records.jsonl").read_bytes()).hexdigest()
         status = "pending_approval" if plan.complete or any(diff[key] for key in _WAITING) else "applied"
     except Blocked as blocked:
         status, code, message = "blocked", EXIT_BLOCKED, str(blocked)
-        result.update(needs_owner_data(brand.brand, blocked, detected_at=now))
+        result.update(needs_owner_data(brand.brand, blocked, detected_at=now()))
     except _FAILURES as error:
         status, code, message = "failed", 1, str(error)
         result["error"] = message
 
-    result["status"] = status
+    finished = now()
+    result.update(status=status, finished_at=finished)
     (folder / "result.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    changes = {"status": status, "finishedAt": now}
+    changes = {"status": status, "finishedAt": finished}
     if diff is not None:
         changes["diff"] = diff
     client.update("import-runs", run_id, changes)
     return Outcome(status, code, run_id=run_id, folder=folder, diff=diff, requested=transport.requested, message=message)
 
 
-def apply_run(run_id: Any, *, client: PayloadClient, runs_dir: str | Path, now: str) -> Outcome:
+def apply_run(run_id: Any, *, client: PayloadClient, runs_dir: str | Path, now: Callable[[], str] = clock) -> Outcome:
     """Write an approved run, if the records and the difference are still the ones that were approved."""
     found = client.find("import-runs", {"id": {"equals": run_id}})
     if len(found) != 1:
@@ -180,7 +212,8 @@ def apply_run(run_id: Any, *, client: PayloadClient, runs_dir: str | Path, now: 
         return _refused("the records file changed after the run; run the importer again", run_id)
 
     records = [json.loads(line) for line in content.decode("utf-8").splitlines() if line.strip()]
-    plan = _plan(client, records, row["id"], now, bool(result.get("complete")))
+    plan = _plan(client, records, row["id"], now(), bool(result.get("complete")), brand_id=load.id_of(row.get("brand")),
+                 source_id=load.id_of(row.get("source")))
     diff = plan.diff()
     if diff != row.get("diff"):
         client.update("import-runs", row["id"], {"status": "pending_approval", "diff": diff})
@@ -188,7 +221,7 @@ def apply_run(run_id: Any, *, client: PayloadClient, runs_dir: str | Path, now: 
                        message="the data changed since the approval; look at the new difference")
     report = load.apply(client, plan)
     status = "failed" if report.failed or report.mismatched else "applied"
-    client.update("import-runs", row["id"], {"status": status, "finishedAt": now})
+    client.update("import-runs", row["id"], {"status": status, "finishedAt": now()})
     message = "; ".join(f"{item['handle']}: {item.get('reason') or item.get('fields')}"
                         for item in (*report.failed, *report.mismatched))
     return Outcome(status, 0 if status == "applied" else 1, run_id=row["id"], folder=folder, diff=diff, message=message)
@@ -202,14 +235,13 @@ def main(argv: list[str] | None = None, *, client: PayloadClient | None = None) 
     parser.add_argument("--saved", help="read saved pages from this folder instead of the web")
     parser.add_argument("--runs", default="data/runs", help="where run files are kept")
     args = parser.parse_args(argv)
-    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     try:
         brand = config.load_config(args.config) if args.config else None
         client = client or PayloadClient.from_env()
         if brand:
-            outcome = run(brand, client=client, saved=args.saved, runs_dir=args.runs, now=now)
+            outcome = run(brand, client=client, saved=args.saved, runs_dir=args.runs)
         else:
-            outcome = apply_run(args.apply_run, client=client, runs_dir=args.runs, now=now)
+            outcome = apply_run(args.apply_run, client=client, runs_dir=args.runs)
     except (OSError, ValueError, PayloadError) as error:
         print(f"stopped: {error}", file=sys.stderr)
         return 1

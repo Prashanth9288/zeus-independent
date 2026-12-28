@@ -28,7 +28,7 @@ import json
 import re
 import sys
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -37,7 +37,7 @@ from typing import Any
 from zi_importers.common.payload_client import PayloadAuthError, PayloadClient, PayloadError
 
 __all__ = ["ApplyReport", "Existing", "Plan", "Write", "apply", "build_plan", "build_writes", "content_hash",
-           "load_existing", "main", "slug", "update_data"]
+           "id_of", "load_existing", "main", "slug", "update_data"]
 
 # records.jsonl key -> field of the watches table: the values a later import may update.
 _CONTENT = {
@@ -155,6 +155,9 @@ class Plan:
     missing: list[str] = field(default_factory=list)
     rows_differ: list[dict] = field(default_factory=list)
     rejected: list[dict] = field(default_factory=list)
+    # Record handle -> the handle of the watch already here that it was matched with, where the two differ; None when it is
+    # not certain which watch it is. Not part of the difference a person approves.
+    belongs_to: dict[str, str | None] = field(default_factory=dict)
 
     def diff(self) -> dict:
         """The shape an import run stores (contract importers.md)."""
@@ -187,7 +190,7 @@ def load_existing(client: PayloadClient) -> Existing:
     )
 
 
-def _id(value: Any) -> Any:
+def id_of(value: Any) -> Any:
     return value["id"] if isinstance(value, Mapping) else value
 
 
@@ -225,11 +228,13 @@ def _new_rows(watch_id: Any, handle: str, children: Mapping[str, list[dict]], ha
 
 
 def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_id: str, today: str,
-               match_reference: bool = False) -> Plan:
+               match_reference: bool = False, elsewhere: Collection[str] = ()) -> Plan:
     """What loading the records would change. Reads nothing and writes nothing.
 
     ``match_reference`` is for sources other than the Shopify copy: a record with no source handle that matches no watch
-    by handle is matched by brand and reference, so a watch already here is not made twice.
+    by handle is matched by brand and reference, so a watch already here is not made twice. Such a run does not
+    call a watch missing when it is already marked discontinued, or when its last import (``importRunId``) is one of
+    ``elsewhere``, the runs of other sources: it may never have been on this one.
     """
     plan = Plan()
     brands: dict[str, dict] = {}
@@ -238,17 +243,17 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
     brands.update({str(doc["sourceHandle"]): doc for doc in existing.brands if doc.get("sourceHandle")})
     by_source = {doc["sourceHandle"]: doc for doc in existing.watches if doc.get("sourceHandle")}
     by_handle = {doc.get("handle"): doc for doc in existing.watches}
-    by_name = {(_id(doc.get("brand")), str(doc.get("name")).casefold()): doc["id"] for doc in existing.collections}
-    by_address = {(_id(doc.get("brand")), doc.get("handle")): doc["id"] for doc in existing.collections}
+    by_name = {(id_of(doc.get("brand")), str(doc.get("name")).casefold()): doc["id"] for doc in existing.collections}
+    by_address = {(id_of(doc.get("brand")), doc.get("handle")): doc["id"] for doc in existing.collections}
     by_reference: dict[tuple, list[dict]] = {}
     for doc in existing.watches:
         if _reference(doc.get("reference")):
-            by_reference.setdefault((_id(doc.get("brand")), _reference(doc.get("reference"))), []).append(doc)
+            by_reference.setdefault((id_of(doc.get("brand")), _reference(doc.get("reference"))), []).append(doc)
     matched: set[Any] = set()
     rows: dict[tuple, list[dict]] = {}
     for table, docs in existing.rows.items():
         for doc in docs:
-            rows.setdefault((table, _id(doc.get("watch"))), []).append(doc)
+            rows.setdefault((table, id_of(doc.get("watch"))), []).append(doc)
 
     seen: set[str] = set()
     planned: dict[tuple, dict] = {}
@@ -288,6 +293,7 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
             same = by_reference.get((brand["id"], _reference(record.get("reference"))), [])
             if len(same) > 1:
                 matched.update(item["id"] for item in same)
+                plan.belongs_to[handle] = None
                 plan.conflicts.append({"handle": handle, "reason": "more than one watch has this reference", "fields": []})
                 continue
             doc = same[0] if same else None
@@ -298,10 +304,13 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
             continue
         write.id = doc["id"]
         matched.add(doc["id"])
-        if _id(doc.get("brand")) != brand["id"] or (
+        if id_of(doc.get("brand")) != brand["id"] or (
                 record.get("source_handle") and doc.get("sourceHandle") and doc["sourceHandle"] != source):
             plan.conflicts.append({"handle": handle, "reason": "the handle belongs to another record", "fields": []})
+            plan.belongs_to[handle] = None
             continue
+        if doc.get("handle") != handle:
+            plan.belongs_to[handle] = doc.get("handle")
         changes = update_data(data, doc)
         if write.collection:
             changes["watchCollection"] = None
@@ -336,7 +345,9 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
     plan.missing = sorted(doc.get("sourceHandle") or doc.get("handle") for doc in existing.watches
                           if doc.get("importHash") and (match_reference or doc.get("sourceHandle"))
                           and doc["id"] not in matched and doc.get("sourceHandle") not in seen
-                          and _id(doc.get("brand")) in covered)
+                          and id_of(doc.get("brand")) in covered
+                          and not (match_reference and (doc.get("productionStatus") == "discontinued"
+                                                        or doc.get("importRunId") in elsewhere)))
     return plan
 
 
