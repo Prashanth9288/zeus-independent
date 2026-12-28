@@ -121,7 +121,7 @@ describe('clickContext()', () => {
   // Ruling 15 Dec 2026 (verifier finding): the browser language is not where the visitor is (most browsers say
   // en-US anywhere), so no country is guessed on the client. GA4 adds its own country to every event; B-2.2 stores
   // the country from the server request.
-  it('records the currency (US dollars until A-2.9) and never guesses a country from the browser language', () => {
+  it('records the currency (US dollars while the visitor has chosen none) and never guesses a country from the browser language', () => {
     expect(clickContext()).toEqual({ currency: 'USD' })
     vi.spyOn(navigator, 'language', 'get').mockReturnValue('en-US')
     expect(clickContext()).toEqual({ currency: 'USD' })
