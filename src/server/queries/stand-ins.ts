@@ -23,7 +23,7 @@ import type {
   WatchPage,
 } from './types'
 
-import { BRAND_PAGE_SIZE } from './shape'
+import { AUDIENCE_BUTTONS, BRAND_PAGE_SIZE } from './shape'
 
 export type * from './types'
 export { BRAND_PAGE_SIZE }
@@ -85,6 +85,7 @@ export async function getBrandPage(handle: string, query: BrandPageQuery = {}): 
   return {
     brand: summary(b),
     collections: b.collections.map((c) => ({ ...c })),
+    audiences: AUDIENCE_BUTTONS.filter((audience) => activeWatchesOf(handle).some((w) => w.audience === audience)),
     items: matches.slice(start, start + BRAND_PAGE_SIZE).map(card),
     total: matches.length,
     page,

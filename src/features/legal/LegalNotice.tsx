@@ -14,7 +14,7 @@ export function LegalNotice() {
   )
 }
 
-/** The site footer: the same three lines, then the trust promises the owner has confirmed (none yet, AP-17). */
+/** The site footer: the same three lines, then the trust promises the owner has confirmed (AP-17). */
 export function LegalFooter() {
   return (
     <footer>

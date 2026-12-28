@@ -8,7 +8,7 @@ these collections and fields"); `tests/integration/catalogue-access.int.test.ts`
 
 | Slug | Fields |
 |---|---|
-| `brands` | `handle` (unique), `sourceHandle` (unique), `name`, `country`, `origin`, `founded`, `founders`, `ownership`, `tier`*, `story`, `whyCollectible`, `productionNote`, `website`, `instagramHandle`, `inStoreCollectionId`, `status` (`draft`, `active`, `archived`; default `draft`), `everActive` (default false), `shopifyVisibility` (`live`, `hidden`, `unknown`), `shopifySource` (`metaobject`, `theme_file`), `adsExcluded`* (default true), `underRetail`* (default false), `underRetailEvidence`* (group: `retailerName`, `url`, `checkedOn`, `verified`), `excluded`* (default false), `dataSourceNote`, `seoTitle`, `seoDescription` |
+| `brands` | `handle` (unique), `sourceHandle` (unique), `name`, `country`, `origin`, `founded`, `founders`, `ownership`, `tier`, `story`, `whyCollectible`, `productionNote`, `website`, `instagramHandle`, `inStoreCollectionId`, `status` (`draft`, `active`, `archived`; default `draft`), `everActive` (default false), `shopifyVisibility` (`live`, `hidden`, `unknown`), `shopifySource` (`metaobject`, `theme_file`), `adsExcluded`* (default true), `underRetail`* (default false), `underRetailEvidence`* (group: `retailerName`, `url`, `checkedOn`, `verified`), `excluded`* (default false), `dataSourceNote`, `seoTitle`, `seoDescription` |
 | `watch-collections` | `brand` (to `brands`), `name`, `handle` (unique: the brand's `sourceHandle`, or its `handle` if made by hand, a hyphen, then the name as a slug) |
 | `watches` | `handle` (unique), `sourceHandle` (unique), `brand` (to `brands`), `watchCollection` (to `watch-collections`), `title`, `subtitle`, `reference`, `modelKey`, `editionType` (`regular`, `limited`, `unique`, `discontinued`, `unknown`), `productionStatus` (`in_production`, `discontinued`, `unique_or_commission`, `not_confirmed`), `audience` (`men`, `ladies`, `unisex`, `unspecified`), `lastChecked`; specs `caseMaterial`, `caseDiameterMm`, `caseDiameterText`, `caseText`, `thicknessMm`, `dialColour`, `strap`, `movement`, `calibre`, `powerReserveH`, `waterResistanceM`, `complications`, `limitedTo`, `yearIntroduced`, `yearDiscontinued`, `yearText`, `description`; retail and source `retailPriceUsd`, `retailPriceOriginal`, `retailCurrency`, `retailPriceAsOfText`, `retailSourceUrl`, `sourceUrl`, `importedAt`, `importRunId`, `importHash`; state `status` (default `draft`), `everActive` (default false), `shopifyVisibility`, `shopifySource`, `holdReasons` (text, many), `nextMarketRefresh`, `nextRetailRefresh`, `noDataUntil`; `percentClaim`* (group: `percent`, `reference`, `mrp`, `comparedPrice`, `currency`, `mrpUrl`, `comparedUrl`, `checkedOn`, `verified`) |
 | `redirects` | `kind` (`brand`, `watch`), `from`, `to`; one row per `kind` and `from` (unique together) |
@@ -19,6 +19,41 @@ importer) the value is dropped and the safe default stays. The import never writ
 
 There is no field for a selling price. `sourceHandle` is the record's Shopify handle: the import sets it once and
 finds records by it, so a rename never creates a duplicate.
+
+## Extract of loaded rows (B-1.12, contract C1)
+
+The read-only copy of the loaded rows that Person B hands to Person A through the `from-B` folder (guide section 3.2),
+with its SHA-256 list: for the spot check (A-1.15), the 301 list (A-3.3) and the page tests (A-2.12, B-2.10). Made by
+`pnpm tsx scripts/extract-loaded-rows.ts` (not `pnpm payload run`, which drops the script's arguments; it is refused), which
+`tests/unit/extract-loaded-rows.test.ts` pins to this table: a field is added or removed only by a pull request from
+Person B that changes the script, its test and this table together.
+
+| File | Fields, in this order (one JSON object a line, every field on every line, `null` or `[]` when empty) |
+|---|---|
+| `brands.jsonl` | `handle`, `sourceHandle`, `name`, `status`, `shopifyVisibility` |
+| `watches.jsonl` | `handle`, `sourceHandle`, `brand`, `title`, `reference`, `watchCollection`, `caseMaterial`, `caseDiameterMm`, `caseDiameterText`, `caseText`, `thicknessMm`, `dialColour`, `strap`, `movement`, `calibre`, `powerReserveH`, `waterResistanceM`, `complications`, `limitedTo`, `yearIntroduced`, `yearDiscontinued`, `yearText`, `description`, `sourceUrl`, `status`, `shopifyVisibility`, `holdReasons`, `subtitle`, `editionType`, `productionStatus`, `audience`, `lastChecked`, `shopifySource`, `retailPriceUsd`, `retailPriceOriginal`, `retailCurrency`, `retailPriceAsOfText`, `retailSourceUrl` |
+| `images.jsonl` | `watch`, `url`, `position`, `alt`, `credit`, `sourceUrl`, `permission` |
+| `market-notes.jsonl` | `watch`, `lowUsd`, `highUsd`, `date`, `basis`, `sources` |
+
+- **Names:** the field names of the tables above. A watch names its `brand` by the brand's `handle` and its
+  `watchCollection` by the collection's `name`; a photo or an estimate names its `watch` by the watch's `handle`. No row
+  carries a database id. Numbers are JSON numbers; `lastChecked` and `date` are ISO date-times (`2026-12-07T00:00:00.000Z`);
+  `holdReasons` and `sources` are lists of text.
+- **Why these fields:** the guide's list (handle, sourceHandle, brand, name, reference, collection, specs, the estimate
+  with its sources and date, status, shopifyVisibility, holdReasons, the source link, the photo links and credits and the
+  photo permission state). On 27 Dec 2026 the owner added the watch fields `subtitle`, `editionType`, `productionStatus`,
+  `audience`, `lastChecked`, `shopifySource` and the five retail fields (the brand's list price with its source link,
+  not a selling price), because Person A's merged spot check (`zi_importers/migrate/spot_check.py`, which compares the
+  loader's fields) and 301 list (`src/server/shopify/redirects.ts`, which reads `shopifySource`) read them, and the photo
+  `position` and `alt`.
+- **Never in it:** users, password hashes, API keys, any `.env` value, the import bookkeeping (`importHash`,
+  `importRunId`, `importedAt`), `modelKey`, the refresh dates, `everActive` and the owner-only fields (`tier`,
+  `underRetail`, `percentClaim` and the rest). There is no selling price to leave out: no table has one.
+- **Files:** a new folder `data/extract/<name>/` (git-ignored; an existing folder is never written into) holding the four
+  files and `sha256.txt` (`<sha-256>  <file name>`, one line a file). The receiver checks `sha256.txt` before using
+  anything. The script reads only, inside one `READ ONLY` transaction on a read-only session; on the real database it is
+  a real-database step (AP-6), run by Person B with the owner present, after the second `--apply` of B-1.12 and again
+  after B-3.6.
 
 ## Evidence and pipeline tables (B-1.5)
 
@@ -50,6 +85,7 @@ a time with an offset is stored as an instant and can read back as the day befor
 | `fx-rates` | owner, editor, sales, the importer | owner, the importer | nobody |
 | `sources` | owner, editor, sales, the importer | owner, editor | owner, editor |
 | `leads` | owner, sales | owner, sales | owner only |
+| `alert-contacts` (B-6.6) | owner, sales | nobody (only the save-and-alert code) | owner only |
 
 Nobody signed in reads any of them through the API. Document locking stays on for all of them.
 
@@ -94,14 +130,14 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
   handle locked by `isHandleLocked` changes only by the owner, and the old handle then redirects (`redirects` rows,
   one hop, decided by `redirectChanges`, written after the record itself, so a save that fails leaves no row). A brand a policy rule is keyed on (`isPolicyHandle`) never changes handle.
   A handle another record's redirect still points from is refused; a record may take back its own old handle.
-- **What the importer records:** `sourceHandle`, `shopifyVisibility`, `shopifySource` and `holdReasons` are set when
-  the owner or the importer account creates the record. Afterwards, on a **brand**, the importer account may fill
-  `sourceHandle`, `shopifyVisibility` or `shopifySource` only while that field's stored value is still empty and the
-  brand has never been active (`everActive` false), and `sourceHandle` only with the brand's own `handle` (so the brand
-  loader needs no `overrideAccess`; a different Shopify handle waits for the owner). On a watch, and for `holdReasons`,
-  only the owner changes them afterwards. The owner may always change them; an editor never sets them. Anyone else's
-  value is dropped, without an error. `everActive`, `sourceHandle`, `shopifyVisibility` and `shopifySource` are
-  read-only in the admin.
+- **What the importer records:** `sourceHandle`, `shopifyVisibility`, `shopifySource`, `holdReasons` and a brand's
+  `tier` are set when the owner or the importer account creates the record. Afterwards, on a **brand**, the importer
+  account may fill `sourceHandle`, `shopifyVisibility` or `shopifySource` only while that field's stored value is still
+  empty and the brand has never been active (`everActive` false), and `sourceHandle` only with the brand's own `handle`
+  (so the brand loader needs no `overrideAccess`; a different Shopify handle waits for the owner). On a watch, and for
+  `holdReasons` and `tier`, only the owner changes them afterwards. The owner may always change them; an editor never
+  sets them. Anyone else's value is dropped, without an error. `everActive`, `sourceHandle`, `shopifyVisibility` and
+  `shopifySource` are read-only in the admin.
 
 ## Audit log (B-1.7, PRD ADM-6)
 
@@ -193,6 +229,45 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
 - **Not yet:** the daily workflow `.github/workflows/market-daily.yml` (AP-34, AP-14), its row in `ops/schedules.md`
   (B-3.3). The migration `20261224_120029_lookup_log` reaches the real database only in the AP-6 session at the
   start of B-5.7.
+
+## Saved watches and alerts (B-6.6, PRD PUB-15)
+
+| Slug | Fields |
+|---|---|
+| `alert-contacts` | `email` (personal), `emailKey` (the address without its +tag, for Gmail without its dots; never readable), `watch` (to `watches`), `tokenNonce` and `tokenHash` (the link values; never readable through the API), `consentAt` (the server's time), `consentWording` (the wording version the visitor saw), `confirmedAt` (empty until the confirmation link is clicked), `lastLowUsd` and `lastHighUsd` (the range last told about, or confirmed against), `lastAlertAt` |
+
+- **One row per email and watch** (a unique index on the pair): a repeat request stores nothing and sends nothing.
+  Written only by the save-and-alert code (`src/server/alerts/`); through the API nobody creates or edits a row; the
+  owner and sales read it; only the owner deletes one by hand. The audit log records only that `email` or a link
+  value changed, never the value.
+- **The form and its route** (`POST /api/save-alert`, closed with 404 until `ZI_SAVE_ALERTS=on`, AP-40): exactly
+  `{ email, consent: true, watch }` (the watch's handle; a live watch only). It refuses a post without consent, any
+  other field, a body over 1 KB, another website, and a flood (3 stored requests per visitor in 10 minutes, 60 for
+  everybody in an hour, 20 posts of any kind per visitor in 10 minutes, and 3 confirmation emails a day per address
+  counted by `emailKey`, over all watches). A new row is only a request: one email with a confirmation link and an
+  unsubscribe link goes out after the answer, and nothing more until the link is clicked. The answer (201) is the same
+  for a new, a known and an over-the-limit address, and when the email fails (its request is then removed). A watch
+  counts as live only with a live brand.
+- **The links** (`/api/save-alert/confirm?token=...` and `/api/save-alert/unsubscribe?token=...`, on the public address
+  `ZI_PUBLIC_URL`): opening one shows a page with a button; the button does the work (mail scanners open links by
+  themselves). The token is HMAC-SHA256 of `tokenNonce` with `PAYLOAD_SECRET` (43 characters of base64url); the row
+  keeps only its SHA-256 (`tokenHash`). Changing `PAYLOAD_SECRET` makes every link already sent stop working.
+  Confirming records the newest note's range, so the first alert is for the next change; a confirmation link older
+  than 7 days answers 410. Unsubscribing deletes the row at once and works even while the feature is off; a link that
+  matches no row says so. Link clicks are limited per link (10 in 10 minutes) and per connection (300). The daily
+  check stores a new `tokenHash` before sending when `PAYLOAD_SECRET` has changed, so new links always work.
+- **The daily alert check** (`src/server/alerts/sweep.ts`, a dry run unless `--apply`, at most 200 emails a run by
+  default, `ZI_ALERT_SWEEP_MAX` up to 1000): a confirmed contact whose watch is live gets one email when the watch's
+  newest note (latest `date`, then latest made) has a range other than `lastLowUsd`/`lastHighUsd`; a first range
+  counts, no note does not. The email names the watch, links to its page and to unsubscribe, and shows no figure. An
+  email not sent is counted and tried again next run while the run goes on; 3 in a row stop the run. Counts only in
+  the log.
+- **Retention** (`src/server/alerts/retention.ts`, AP-25): a row older than `ZI_ALERT_RETENTION_DAYS` (30 to 3650) is
+  deleted, and a request never confirmed after 7 days; a dry run unless `--apply`, at most 50 a run by default
+  (`ZI_ALERT_RETENTION_MAX` up to 200), counts only in the log, off until `ZI_ALERT_RETENTION=on`.
+- **Not yet:** the approved consent wording (AP-25, AP-40; the text is a marked placeholder, version `placeholder-v0`),
+  the retention period and both schedule rows in `ops/schedules.md` (B-3.3), and the migration on the real database
+  (AP-6).
 
 ## Migrations and the schema freeze (B-1.9)
 
