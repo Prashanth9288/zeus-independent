@@ -152,6 +152,10 @@ export function getCompareWatches(picks: readonly ComparePick[]): Promise<WatchP
 export function getWatchPage(brandHandle: string, handle: string): Promise<WatchPage | null>
 // WatchPage = { brand: BrandSummary; watch: WatchDetailData; photos: Photo[]; otherVersions: WatchCard[];
 //   marketNote?: MarketNoteView | null; valueHistory?: ValuePoint[] }   (the last two added by B-2.6, optional)
+// WatchCard (brand page items and otherVersions) gains, for A-2.4 (PUB-5), all optional: caseDiameterMm?: number | null,
+//   caseDiameterText?: string | null, marketNote?: MarketNoteView | null (the watch's latest note: the estimate is lowUsd
+//   to highUsd in US dollars, through Money; the market chip is position and basis). The watch page keeps its note in
+//   WatchPage.marketNote only: WatchDetailData has no marketNote. A new market note purges the brand tag too.
 // MarketNoteView = { lowUsd, highUsd, date (YYYY-MM-DD), basis, sources: string[], position: 'above'|'around'|'below'|null,
 //   scope: 'reference'|'model'|null }: the watch's latest market note by date. ValuePoint = { year, usd }: every stored
 //   yearly price, in year order; the value chart draws exactly these. BrandSummary.stockUrl? (B-2.6): our store's page for
@@ -233,7 +237,8 @@ Written by B-2.3. Names in `src/server/queries/cache-tags.ts`; the purge is the 
 | a collection | `zi:brand:<its brand>` |
 | a watch | `zi:watch:<brand>/<handle>` and `zi:brand:<brand>` (old and new place on a rename or move), `zi:hub`, `zi:sitemap` |
 | a photo (a take-down included) | `zi:watch:<brand>/<handle>` and `zi:brand:<brand>` of its watch |
-| a market note or a yearly price (B-2.6) | `zi:watch:<brand>/<handle>` of its watch (the cards do not show them) |
+| a market note (B-2.6; A-2.4 cards) | `zi:watch:<brand>/<handle>` of its watch and `zi:brand:<brand>` (its card shows the estimate and the market chip) |
+| a yearly price (B-2.6) | `zi:watch:<brand>/<handle>` of its watch (no card shows it) |
 | a redirect | `zi:redirects` |
 
 Every cached answer is read again after 300 seconds (`CACHE_SECONDS`) even without a purge, so any change shows within

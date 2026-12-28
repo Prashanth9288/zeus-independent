@@ -282,27 +282,17 @@ async function latestMarketNote(payload: Payload, watchId: Id): Promise<MarketNo
 }
 
 /**
- * For A-2.4: the latest market note of each of these watches (one page of cards at most), in one read. A watch with
- * no note, or whose latest note has a basis the pages do not know, has no entry, as on its watch page.
+ * For A-2.4: the latest market note of each of these watches (a brand page of cards, or at most 50 other versions),
+ * as on its watch page. One read of one note per watch, side by side: never the whole note history, which grows with
+ * every lookup. A watch with no note, or whose latest note has a basis the pages do not know, has no entry.
  */
 async function latestMarketNotes(payload: Payload, watchIds: Id[]): Promise<Map<string, MarketNoteView>> {
+  const views = await Promise.all(watchIds.map((id) => latestMarketNote(payload, id)))
   const notes = new Map<string, MarketNoteView>()
-  if (watchIds.length === 0) return notes
-  const { docs } = await payload.find({
-    collection: 'market-notes',
-    where: { watch: { in: watchIds } },
-    sort: LATEST_FIRST,
-    pagination: false,
-    ...read,
+  watchIds.forEach((id, i) => {
+    const view = views[i]
+    if (view) notes.set(String(id), view)
   })
-  const seen = new Set<string>()
-  for (const note of docs) {
-    const watchId = idOf(note.watch)
-    if (watchId === null || seen.has(String(watchId))) continue
-    seen.add(String(watchId))
-    const view = noteView(note)
-    if (view) notes.set(String(watchId), view)
-  }
   return notes
 }
 
