@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from zi_importers.common.shopify_reader import HttpResponse
+from zi_importers.common.shopify_reader import HttpResponse, ShopifyError
 from zi_importers.migrate import archive_metaobjects as archive
 
 TYPES = ("zi_brand", "zi_watch", "zi_fact", "zi_price_point")
@@ -120,6 +120,36 @@ def test_nothing_is_changed_when_the_record_cannot_be_written(tmp_path: Path) ->
     assert code == 2 and store.writes == []
 
 
+def test_undo_knows_a_record_whose_answer_was_lost(tmp_path: Path) -> None:
+    # Issue 95, point 2: the store can carry out a change whose answer never arrives.
+    store = Store()
+    folder = export(tmp_path, store)
+    lost: list[str] = []
+
+    def losing(method, url, headers, body) -> HttpResponse:
+        answer = store(method, url, headers, body)
+        if "mutation" in json.loads(body)["query"] and not lost:
+            lost.append(json.loads(body)["variables"]["id"])
+            raise ShopifyError("the made-up answer never came")
+        return answer
+
+    code, _ = run(tmp_path, losing, *apply_args(tmp_path, folder))  # type: ignore[arg-type]
+    assert code == 1 and len(store.writes) == 8
+    assert run(tmp_path, store, *apply_args(tmp_path, folder))[0] == 0 and len(store.writes) == 8
+    store.writes.clear()
+    assert run(tmp_path, store, "--undo", str(tmp_path / "record.jsonl"), "--apply")[0] == 0
+    assert (lost[0], "ACTIVE") in store.writes and len(store.writes) == 8
+
+
+def test_undo_leaves_alone_a_record_shopify_refused_to_take_off(tmp_path: Path) -> None:
+    store = Store()
+    folder = export(tmp_path, store)
+    store.fail = ["ACCESS_DENIED"]
+    assert run(tmp_path, store, *apply_args(tmp_path, folder))[0] == 1 and len(store.writes) == 7
+    store.writes.clear()
+    assert run(tmp_path, store, "--undo", str(tmp_path / "record.jsonl"), "--apply")[0] == 0 and len(store.writes) == 7
+
+
 def test_a_record_the_export_does_not_hold_stops_everything(tmp_path: Path) -> None:
     store = Store()
     folder = export(tmp_path, store)
@@ -165,7 +195,9 @@ def test_a_throttled_answer_is_tried_again(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "change", [{"SHOPIFY_DEV_SHOP": ENV["SHOPIFY_SHOP"]}, {"SHOPIFY_DEV_WRITE_TOKEN": ""}, {"SHOPIFY_SHOP": ""},
-               {"SHOPIFY_DEV_SHOP": "example.com"}],
+               {"SHOPIFY_DEV_SHOP": "example.com"},
+               # Issue 95, point 1: written this way, the live name never equals the dev name.
+               {"SHOPIFY_SHOP": f"https://{ENV['SHOPIFY_DEV_SHOP']}"}, {"SHOPIFY_SHOP": "Made-Up-Dev.myshopify.com"}],
 )
 def test_the_store_must_be_named_properly(tmp_path: Path, change: dict) -> None:
     store = Store()

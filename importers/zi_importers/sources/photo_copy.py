@@ -1,12 +1,13 @@
 """The list of photos to copy into Shopify Files (A-5.4, PIPE-3), made from one import run's files.
 
     python -m zi_importers.sources.photo_copy --run data/runs/<run id> [--out data/photos]
-    python -m zi_importers.sources.photo_copy --record data/photos/<brand>.copied.jsonl [--apply]
+    python -m zi_importers.sources.photo_copy --record data/photos/<brand>.copied.jsonl --shop <name>.myshopify.com [--apply]
 
 The first form writes ``data/photos/<brand>.jsonl`` (git-ignored), which ``src/server/photos/copy-photos.ts`` reads. A photo needs an
 https address, a credit and a source link. Lines already there are kept as they are, so a permission a person has changed
-in the file stays changed. The second form adds one photo row to the catalogue for each copy the TypeScript command made (a
-dry run unless ``--apply``). Nothing is uploaded here.
+in the file stays changed. The second form adds one photo row to the catalogue for each copy the TypeScript command made in
+the store that ``--shop`` names (a dry run unless ``--apply``); copies in the dev store and in the live store are written to
+the same file, and a test-store address must never reach a real watch. Nothing is uploaded here.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from pathlib import Path
 
 from zi_importers.common.links import is_web_link
 from zi_importers.common.payload_client import PayloadClient, PayloadError
+from zi_importers.common.shopify_reader import BadShopDomain, shop_domain
 from zi_importers.common.url_safety import UnsafeUrl, check_url
 from zi_importers.migrate.normalize import write_jsonl
 
@@ -49,16 +51,17 @@ def photo_lines(folder: Path) -> tuple[str, list[dict], int]:
             continue
         alt = title if not reference or reference in title else f"{title}, reference {reference}"
         position = int(photo.get("position") or 0)
-        lines.append({"handle": photo["handle"], "url": photo["url"], "alt": alt + (f" (view {position + 1})" if position else ""),
+        # A watch that was already here keeps its own handle, and the copy is recorded under that one.
+        lines.append({"handle": photo.get("watch") or photo["handle"], "url": photo["url"], "alt": alt + (f" (view {position + 1})" if position else ""),
                       "credit": photo["credit"], "pageUrl": photo["source_url"],
                       "permission": photo.get("permission") or "not_cleared", "position": position})
     return brand, lines, left
 
 
-def record(copied: Path, client: PayloadClient, *, apply: bool) -> tuple[int, int, list[str]]:
+def record(lines: list[dict], client: PayloadClient, *, apply: bool) -> tuple[int, int, list[str]]:
     """Add the copies that have no row yet: (added, already there, watches that are not in the catalogue)."""
     added, there, unknown = 0, 0, []
-    for line in _read(copied):
+    for line in lines:
         watches = client.find("watches", {"handle": {"equals": line["handle"]}})
         if not watches:
             unknown.append(line["handle"])
@@ -80,16 +83,29 @@ def main(argv: list[str] | None = None, *, client: PayloadClient | None = None) 
     what = parser.add_mutually_exclusive_group(required=True)
     what.add_argument("--run", help="the folder of an import run")
     what.add_argument("--record", help="a <brand>.copied.jsonl written by the copy command")
+    parser.add_argument("--shop", help="with --record: the store whose copies are recorded, as <name>.myshopify.com")
     parser.add_argument("--out", default="data/photos")
     parser.add_argument("--apply", action="store_true", help="with --record: really add the rows")
     args = parser.parse_args(argv)
     if args.record:
         try:
-            added, there, unknown = record(Path(args.record), client or PayloadClient.from_env(), apply=args.apply)
+            shop = shop_domain(args.shop)
+        except BadShopDomain:
+            print("stopped: --record needs --shop <name>.myshopify.com, in lower case", file=sys.stderr)
+            return 1
+        try:
+            copies = _read(Path(args.record))
+            mine = [line for line in copies if line.get("shop") == shop]
+            if copies and not mine:
+                shops = ", ".join(sorted({str(line.get("shop")) for line in copies}))
+                print(f"stopped: nothing in {args.record} was copied to {shop}; it holds copies in {shops}", file=sys.stderr)
+                return 1
+            added, there, unknown = record(mine, client or PayloadClient.from_env(), apply=args.apply)
         except (OSError, ValueError, KeyError, PayloadError) as error:
             print(f"stopped: {error}", file=sys.stderr)
             return 1
-        print(f"{'added' if args.apply else 'would add'} {added}, already there {there}")
+        print(f"{'added' if args.apply else 'would add'} {added}, already there {there}, "
+              f"left out {len(copies) - len(mine)} (copied to another store)")
         for handle in unknown:
             print(f"no such watch: {handle}", file=sys.stderr)
         return 1 if unknown else 0
