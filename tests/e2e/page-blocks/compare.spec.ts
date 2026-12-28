@@ -83,7 +83,9 @@ test.beforeAll(async ({ playwright }) => {
   await warm.dispose()
 })
 
-const columns = (page: Page) => page.locator('table thead th[scope="col"] a')
+// While a page streams in behind the loading screen (loading.tsx), the browser briefly holds a second, hidden copy of
+// its text outside <main>, so text is looked up inside <main> only.
+const columns = (page: Page) => page.locator('main table thead th[scope="col"] a')
 
 async function expectColumns(page: Page, handles: string[]) {
   await expect(columns(page)).toHaveText(handles.map(name))
@@ -103,7 +105,7 @@ test.describe('compare page', () => {
   test('nothing chosen: the empty state, no table and no tray', async ({ page }) => {
     await page.goto('/compare')
     await expect(page.getByRole('heading', { level: 1, name: 'Compare watches' })).toBeVisible()
-    await expect(page.getByText('Choose up to three watches to compare.')).toBeVisible()
+    await expect(page.locator('main').getByText('Choose up to three watches to compare.')).toBeVisible()
     await expect(page.locator('table')).toHaveCount(0)
     await expect(page.getByRole('navigation', { name: 'Chosen watches' })).toHaveCount(0)
   })
@@ -111,7 +113,7 @@ test.describe('compare page', () => {
   test('one watch: one column and the hint to add another', async ({ page }) => {
     await page.goto(href(LIVE[0]))
     await expectColumns(page, [LIVE[0]])
-    await expect(page.getByText('Add another watch to compare it side by side.')).toBeVisible()
+    await expect(page.locator('main').getByText('Add another watch to compare it side by side.')).toBeVisible()
     await expect(page.getByRole('row', { name: /Reference/ })).toContainText('E2E-1')
   })
 
@@ -163,8 +165,11 @@ test.describe('compare page', () => {
   test('no price anywhere on the page', async ({ page }) => {
     await page.goto(href(LIVE[0], LIVE[1], LIVE[2]))
     await expectColumns(page, [LIVE[0], LIVE[1], LIVE[2]])
+    // The words inside <main> only: the footer's legal lines (LegalFooter, B-2.8) speak of estimates and prices.
+    expect(await page.locator('main').innerText()).not.toMatch(/price|retail|estimate/i)
+    // Money and the made-up price: nowhere on the whole page, footer included.
     const text = await page.locator('body').innerText()
-    expect(text).not.toMatch(/price|retail|estimate|under retail|\$|€|£|USD|EUR|GBP|INR|₹/i)
+    expect(text).not.toMatch(/\$|€|£|USD|EUR|GBP|INR|₹/i)
     expect(text).not.toMatch(/97[,.\s\u00a0\u202f]?531/)
     // Nor in the page sent, written out or as a raw value in the page's data.
     const sent = await page.content()
@@ -261,7 +266,7 @@ test.describe('compare page', () => {
       [
         'nothing chosen',
         '/compare',
-        () => expect(page.getByText('Choose up to three watches to compare.')).toBeVisible(),
+        () => expect(page.locator('main').getByText('Choose up to three watches to compare.')).toBeVisible(),
       ],
       ['one watch', href(LIVE[0]), () => expectColumns(page, [LIVE[0]])],
       [

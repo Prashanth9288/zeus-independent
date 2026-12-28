@@ -2,7 +2,7 @@ import type { CollectionConfig } from 'payload'
 
 import { cascadeBrandChanges, enforceBrandRules } from '../hooks/enforce-brand-rules'
 import { applyRedirects, handleLock } from '../hooks/handle-lock'
-import { catalogueRead, catalogueWrite, importerFills, never, ownerFlag } from './catalogue-access'
+import { catalogueRead, catalogueWrite, importerFills, importerRecorded, never, ownerFlag } from './catalogue-access'
 
 export const STATUS_OPTIONS = ['draft', 'active', 'archived'] as const
 export const SHOPIFY_VISIBILITY_OPTIONS = ['live', 'hidden', 'unknown'] as const
@@ -35,7 +35,7 @@ export const Brands: CollectionConfig = {
     { name: 'founded', type: 'text' },
     { name: 'founders', type: 'text' },
     { name: 'ownership', type: 'text' },
-    { name: 'tier', type: 'text', access: ownerFlag },
+    { name: 'tier', type: 'text', access: importerRecorded },
     { name: 'story', type: 'textarea' },
     { name: 'whyCollectible', type: 'textarea' },
     { name: 'productionNote', type: 'textarea' },
