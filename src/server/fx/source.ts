@@ -1,3 +1,5 @@
+import { ecbSource } from './ecb'
+
 /** One rate as a source gives it: how many units of the currency one US dollar buys on the day it was published. */
 export type FetchedRate = { currency: string; date: string; perUsd: number }
 
@@ -8,10 +10,10 @@ export type FetchedRate = { currency: string; date: string; perUsd: number }
 export type FxSource = { name: string; fetchRates(): Promise<FetchedRate[]> }
 
 /**
- * The source the job reads, or null while there is none. Which source may be used is the owner's decision (AP-21): the
- * Indian reference rate needs written permission for business use, and the European bank says its rates are not for
- * transaction purposes. Nothing is fetched from anywhere until that answer is in.
+ * The source the job reads. Which one may be used is the owner's decision (AP-21): on 26 December 2026 they approved the
+ * European Central Bank for every currency it publishes, rupees included; any other currency stays in US dollars.
+ * Null would mean that no source is approved, and then the job refuses to run.
  */
 export function approvedSource(): FxSource | null {
-  return null
+  return ecbSource
 }

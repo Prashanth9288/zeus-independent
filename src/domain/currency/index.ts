@@ -30,12 +30,15 @@ export function formatUsd(amount: number): string {
   return usd.format(amount)
 }
 
-/** The rates a visitor may be shown: each with a date and a positive number. The US dollar is not a conversion. */
+/**
+ * The rates a visitor may be shown: a currency of OFFERED_CURRENCIES with a date and a positive number. The US dollar is
+ * not a conversion.
+ */
 export function offeredRates(rates: readonly Rate[]): Rate[] {
   return rates.filter(
     ({ currency, date, perUsd }) =>
       currency !== BASE_CURRENCY &&
-      /^[A-Z]{3}$/.test(currency) &&
+      OFFERED_CURRENCIES.includes(currency) &&
       /^\d{4}-\d{2}-\d{2}$/.test(date) &&
       Number.isFinite(perUsd) &&
       perUsd > 0,
@@ -59,12 +62,15 @@ const CURRENCY_BY_REGION: Record<string, string> = {
   CA: 'CAD',
   CH: 'CHF',
   CN: 'CNY',
+  CZ: 'CZK',
   DK: 'DKK',
   GB: 'GBP',
   HK: 'HKD',
+  HU: 'HUF',
   ID: 'IDR',
   IL: 'ILS',
   IN: 'INR',
+  IS: 'ISK',
   JP: 'JPY',
   KR: 'KRW',
   KW: 'KWD',
@@ -78,6 +84,7 @@ const CURRENCY_BY_REGION: Record<string, string> = {
   PK: 'PKR',
   PL: 'PLN',
   QA: 'QAR',
+  RO: 'RON',
   SA: 'SAR',
   SE: 'SEK',
   SG: 'SGD',
@@ -86,6 +93,15 @@ const CURRENCY_BY_REGION: Record<string, string> = {
   VN: 'VND',
   ZA: 'ZAR',
 }
+
+/**
+ * Every currency a visitor may ever be offered: US dollars and the currency of each region above. The enquiry click
+ * (Person B's record-click.ts) accepts the same list, so a choice made here is never refused there (issue 119).
+ */
+export const OFFERED_CURRENCIES: readonly string[] = [
+  BASE_CURRENCY,
+  ...[...new Set(Object.values(CURRENCY_BY_REGION))].sort(),
+]
 
 /** The currency of a visitor's locale ("en-IN", "hi", "de-DE") when a rate for it is offered, else US dollars. */
 export function currencyForLocale(locale: string, rates: readonly Rate[]): string {
