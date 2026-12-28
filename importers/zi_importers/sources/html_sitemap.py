@@ -102,11 +102,17 @@ def collect(brand, fetch) -> Collected:
         if page is None:
             continue
         text = _unpack(page.body, brand.max_bytes)
-        links = [link for found in _LOC.findall(text) if (link := allowed_link(page.url, html.unescape(found), brand.hosts))]
-        if "<sitemapindex" in text:
-            queue.extend(links)
-        else:
-            wanted.extend(link for link in links if brand.links["match"] in urlsplit(link).path and link not in wanted)
+        index = "<sitemapindex" in text
+        for href in (html.unescape(found) for found in _LOC.findall(text)):
+            link = allowed_link(page.url, href, brand.hosts)
+            if not index and brand.links["match"] not in urlsplit(link or href).path:
+                continue  # not a watch page
+            if link is None:
+                result.not_followed(page.url, href)
+            elif index:
+                queue.append(link)
+            elif link not in wanted:
+                wanted.append(link)
 
     for url in wanted:
         page = read(url, required=False)

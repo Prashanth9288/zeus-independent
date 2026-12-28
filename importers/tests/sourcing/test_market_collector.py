@@ -176,6 +176,16 @@ def test_a_big_day_goes_in_several_deliveries_and_the_block_in_the_last():
     assert [len(part["lines"]) for part in collect.deliveries(DAY, [{**lines[0], "watch": str(n), "listings": []} for n in range(41)])] == [40, 1]
 
 
+@pytest.mark.parametrize(("text", "amount"), [
+    ("$12,000", 12000), ("US$12,000", 12000), ("12,000 USD", 12000), ("$12,000 or best offer", 12000),
+    ("$12,000 CAD", None), ("$12,000 (AUD)", None), ("$12,000 Canadian", None), ("C$12,000 / 9,000 USD", None),
+    ("$12,000 / \u20ac11,000", None), ("12,000 USD (HK$ 94,000)", None), ("$12,000CAD", None),
+])
+def test_a_price_that_names_another_currency_is_not_in_dollars(text, amount):
+    # Issue 95, point 15.
+    assert collect._usd(text) == amount
+
+
 def test_listings_past_the_routes_limits_are_left_out(tmp_path):
     row = '<article class="listing"><a class="listing-link" href="/l/{n}">x</a><span class="price">{price} USD</span></article>'
     page = '<section class="direct-matches">' + row.format(n="big", price="100,000,001") + "".join(

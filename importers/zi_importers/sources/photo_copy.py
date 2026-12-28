@@ -39,7 +39,8 @@ def photo_lines(folder: Path) -> tuple[str, list[dict], int]:
     watches = {record["handle"]: record for record in _read(folder / "records.jsonl")}
     lines, left = [], 0
     for photo in _read(folder / "photos.jsonl"):
-        watch = watches.get(photo.get("handle"), {})
+        # A watch that was already here keeps its own handle; "record" is then its handle in records.jsonl.
+        watch = watches.get(photo.get("record") or photo.get("handle"), {})
         title, reference = str(watch.get("title") or ""), str(watch.get("reference") or "")
         try:
             check_url(photo.get("url"))
@@ -51,8 +52,8 @@ def photo_lines(folder: Path) -> tuple[str, list[dict], int]:
             continue
         alt = title if not reference or reference in title else f"{title}, reference {reference}"
         position = int(photo.get("position") or 0)
-        # A watch that was already here keeps its own handle, and the copy is recorded under that one.
-        lines.append({"handle": photo.get("watch") or photo["handle"], "url": photo["url"], "alt": alt + (f" (view {position + 1})" if position else ""),
+        lines.append({"handle": photo["handle"], "url": photo["url"],
+                      "alt": alt + (f" (view {position + 1})" if position else ""),
                       "credit": photo["credit"], "pageUrl": photo["source_url"],
                       "permission": photo.get("permission") or "not_cleared", "position": position})
     return brand, lines, left
@@ -116,8 +117,8 @@ def main(argv: list[str] | None = None, *, client: PayloadClient | None = None) 
     except (OSError, ValueError) as error:
         print(f"stopped: {error}", file=sys.stderr)
         return 1
-    known = {line["url"] for line in there}
-    added = [line for line in lines if line["url"] not in known]
+    known = {(line["handle"], line["url"]) for line in there}  # two watches may share one picture
+    added = [line for line in lines if (line["handle"], line["url"]) not in known]
     target.parent.mkdir(parents=True, exist_ok=True)
     write_jsonl(target, sorted([*there, *added], key=lambda line: (line["handle"], line["position"], line["url"])))
     print(f"{target}: added {len(added)}, kept {len(there)}, left out {left} (no credit, source or https address)")
