@@ -63,6 +63,6 @@ def test_a_csv_run_needs_a_source_row_and_asks_nothing(tmp_path):
     fake.seed("brands", [{"id": 7, "handle": "sample-atelier", "sourceHandle": "sample-atelier"}])
     fake.seed("sources", [{"id": 3, "name": "Sample source", "url": "file supplied by the brand"}])
     client = PayloadClient("http://localhost:3000", "test-key", transport=fake, sleep=lambda _: None)
-    outcome = runner.run(brand(tmp_path), client=client, runs_dir=tmp_path / "runs", now="2026-12-23T10:00:00.000Z")
+    outcome = runner.run(brand(tmp_path), client=client, runs_dir=tmp_path / "runs", now=lambda: "2026-12-23T10:00:00.000Z")
     assert outcome.status == "pending_approval" and outcome.requested == []
     assert outcome.diff["create"] == ["sample-atelier-sa-1", "sample-atelier-sa-2"]

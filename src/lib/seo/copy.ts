@@ -5,9 +5,12 @@
 //    name, reference and a few structured facts (case material and size, movement, limited number). The watch's
 //    free-text `description` field is never read.
 //  - Never a price: this file does not read any retail price field.
-//  - Every title ends with the site name and fits in 60 characters; every description fits in 160.
+//  - A title fits in 60 characters and ends with the site name, except where the owner decided otherwise (below). Every
+//    description fits in 160.
 //
-// The sentences are PROPOSED wording (the owner's final words come with AP-17); they are all in this file.
+// The owner approved this wording on 26 December 2026 (AP-17, issue 97), with four rules: a watch title leaves out the
+// site name and never loses its reference; "Rest of world" is not named as a country; one piece is "1 piece"; and a
+// brand's own title may have 70 characters.
 import type { BrandPage, WatchPage } from '@/server/queries'
 
 import { DEFAULT_LANGUAGE } from './languages'
@@ -16,6 +19,8 @@ import { headStrings } from './strings'
 import { clip, isBlank, tidy } from './text'
 
 const TITLE_MAX = 60
+/** For a brand's own search title only (issue 97, rule 4). */
+const OWN_TITLE_MAX = 70
 const DESCRIPTION_MAX = 160
 const SUFFIX = ` | ${SITE_NAME}`
 const CORE_MAX = TITLE_MAX - SUFFIX.length
@@ -23,10 +28,17 @@ const CORE_MAX = TITLE_MAX - SUFFIX.length
 /** A page title: the core words (cut at a word if they are too long) and then the site name. */
 export const withSiteName = (core: string): string => `${clip(core, CORE_MAX)}${SUFFIX}`
 
-/** The core words with ": Page N" kept at the end even when the words before it have to be cut. */
-function withPage(core: string, page: number, tail: string): string {
-  if (page <= 1) return core
-  return `${clip(core, CORE_MAX - tail.length)}${tail}`
+/** The words cut to max characters, with ": Page N" kept at the end even when the words before it have to be cut. */
+function withPage(core: string, page: number, tail: string, max: number): string {
+  if (page <= 1) return clip(core, max)
+  return `${clip(core, max - tail.length)}${tail}`
+}
+
+/** A brand's own title without the site name, which the shop's saved titles already end with. */
+function withoutSiteName(title: string | null): string {
+  const clean = tidy(title ?? '')
+  const ending = `| ${SITE_NAME}`
+  return clean.toLowerCase().endsWith(ending.toLowerCase()) ? tidy(clean.slice(0, -ending.length)) : clean
 }
 
 export const hubTitle = (language: string = DEFAULT_LANGUAGE): string => withSiteName(headStrings(language).hubTitle)
@@ -37,20 +49,26 @@ export const hubDescription = (language: string = DEFAULT_LANGUAGE): string =>
 export function brandTitle(page: BrandPage, language: string = DEFAULT_LANGUAGE): string {
   const { brand } = page
   const words = headStrings(language)
+  const tail = words.titlePage(page.page)
   // The brand's own search copy is written in English: another language builds its own from the facts.
-  const own = language === DEFAULT_LANGUAGE && !isBlank(brand.seoTitle)
-  const core = own ? tidy(brand.seoTitle as string) : words.brandTitle(brand.name)
-  return withSiteName(withPage(core, page.page, words.titlePage(page.page)))
+  const own = language === DEFAULT_LANGUAGE ? withoutSiteName(brand.seoTitle) : ''
+  if (own === '') return withSiteName(withPage(words.brandTitle(brand.name), page.page, tail, CORE_MAX))
+  const title = withPage(own, page.page, tail, OWN_TITLE_MAX)
+  return title.length + SUFFIX.length <= OWN_TITLE_MAX ? `${title}${SUFFIX}` : title
 }
+
+/** The store files brands it has no country for under this name. It is not a country, so the sentence leaves it out. */
+const NO_COUNTRY = 'rest of world'
 
 /** The brand page description: the brand's own search copy if it has some, otherwise built from its facts. */
 export function brandDescription(page: BrandPage, language: string = DEFAULT_LANGUAGE): string {
   const { brand } = page
   const words = headStrings(language)
   const own = language === DEFAULT_LANGUAGE && !isBlank(brand.seoDescription)
+  const country = tidy(brand.country ?? '').toLowerCase() === NO_COUNTRY ? null : brand.country
   const base = own
     ? tidy(brand.seoDescription as string)
-    : words.brandDescription(brand.name, brand.country, brand.referenceCount)
+    : words.brandDescription(brand.name, country, brand.referenceCount)
   if (page.page <= 1) return clip(base, DESCRIPTION_MAX)
   const tail = words.descriptionPage(page.page)
   return `${clip(base, DESCRIPTION_MAX - tail.length)}${tail}`
@@ -65,12 +83,24 @@ export function watchName(page: WatchPage): string {
 /** The watch's reference with white space tidied, or '' when it has none (so a blank reference is the same as none). */
 export const referenceOf = (page: WatchPage): string => (isBlank(page.watch.reference) ? '' : tidy(page.watch.reference as string))
 
-/** The watch page title: name, then the reference in brackets unless the name already holds it. */
+/**
+ * The watch page title: name, then the reference in brackets unless the name already holds it. When that is too long the
+ * name is cut and never the reference, because the reference is what tells two watches of one name apart. It has no site
+ * name, which would take that room.
+ */
 export function watchTitle(page: WatchPage): string {
   const name = watchName(page)
   const reference = referenceOf(page)
-  const showRef = reference !== '' && !name.toLowerCase().includes(reference.toLowerCase())
-  return withSiteName(showRef ? `${name} (${reference})` : name)
+  const holdsRef = (text: string) => text.toLowerCase().includes(reference.toLowerCase())
+  const cut = clip(name, TITLE_MAX)
+  // With no reference this is always true: every text holds the empty one.
+  if (holdsRef(cut)) return cut
+  const tail = ` (${reference})`
+  const whole = `${name}${tail}`
+  if (whole.length <= TITLE_MAX && !holdsRef(name)) return whole
+  const room = TITLE_MAX - tail.length
+  // A reference that fills the title by itself leaves no room for a name.
+  return room > 1 ? `${clip(name, room)}${tail}` : clip(reference, TITLE_MAX)
 }
 
 /** The watch page description, built from the name, the reference and a few structured facts. Never a price. */
@@ -86,7 +116,9 @@ export function watchDescription(page: WatchPage): string {
   const parts = [
     first,
     facts.length > 0 ? `${facts.join(', ')}.` : null,
-    typeof limitedTo === 'number' && Number.isFinite(limitedTo) && limitedTo > 0 ? `Limited to ${limitedTo} pieces.` : null,
+    typeof limitedTo === 'number' && Number.isFinite(limitedTo) && limitedTo > 0
+      ? `Limited to ${limitedTo} ${limitedTo === 1 ? 'piece' : 'pieces'}.`
+      : null,
     'Enquire with Zeus Kicks.',
   ].filter((part): part is string => part !== null)
   return clip(parts.join(' '), DESCRIPTION_MAX)

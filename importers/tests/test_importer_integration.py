@@ -93,7 +93,7 @@ def test_a_run_is_proposed_approved_loaded_and_then_has_nothing_to_do(tmp_path: 
     saved = saved_site(tmp_path / "site", pages) if pages else None
 
     def go():
-        return runner.run(config.load_config(settings), client=client, saved=saved, runs_dir=tmp_path / "runs", now=NOW)
+        return runner.run(config.load_config(settings), client=client, saved=saved, runs_dir=tmp_path / "runs", now=lambda: NOW)
 
     first = go()
     assert (first.status, first.exit_code) == ("pending_approval", 0), first.message
@@ -101,7 +101,7 @@ def test_a_run_is_proposed_approved_loaded_and_then_has_nothing_to_do(tmp_path: 
     assert fake.docs("watches") == []  # nothing is written before a person approves
 
     fake.collections["import-runs"][-1]["status"] = "approved"
-    done = runner.apply_run(first.run_id, client=client, runs_dir=tmp_path / "runs", now=NOW)
+    done = runner.apply_run(first.run_id, client=client, runs_dir=tmp_path / "runs", now=lambda: NOW)
     assert (done.status, done.exit_code) == ("applied", 0), done.message
 
     (watch,) = fake.docs("watches")

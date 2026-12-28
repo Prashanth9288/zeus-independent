@@ -93,6 +93,19 @@ describe('an upload', () => {
     }
   })
 
+  it('accepts a photo sent in pieces without a length', async () => {
+    const whole = post()
+    const request = new Request(whole.url, {
+      method: 'POST',
+      body: whole.body,
+      headers: { 'content-type': whole.headers.get('content-type') as string },
+      duplex: 'half',
+    } as RequestInit)
+    expect(request.headers.get('content-length')).toBeNull()
+    const { deps } = setup()
+    expect(await bodyOf(await handlePhotoUpload(request, deps))).toEqual({ ok: true, url: CDN_URL })
+  })
+
   it('fetches by address: Shopify is given the address, and nothing is uploaded from here', async () => {
     const { deps, shopify } = setup()
     const response = await handlePhotoUpload(post(form({ file: undefined, address: ADDRESS })), deps)
@@ -153,6 +166,29 @@ describe('a request that is refused', () => {
     })
     await refused(request, 413)
     expect(request.bodyUsed).toBe(false)
+  })
+
+  // Issue 121: a request sent in pieces has no Content-Length, so only counting the bytes can stop it.
+  it('is sent in pieces, says no length and is over the limit: reading stops at the limit (413)', async () => {
+    const piece = new Uint8Array(1024 * 1024)
+    let sent = 0
+    const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
+      pull(controller) {
+        sent += 1
+        if (sent > 60) controller.close()
+        else controller.enqueue(piece)
+      },
+    })
+    const request = new Request('http://localhost:3000/api/photos/upload', {
+      method: 'POST',
+      body,
+      headers: { 'content-type': 'multipart/form-data; boundary=x' },
+      duplex: 'half',
+    } as RequestInit)
+    expect(request.headers.get('content-length')).toBeNull()
+    const answer = await refused(request, 413)
+    expect(answer.error).toContain('9 MB')
+    expect(sent).toBeLessThan(15)
   })
 
   it('holds a file over the limit (413)', async () => {
