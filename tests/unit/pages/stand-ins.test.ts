@@ -121,12 +121,15 @@ describe('C15 getRates() (the stored rate of each currency with its date; no pag
     expect(second.length).toBeGreaterThan(first.length)
   })
   it('no file under src/app reads the rates (guide section 6.3: only Money and CurrencySwitcher do)', () => {
+    // One file may start the daily job, runFxFetch(): the scheduler's address (B-3.3). It may not read the rates either.
+    const jobRoute = join(root, 'src', 'app', 'api', 'cron', 'fx', 'route.ts')
     const found: string[] = []
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
         const path = join(dir, name)
+        const banned = path === jobRoute ? /getRates/ : /server\/fx|getRates/
         if (statSync(path).isDirectory()) walk(path)
-        else if (/\.(ts|tsx|mts|js|jsx|mjs)$/.test(name) && /server\/fx|getRates/.test(readFileSync(path, 'utf8')))
+        else if (/\.(ts|tsx|mts|js|jsx|mjs)$/.test(name) && banned.test(readFileSync(path, 'utf8')))
           found.push(path)
       }
     }
