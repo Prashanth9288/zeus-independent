@@ -4,8 +4,8 @@ Each brand page can carry its own search title and search description. They live
 folder, and `scripts/load-seo-copy.ts` puts them on the brands. Person A's page head (`src/lib/seo/copy.ts`) shows them
 on the brand page; a brand without its own words gets words built from its facts.
 
-**Status: only the made-up example is here.** Writing the 58 live brands' words and the owner's approval of them is
-held (AP-17). Loading them into the real database is held too (AP-6, after B-1.12, with the owner present).
+**Status:** `brand-seo-58-live.csv` holds our words for the 58 live brands, each line read and approved by the owner
+on 28 Dec 2026 (AP-17). Loading them into the real database is still held (AP-6, after B-1.12, with the owner present).
 
 ## The file
 
