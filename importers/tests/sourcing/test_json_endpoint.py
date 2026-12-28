@@ -62,3 +62,19 @@ def test_a_list_that_is_not_there_is_an_error(tmp_path):
 def test_the_path_of_the_list_is_required(tmp_path):
     with pytest.raises(config.ConfigError, match="items"):
         settings(tmp_path, "json_endpoint", BODY.replace('items = "data.watches"\n', ""), start=API)
+
+
+@pytest.mark.parametrize("following", [2, True, "https://elsewhere.example.net/next", f"{API.replace('https', 'http')}?page=2"])
+def test_a_next_page_that_cannot_be_followed_leaves_the_run_incomplete(tmp_path, following):
+    # Issue 95, point 8: every later watch would be reported missing.
+    brand = settings(tmp_path, "json_endpoint", BODY, start=API)
+    found = json_endpoint.collect(brand, Fetch({API: answer([watch("SA-1")], following)}))
+    assert len(found.items) == 1 and not found.complete
+    assert str(following) in " ".join(found.problems[0])
+
+
+@pytest.mark.parametrize("following", [None, "", False])
+def test_no_next_page_is_the_end_of_the_list(tmp_path, following):
+    brand = settings(tmp_path, "json_endpoint", BODY, start=API)
+    found = json_endpoint.collect(brand, Fetch({API: answer([watch("SA-1")], following)}))
+    assert found.complete and found.problems == []

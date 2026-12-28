@@ -7,7 +7,7 @@ from collections.abc import Callable
 from zi_importers.common.http import FetchError, Page
 from zi_importers.common.robots import RobotsDisallowed
 from zi_importers.sources import selectors
-from zi_importers.sources.base import NUMERIC, Collected, Item, allowed_link, clean_number
+from zi_importers.sources.base import NUMERIC, Collected, Item, allowed_link, read_number
 
 NEEDS = "urls"
 _LINKS = {"product", "next"}
@@ -34,7 +34,7 @@ def read_fields(brand, tree) -> dict:
     for name, selector in brand.fields.items():
         found = selectors.values(tree, selector)
         if found:
-            data[name] = clean_number(found[0]) if name in NUMERIC else found[0]
+            data[name] = read_number(name, found[0]) if name in NUMERIC else found[0]
     return data
 
 
@@ -87,11 +87,15 @@ def collect(brand, fetch: Callable[[str], Page]) -> Collected:
         tree, at = got
         for href in selectors.values(tree, product):
             link = allowed_link(at, href, brand.hosts)
-            if link and link not in products:
+            if link is None:
+                result.not_followed(at, href)
+            elif link not in products:
                 products.append(link)
         for href in selectors.values(tree, following) if following else []:
             link = allowed_link(at, href, brand.hosts)
-            if link and link not in visited:
+            if link is None:
+                result.not_followed(at, href)
+            elif link not in visited:
                 queue.append(link)
 
     for url in products:

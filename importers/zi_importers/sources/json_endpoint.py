@@ -66,4 +66,8 @@ def collect(brand, fetch) -> Collected:
             link = allowed_link(page.url, following, brand.hosts)
             if link:
                 queue.append(link)
+            else:
+                result.not_followed(page.url, following)
+        elif following:
+            result.unread(page.url, f"the next page is given as {following!r}, which is not an address")
     return result
