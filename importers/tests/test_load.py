@@ -177,16 +177,27 @@ def test_a_watch_made_by_hand_is_never_overwritten():
     assert the_watch(fake)["title"] == "Typed in"
 
 
-@pytest.mark.parametrize("changes", [{"description": "Now CHF 900.", "hold_reasons": [HOLD_TEXT]},
-                                     {"hold_reasons": [HOLD_TEXT]}])
-def test_a_new_hold_on_a_loaded_watch_is_a_conflict(changes):
+def test_a_held_description_that_differs_from_the_stored_one_is_a_conflict():
     fake = server()
     run(fake, [record()])
     fake.requests.clear()
-    plan, _ = run(fake, [record(**changes)])
+    plan, _ = run(fake, [record(description="Now CHF 900.", hold_reasons=[HOLD_TEXT])])
     assert not plan.update and [c["handle"] for c in plan.conflicts] == ["sa-1"]
     assert "hold" in plan.conflicts[0]["reason"]
     assert writes(fake) == []
+
+
+def test_a_hold_the_owner_cleared_does_not_come_back_and_stops_no_other_change():
+    """Issue 96, part 5."""
+    fake = server()
+    held = {"description": "CHF 900.", "hold_reasons": [HOLD_TEXT]}
+    run(fake, [record(**held)])
+    fake.collections["watches"][0]["holdReasons"] = []
+    plan, _ = run(fake, [record(**held)])
+    assert plan.unchanged == ["sa-1"] and not plan.conflicts
+    _, report = run(fake, [record(**held, reference="SA-1B")])
+    assert report.updated == ["sa-1"] and not report.mismatched
+    assert the_watch(fake)["reference"] == "SA-1B" and the_watch(fake)["holdReasons"] == []
 
 
 def test_a_held_watch_is_created_with_its_hold():
@@ -244,15 +255,75 @@ def test_a_half_loaded_watch_is_finished_by_the_next_run():
     assert ("POST", "watches") not in writes(fake)
 
 
-def test_a_related_row_that_differs_is_listed_and_not_changed():
+def test_the_day_of_the_import_is_filled_in_last():
+    """It is what tells a loaded watch from a half-loaded one."""
     fake = server()
     run(fake, [record()])
-    fake.collections["images"][0]["permission"] = "removed_on_request"
+    assert writes(fake)[-1] == ("PATCH", "watches/1") and the_watch(fake)["importedAt"].startswith("2026-12-23")
+    sent = json.loads(next(r.body for r in fake.requests if r.method == "POST" and r.url.endswith("/watches")))
+    assert "importedAt" not in sent and sent["importHash"]
+    broken = server(fail_once="value-history")
+    run(broken, [record()])
+    assert not the_watch(broken).get("importedAt")
+    run(broken, [record()])
+    assert the_watch(broken)["importedAt"]
+
+
+def test_a_half_loaded_watch_with_every_row_is_still_finished():
+    fake = server()
+    run(fake, [record()])
+    fake.collections["watches"][0]["importedAt"] = None
+    plan, _ = run(fake, [record()])
+    assert plan.unchanged == ["sa-1"] and the_watch(fake)["importedAt"] == "2026-12-23"
+
+
+def test_a_half_loaded_watch_whose_source_changed_is_finished_with_the_new_values():
+    fake = server(fail_once="images")
+    run(fake, [record()])
+    plan, report = run(fake, [record(reference="SA-1B")])
+    assert report.updated == ["sa-1"] and not plan.conflicts and not plan.rows_differ
+    assert the_watch(fake)["reference"] == "SA-1B" and the_watch(fake)["importedAt"]
+    assert [len(fake.docs(name)) for name in ("images", "market-notes", "value-history")] == [1, 1, 1]
+
+
+def test_a_staff_edit_on_a_half_loaded_watch_is_a_conflict():
+    fake = server(fail_once="images")
+    run(fake, [record()])
+    fake.collections["watches"][0]["title"] = "Edited by a person"
     fake.requests.clear()
     plan, _ = run(fake, [record()])
-    assert plan.rows_differ == [{"handle": "sa-1", "collection": "images", "missing": 0, "different": 1}]
-    assert writes(fake) == []
-    assert fake.docs("images")[0]["permission"] == "removed_on_request"
+    assert [c["reason"] for c in plan.conflicts] == ["edited here since the last import"]
+    assert writes(fake) == [] and fake.docs("images") == []
+
+
+def test_a_new_photo_of_a_loaded_watch_is_listed_and_never_written():
+    fake = server()
+    run(fake, [record()])
+    fake.requests.clear()
+    new = [{"url": CDN + "a.jpg", "permission": "not_cleared", "credit": "Now with a credit"}, {"url": CDN + "b.jpg"}]
+    later = {"low_usd": 120, "date": "2026-12-01", "basis": "mixed", "sources": ["https://example.com/e2"]}
+    plan, _ = run(fake, [record(images=new, estimate=later)])
+    assert plan.rows_differ == [{"handle": "sa-1", "collection": "images", "missing": 1, "different": 1}]
+    # A later market note is still added.
+    assert writes(fake) == [("POST", "market-notes")]
+
+
+def test_the_permission_of_a_stored_photo_is_the_owners_and_only_a_take_down_is_listed():
+    """The server keeps not_cleared for whatever the importer says (issue 120), and the owner decides from there."""
+    def differs(stored, said):
+        fake = server()
+        run(fake, [record()])
+        fake.collections["images"][0]["permission"] = stored
+        return bool(run(fake, [record(images=[{"url": CDN + "a.jpg", "permission": said}])])[0].rows_differ)
+
+    assert not differs("not_cleared", "public_credited") and not differs("cleared", "not_cleared")
+    assert differs("cleared", "removed_on_request") and not differs("removed_on_request", "removed_on_request")
+
+
+def test_whether_a_photo_fills_its_frame_is_copied():
+    fake = server()
+    run(fake, [record(images=[{"url": CDN + "a.jpg", "fill_frame": True}, {"url": CDN + "b.jpg"}])])
+    assert [photo.get("fillFrame", False) for photo in fake.docs("images")] == [True, False]
 
 
 def test_a_value_the_server_silently_drops_is_reported_by_the_read_back():
@@ -327,6 +398,7 @@ def test_the_command_is_a_dry_run_unless_apply_is_given(tmp_path, capsys):
     assert "nothing was written" in capsys.readouterr().out and writes(fake) == []
     assert load.main(["--records", path, "--apply"], client=client(fake)) == 0
     assert len(fake.docs("watches")) == 1
+    assert "not_cleared until the owner clears" in capsys.readouterr().out
 
 
 def test_the_command_fails_when_something_was_rejected(tmp_path, capsys):

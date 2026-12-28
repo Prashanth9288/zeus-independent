@@ -111,6 +111,16 @@ def test_each_copied_photo_becomes_one_row_of_its_watch(tmp_path):
         "credit": "Sample Atelier"}
 
 
+def test_recording_says_that_new_photos_wait_for_the_owner(tmp_path, capsys):
+    """The table keeps not_cleared for every photo the importer's account adds (issue 120)."""
+    fake = catalogue()
+    path = copied_file(tmp_path, COPY)
+    record(fake, path, "--apply")
+    assert "not_cleared until the owner clears" in capsys.readouterr().out
+    record(fake, path, "--apply")
+    assert "not_cleared" not in capsys.readouterr().out
+
+
 def test_a_copy_in_another_store_is_never_recorded(tmp_path, capsys):
     # Issue 95, point 3: copies in the dev store and in the live store are written to the same file.
     fake = catalogue()

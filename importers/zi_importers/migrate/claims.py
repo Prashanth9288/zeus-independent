@@ -16,11 +16,16 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-__all__ = ["EXCEPTION_COLUMNS", "HOLD_TEXT", "claim_rows", "exception_row", "page_claims", "quotes_a_price", "write_exceptions"]
+__all__ = ["EXCEPTION_COLUMNS", "HOLD_TEXT", "PERCENT_BELOW", "PRICE_IN_TEXT", "RETAIL_BADGE", "RETAIL_LABEL", "claim_rows",
+           "exception_row", "page_claims", "quotes_a_price", "write_exceptions"]
 
 # Exactly these words, in TypeScript (the rule tests), in contract C5 of team/contracts/data-model.md and here: B's save
 # hook shows them to the owner, and A-1.10's loader sends them with a watch that quotes a price nobody has checked yet.
 HOLD_TEXT = "description quotes a price not yet checked"
+
+# The claims the reconcile step counts (contract C2, section 8): the ``field`` of a row whose ``kind`` is "claim".
+RETAIL_BADGE, PERCENT_BELOW = "under_retail_badge", "percent_below_retail"  # one row for each brand page
+RETAIL_LABEL, PRICE_IN_TEXT = "retail_position_label", "price_in_text"  # one row for each watch
 
 # Contract C2: the columns of exceptions.csv, in this order. One row is one thing the owner must look at.
 EXCEPTION_COLUMNS = ("kind", "brand", "handle", "field", "value", "reason", "wording", "watch_count")
@@ -90,11 +95,16 @@ def exception_row(kind: str, brand: str | None, handle: str | None, field: str |
 
 
 def claim_rows(brand: str | None, handle: str | None, field: str, text: object) -> list[dict[str, Any]]:
-    """The rows one text field needs: one for a quoted price and one for each kind of claim."""
+    """The rows one text field needs: one for a quoted price and one for each kind of claim.
+
+    A description that quotes a price is copied and holds its watch; any other text that does is left out.
+    """
     rows = []
     price = _price_wording(text)
-    if price:
-        rows.append(exception_row("price_quote", brand, handle, field, HOLD_TEXT, wording=price))
+    if price and field == "description":
+        rows.append(exception_row("claim", brand, handle, PRICE_IN_TEXT, HOLD_TEXT, wording=price))
+    elif price:
+        rows.append(exception_row("dropped_value", brand, handle, field, "quotes a price, so it was left out", wording=price))
     for kind, wording in page_claims(text):
         reason = f"makes a {kind.replace('_', ' ')} claim; left out until the owner confirms it"
         rows.append(exception_row("claim", brand, handle, field, reason, wording=wording))

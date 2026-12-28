@@ -5,9 +5,8 @@ table from the export's counts) and asks for a change through an issue `[for A] 
 request by Person A that Person B reviews, and is announced in the daily sync. Any change to a key name needs the
 owner's yes.
 
-First version: A-1.6 (offline part), 2026-12-15. **This version is incomplete on purpose.** It fixes what the guide fixes
-and what A-1.4 and A-1.6 have built and tested, and it says in section 4 what is still open and why. Nothing in
-section 4 may be relied on yet.
+First version: A-1.6 (offline part), 2026-12-15. Sections 2, 5, 7, 8 and 9 changed as the owner agreed on 26 December 2026
+(issue 96).
 
 ## 1. What the guide fixes (contract C2)
 
@@ -30,7 +29,7 @@ Written by `write_exceptions(path, rows)` in `importers/zi_importers/migrate/cla
 
 | Column | Holds | Empty when |
 |---|---|---|
-| `kind` | what sort of exception this is (for example a badge, a percentage claim, a retail label, a price quote; the list of kinds is not fixed yet, see section 4) | never |
+| `kind` | what sort of exception this is; the kinds are listed in section 8 | never |
 | `brand` | the brand's name | the exception is not about one brand |
 | `handle` | the Shopify handle of the brand or watch | the exception has no handle |
 | `field` | the old record's field the text was found in | not about one field |
@@ -56,10 +55,9 @@ exists, in its C5 section: `importers/tests/test_claims.py` fails if the Python 
 
 ## 4. Not yet proven
 
-Sections 7 and 8 were written from the guide and the PRD's field list, against made-up data: the saved Shopify samples and
-Plan v2 Tasks 12 and 13 were not available. Person B should treat the key names as **proposed** until the owner agrees
-them and the real export (A-1.9, A-1.11) has been through the normaliser. A name the store spells differently shows up as
-an `unknown_field` row in `exceptions.csv`.
+The real export (A-1.9, A-1.11) has not been run yet. The names in section 8 were read by Person B from a copy of the store's
+data saved on 7 December 2026 and are tested here on made-up data. A name nobody has listed shows up as an `unknown_field`
+row in `exceptions.csv`.
 
 ## 5. The export folder (`data/export/<date>/`, written by A-1.4, run for real in A-1.9)
 
@@ -78,6 +76,12 @@ data/export/<date>/
 `theme_data_files`, `brand_bases_file`, `metaobject_types` (type name to record count), `brand_facts` (`file` and
 `count`: the `zi_fact` metaobjects), `images`, `expected_types_missing` (which of `zi_brand`, `zi_watch`, `zi_fact`,
 `zi_price_point` were not found) and `skipped_types` (`zi_` types whose name is not plain lowercase).
+
+`brand_bases_file` must be one plain file of the theme, such as `sections/zi-brand.liquid`. The normaliser refuses an export
+whose manifest names anything else (another folder, a whole path, another computer).
+
+Each line of `metaobjects/<type>.jsonl` holds `id`, `handle`, `type`, `updatedAt`, `fields` and
+`capabilities.publishable.status`, the store's own word for published (`ACTIVE`) or not (`DRAFT`).
 
 Two assumptions to check against the real store at A-1.9 (the guide does not name them): the bases file is
 `sections/zi-brand.liquid`, and "the brand fact records" are the `zi_fact` metaobjects. Both can be changed without
@@ -119,9 +123,6 @@ Errors: `PayloadError` (has `.status` and `.errors`), `PayloadAuthError` (a refu
 - The test double is `importers/tests/fake_payload.py` (`FakePayload`, used as the `transport`): it answers 10 documents per
   page like Payload does, reads `where` with its own parser, and can script a busy answer or a dropped connection.
 
-**Still open (section 4):** `migrate/load.py` (`content_hash`, `update_data`, `build_writes`, `build_plan`, `load_existing`,
-`apply`, dry run unless `--apply`). It reads the keys of `records.jsonl`, which are not fixed yet.
-
 ## 7. Brand loader (A-1.12, built and tested)
 
 `src/server/migration/load-brands.ts`, run by `pnpm tsx scripts/load-brands.ts --file <brands.jsonl> [--apply]`:
@@ -131,8 +132,7 @@ Errors: `PayloadError` (has `.status` and `.errors`), `PayloadAuthError` (a refu
   Without `apply` it writes nothing.
 - `findImporterAccount(payload)` gives the one `system` user, whose email the audit log records.
 
-**Keys read from each line of `brands.jsonl`** (proposed: A-1.6's normaliser must write these; once the owner agrees them,
-a change needs the owner's yes):
+**Keys read from each line of `brands.jsonl`** (a change needs the owner's yes):
 
 | Key | Required | Value |
 |---|---|---|
@@ -142,6 +142,7 @@ a change needs the owner's yes):
 | `shopifyVisibility` | no | `live`, `hidden` or `unknown` |
 | `shopifySource` | no | `metaobject` or `theme_file` |
 | `country`, `origin`, `founded`, `founders`, `ownership`, `story`, `whyCollectible`, `productionNote`, `website`, `instagramHandle`, `inStoreCollectionId`, `dataSourceNote`, `seoTitle`, `seoDescription` | no | text |
+| `tier` | no | text, as the store has it; sent only with a new brand, never for a brand that already exists |
 | `facts` | no | list of `{ statement, sourceUrl }`; a fact with no web link is left out and listed |
 
 Every other key is ignored, and `null` or empty text counts as absent.
@@ -153,13 +154,71 @@ Every other key is ignored, and `null` or empty text counts as absent.
   written, when it has been active, or when its Shopify handle would be set and differs from its `handle`. After a fill
   the brand is read back: only fields that really changed are listed in `fill`, the others in `forOwner`.
 
-## 8. File shapes (A-1.6, built; proposed)
+## 8. File shapes (A-1.6, A-1.9; built)
 
 `python -m zi_importers.migrate.normalize --export data/export/<date> --out data/normalised/<date>` writes the three
 files. Functions: `normalise_export(folder)`, `normalize_brand(node, facts=...)`, `normalize_metaobject(node, brands=...)`,
 `normalize_snippet(text, brand)`; in `claims.py`, `quotes_a_price`, `page_claims`, `claim_rows`, `write_exceptions`.
+`--pages <folder>` gives it the saved brand pages (one `.html` file per brand, the handle in its name): the badges, the
+percentages and most link starts are only there.
 
 `brands.jsonl` holds the keys of section 7.
+
+### The store's own names
+
+**Theme files** (`snippets/zi-data-<brand>.liquid`) use short keys:
+
+| Key | Record key | Key | Record key |
+|---|---|---|---|
+| `h` | `handle` | `cs` | `description` |
+| `t` | `title` | `of` | `source_url` (only its end) |
+| `r` | `reference` | `iu` | the photo's `url` (only its end) |
+| `c` | `collection` | `wd` | the photo's `fill_frame` |
+| `e` | `edition_type` | `lo`, `hi` | `estimate`: `low_usd`, `high_usd` |
+| `ps` | `production_status` | `ed` | `estimate`: `date` |
+| `au` | `audience` | `eb` | `estimate`: `basis` |
+| `m` | `case_material` | `es` | `estimate`: `sources` |
+| `dc` | `dial_colour` | `dp` | `estimate`: `data_points` |
+| `st` | `strap` | `mp` | `estimate`: `position` |
+| `mv` | `movement` | `rp` | `retail_price_usd` |
+| `cx` | `complications` | `ra` | `retail_price_as_of_text` |
+| `n` | `limited_to` | | |
+
+`d` is `case_diameter_mm` when it is one number, otherwise `case_diameter_text` (such as `41 x 47.2`). `y` is
+`year_introduced` when it is one year, otherwise `year_text`. A theme file has no source link for a retail price, so that
+price is left out and listed.
+
+**Watch metaobjects** differ from the record keys in these fields:
+
+| Store field | Record key |
+|---|---|
+| `official_url` | `source_url` |
+| `summary` | first line: `collection`; second line, if there is one: `subtitle` |
+| `case` | `description` (not `case_text`) |
+| `year` | `year_introduced`, or `year_text` for a range such as `2001 to 2005` |
+| `retail_price_as_of` | `retail_price_as_of_text` |
+| `images` | a list of MediaImage ids: each one is looked up in `images.json` |
+| `image_credit`, `image_permission`, `image_source_url` | `credit`, `permission` and `source_url` of that watch's photos |
+
+`estimate_sources` can hold several links, one per line. An `alt` that is only the watch's handle is not copied.
+
+**Brand metaobjects:** `summary` is `story`, and `production` is `productionNote`. `facts` is a list of `zi_fact` ids and
+links the facts to their brand (a fact may also name its brand); an id that is not in the export is a `dropped_value` row
+with field `facts_list`. `link_verified`, `content_status` and the brand's `last_checked` are not copied and have no row.
+
+**Choice values** the store writes, besides the names of the tables' own choices:
+
+| Field | Store value | Stored as |
+|---|---|---|
+| edition | `Current collection`, `Limited edition`, `Unique piece` | `regular`, `limited`, `unique` |
+| production | `In production 2026` (any year) | `in_production` |
+| estimate basis | `Dealer asking prices`, `Dealer and market listings` | `dealer_listings` |
+| estimate basis | `Mixed sources` | `mixed` |
+
+**Published or not:** `ACTIVE` is `live`, `DRAFT` is `hidden`, anything else is `unknown`. A theme-file watch takes its
+brand's value. It only sets `shopify_visibility` (`shopifyVisibility` for a brand).
+
+A field whose place is already taken by another keeps its own name and is listed as `unknown_field`.
 
 `records.jsonl`, one watch a line. A key with no value is left out; the first eight and the four lists are always there.
 
@@ -172,26 +231,43 @@ files. Functions: `normalise_export(folder)`, `normalize_brand(node, facts=...)`
 | `case_diameter_mm`, `thickness_mm`, `power_reserve_h`, `water_resistance_m`, `limited_to`, `year_introduced`, `year_discontinued` | numbers |
 | `edition_type`, `production_status`, `audience` | the choices of the watches table |
 | `source_url` | web link |
+| `last_checked` | day, `YYYY-MM-DD` |
 | `retail_price_usd`, `retail_price_original`, `retail_currency`, `retail_price_as_of_text`, `retail_source_url` | only with a web link to the source |
 | `hold_reasons` | list; holds the text of section 3 when the description quotes a price |
 | `estimate` | `{low_usd, high_usd, date, basis, sources, data_points, position, scope}`, only with a date and a source |
 | `value_history` | list of `{year, usd, source}` |
-| `images` | list of `{url, permission, alt, credit, source_url}`; `not_cleared` unless the store says otherwise |
+| `images` | list of `{url, permission, alt, credit, source_url, fill_frame}`; `not_cleared` unless the store says otherwise |
 | `price_points` | list of `{kind, amount_usd, date, source_url}` |
 
-`exceptions.csv` `kind` values: `price_quote`, `claim`, `dropped_value`, `unknown_field`, `rejected_watch`,
+`exceptions.csv` `kind` values: `claim`, `dropped_value`, `unknown_field`, `rejected_watch`,
 `rejected_brand`, `excluded_brand`, `duplicate`, `owner_field`, `unreadable_file`, `hidden_photo` (one row for each brand and
 missing thing: how many of its watches have a photo that no page may show, for want of a permission, a credit or a source link).
+
+**The four claims the reconcile step counts.** All have `kind` = `claim`:
+
+| `field` | One row for | `value` | `wording` | `watch_count` |
+|---|---|---|---|---|
+| `under_retail_badge` | each saved brand page with `data-ur` set | empty | `Under retail` | watches that showed it |
+| `percent_below_retail` | each saved brand page with a number in `data-urp` | the number | such as `30% below MRP` | watches that showed it |
+| `retail_position_label` | each watch with a value in `mp` or `market_position` | the label | the label | 1 |
+| `price_in_text` | each description that quotes a price | empty | the words found | 1 |
+
+`data-ur` and `data-urp` are on the element with the id `zx-brand`. "Watches that showed it" are all of the brand's copied
+watches except discontinued and unique ones. A price in any other text leaves that text out, with a `dropped_value` row
+under its own field. Any other claim keeps the field it was found in.
+
+The tier is copied, and still has an `owner_field` row: the reconcile step reads the exported tier there.
 
 No line of either `.jsonl` file has a status, badge or percentage field. A text that makes such a claim is left out and
 listed. `in_store_collection` is dropped and listed for Patek Philippe and Audemars Piguet.
 
-Short links (A-1.11, `migrate/brand_bases.py`). A theme file may hold only the end of a photo or page address. The start,
-and the brand's photo credit, come from the bases file of section 5. `normalize ... --pages <folder>` also checks each one
-against the saved brand pages (one `.html` file per brand, the handle in its name). A photo's own credit is kept, and a
-credit is never made up. A `dropped_value` row with field `link_base` lists a brand whose file names no address or more
-than one, whose address makes no link found on its saved page (not used; photo and page addresses are checked separately),
-or which has no saved page (used, unchecked).
+Short links (A-1.11, `migrate/brand_bases.py`). A theme file may hold only the end of a photo or page address. The start of
+the page links, the start of the photo links and the brand's photo credit are in `data-src`, `data-img` and `data-credit`
+on the script element that holds the watch list, in the theme file itself or on the brand's saved page. A brand without
+them is looked up in the bases file of section 5, and with `--pages` each such address is checked against the brand's saved
+page. A photo's own credit is kept, and a credit is never made up. A `dropped_value` row with field `link_base` lists a
+brand with no address or more than one, or whose address from the bases file makes no link found on its saved page (not
+used; photo and page addresses are checked separately) or has no saved page (used, unchecked).
 `python -m zi_importers.migrate.brand_bases --export <folder> [--pages <folder>]` prints what was found.
 
 Nothing is left out in silence:
@@ -225,9 +301,18 @@ In `zi_importers.migrate.load`:
 `Plan.diff()` returns `{create, update, conflicts, unchanged, missing, rows_differ}`; `update` items are
 `{handle, fields}` and `conflicts` items are `{handle, reason, fields}`.
 
-A conflict is left for a person: a watch edited since the last import, a watch typed in by hand, a record that brings a
-new hold, or a handle that belongs to another record. `status` is never sent, so a new watch is a draft. Rows of photos,
-market notes, value history and price points are only added; one that differs is counted in `rows_differ`.
+A conflict is left for a person: a watch edited since the last import, a watch typed in by hand, a record that carries a hold
+and whose description differs from the stored one, or a handle that belongs to another record. A hold the owner has cleared
+never comes back, and it does not stop later changes to other fields. `status` is never sent, so a new watch is a draft.
+
+Rows of market notes, value history and price points are only added. Photos are added when a watch is created, or when a
+half-loaded watch is finished. On a loaded watch, a new or different photo is listed in `rows_differ` and never written.
+`importedAt` is filled in last: a watch with an `importHash` and no `importedAt` is half loaded, and the next run finishes
+it, with the new values if its source has changed since. A staff edit on it is still a conflict.
+
+**Photo permission:** `records.jsonl` keeps what the store said, and the table keeps `not_cleared` for every photo the importer
+adds, whatever it sends (issue 120): the owner clears photos. So a stored permission that differs is not listed, except when
+the store says `removed_on_request` and the stored photo does not.
 
 A collection is found by its name, then by its handle (the brand's handle, a hyphen, the name as a slug). A name with no
 letter or digit to make a handle from rejects its watch. A collection the server refuses fails its own watches only. The
