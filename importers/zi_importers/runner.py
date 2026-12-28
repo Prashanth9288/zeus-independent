@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import json
 import sys
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -159,10 +160,10 @@ def run(brand: config.BrandConfig, *, client: PayloadClient, runs_dir: str | Pat
     run_id = client.create("import-runs", {"brand": brands[0]["id"], "source": listed[0]["id"], "startedAt": started,
                                            "status": "running"})["id"]
     folder = Path(runs_dir) / str(run_id)
-    folder.mkdir(parents=True, exist_ok=True)
     result: dict[str, Any] = {"brand": brand.brand, "source": brand.source, "run_id": run_id}
     diff, code, message = None, 0, ""
     try:
+        folder.mkdir(parents=True, exist_ok=True)
         collected = sources.KINDS[brand.kind].collect(brand, fetcher.fetch)
         records, rows, photos = build_records(brand, collected)
         if not records and sources.KINDS[brand.kind].NEEDS == "urls":
@@ -176,6 +177,8 @@ def run(brand: config.BrandConfig, *, client: PayloadClient, runs_dir: str | Pat
         normalize.write_jsonl(folder / "records.jsonl", records)
         normalize.write_jsonl(folder / "photos.jsonl", _placed(photos, plan))
         claims.write_exceptions(folder / "exceptions.csv", rows)
+        if records and len(plan.rejected) == len(records):
+            raise ValueError("no usable watch was found: the loader refused every record (exceptions.csv says why)")
         result["complete"] = collected.complete and not plan.rejected
         result["records_sha256"] = hashlib.sha256((folder / "records.jsonl").read_bytes()).hexdigest()
         status = "pending_approval" if plan.complete or any(diff[key] for key in _WAITING) else "applied"
@@ -185,10 +188,18 @@ def run(brand: config.BrandConfig, *, client: PayloadClient, runs_dir: str | Pat
     except _FAILURES as error:
         status, code, message = "failed", 1, str(error)
         result["error"] = message
+    except Exception as error:  # a mistake in the code: the row must not stay on "running", which nobody would see end
+        traceback.print_exc()
+        status, code, message = "failed", 1, f"unexpected {type(error).__name__}: {error}"
+        result["error"] = message
 
     finished = now()
     result.update(status=status, finished_at=finished)
-    (folder / "result.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    try:
+        (folder / "result.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    except OSError as error:  # without this file the run could never be applied
+        if code == 0:
+            status, code, message = "failed", 1, str(error)
     changes = {"status": status, "finishedAt": finished}
     if diff is not None:
         changes["diff"] = diff

@@ -8,12 +8,13 @@ import { describe, expect, it } from 'vitest'
 import { Images } from '@/collections/Images'
 import { collectionsA } from '@/collections/registry-a'
 import { checkImageLink } from '@/hooks/check-image-link'
+import { clearAgain } from '@/server/photos/clear-again'
 
 const root = process.cwd()
 
 describe('the photos table', () => {
-  it('checks the photo link before it saves, through the one hook of src/hooks/check-image-link.ts', () => {
-    expect(Images.hooks?.beforeChange).toEqual([checkImageLink])
+  it('checks the photo link before it saves, and puts a changed photo back to not cleared', () => {
+    expect(Images.hooks?.beforeChange).toEqual([checkImageLink, clearAgain])
   })
 
   it('is in Person A\'s list, which Person B\'s index joins', () => {
