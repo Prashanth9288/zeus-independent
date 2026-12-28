@@ -103,7 +103,8 @@ async function collectionsOf(payload: Payload, brandId: Id): Promise<{ id: Id; h
   return docs.map((c) => ({ id: c.id, handle: c.handle, name: c.name }))
 }
 
-function card(w: Watch, brand: Brand, collectionHandle: string | null, photo: Photo | null): WatchCard {
+// marketNote is left out (not null) when the caller does not read it: the watch page keeps its note on the page itself.
+function card(w: Watch, brand: Brand, collectionHandle: string | null, photo: Photo | null, marketNote?: MarketNoteView | null): WatchCard {
   return {
     handle: w.handle,
     brandHandle: brand.handle,
@@ -116,14 +117,19 @@ function card(w: Watch, brand: Brand, collectionHandle: string | null, photo: Ph
     productionStatus: (w.productionStatus ?? 'not_confirmed') as ProductionStatus,
     audience: (w.audience ?? 'unspecified') as Audience,
     photo,
+    caseDiameterMm: w.caseDiameterMm ?? null,
+    caseDiameterText: w.caseDiameterText ?? null,
+    ...(marketNote === undefined ? {} : { marketNote }),
   }
 }
 
 async function cards(payload: Payload, watches: Watch[], brand: Brand, handles: Map<string, string>): Promise<WatchCard[]> {
-  const photos = await photosOf(payload, watches.map((w) => w.id))
+  const ids = watches.map((w) => w.id)
+  const [photos, notes] = await Promise.all([photosOf(payload, ids), latestMarketNotes(payload, ids)])
   return watches.map((w) => {
     const collectionId = idOf(w.watchCollection)
-    return card(w, brand, collectionId === null ? null : (handles.get(String(collectionId)) ?? null), photos.get(String(w.id))?.[0] ?? null)
+    const collectionHandle = collectionId === null ? null : (handles.get(String(collectionId)) ?? null)
+    return card(w, brand, collectionHandle, photos.get(String(w.id))?.[0] ?? null, notes.get(String(w.id)) ?? null)
   })
 }
 
@@ -243,18 +249,10 @@ export async function readWatchPage(payload: Payload, brandHandle: string, handl
 const BASES = ['brand_list_price', 'auction_results', 'dealer_listings', 'mixed'] as const
 const numberOrNull = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 
-/** B-2.6: the watch's latest market note (by its date), shaped for the page; null when it has none. */
-async function latestMarketNote(payload: Payload, watchId: Id): Promise<MarketNoteView | null> {
-  const { docs } = await payload.find({
-    collection: 'market-notes',
-    where: { watch: { equals: watchId } },
-    // The latest by its date; of two notes on the same day, the one written last.
-    sort: ['-date', '-createdAt'],
-    limit: 1,
-    pagination: false,
-    ...read,
-  })
-  const note = docs[0]
+type StoredNote = { basis?: unknown; lowUsd?: unknown; highUsd?: unknown; date?: unknown; sources?: unknown[] | null; position?: MarketNoteView['position'] | null; scope?: MarketNoteView['scope'] | null }
+
+/** A stored market note shaped for the pages; null when its basis is not one the pages know. */
+function noteView(note: StoredNote | undefined): MarketNoteView | null {
   if (!note || !BASES.includes(note.basis as (typeof BASES)[number])) return null
   return {
     lowUsd: numberOrNull(note.lowUsd),
@@ -265,6 +263,47 @@ async function latestMarketNote(payload: Payload, watchId: Id): Promise<MarketNo
     position: note.position ?? null,
     scope: note.scope ?? null,
   }
+}
+
+// The latest by its date; of two notes on the same day, the one written last.
+const LATEST_FIRST = ['-date', '-createdAt']
+
+/** B-2.6: the watch's latest market note (by its date), shaped for the page; null when it has none. */
+async function latestMarketNote(payload: Payload, watchId: Id): Promise<MarketNoteView | null> {
+  const { docs } = await payload.find({
+    collection: 'market-notes',
+    where: { watch: { equals: watchId } },
+    sort: LATEST_FIRST,
+    limit: 1,
+    pagination: false,
+    ...read,
+  })
+  return noteView(docs[0])
+}
+
+/**
+ * For A-2.4: the latest market note of each of these watches (one page of cards at most), in one read. A watch with
+ * no note, or whose latest note has a basis the pages do not know, has no entry, as on its watch page.
+ */
+async function latestMarketNotes(payload: Payload, watchIds: Id[]): Promise<Map<string, MarketNoteView>> {
+  const notes = new Map<string, MarketNoteView>()
+  if (watchIds.length === 0) return notes
+  const { docs } = await payload.find({
+    collection: 'market-notes',
+    where: { watch: { in: watchIds } },
+    sort: LATEST_FIRST,
+    pagination: false,
+    ...read,
+  })
+  const seen = new Set<string>()
+  for (const note of docs) {
+    const watchId = idOf(note.watch)
+    if (watchId === null || seen.has(String(watchId))) continue
+    seen.add(String(watchId))
+    const view = noteView(note)
+    if (view) notes.set(String(watchId), view)
+  }
+  return notes
 }
 
 /** B-2.6: the watch's stored yearly prices, in year order, exactly as stored. */

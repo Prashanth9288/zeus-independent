@@ -63,6 +63,13 @@ export type WatchCard = {
   productionStatus: ProductionStatus
   audience: Audience
   photo: Photo | null
+  // For A-2.4 (PRD PUB-5: the card shows the size, the market chip and the estimate line). Optional (contract C7:
+  // Phase 2 only adds optional fields); missing means none. The size is the watch page's own two fields. marketNote is
+  // the watch's latest market note, the same shape as WatchPage.marketNote: the estimate is lowUsd to highUsd (in US
+  // dollars; show it through Money), the chip is position and basis. null when the watch has none.
+  caseDiameterMm?: number | null
+  caseDiameterText?: string | null
+  marketNote?: MarketNoteView | null
 }
 
 export type BrandPageQuery = {
