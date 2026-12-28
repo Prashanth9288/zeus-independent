@@ -83,6 +83,14 @@ function specs(w: WatchDetailData): Spec[] {
 
 const usable = (n: number | null): n is number => n !== null && Number.isFinite(n) && n >= 0
 
+/**
+ * A market estimate is shown only with a date and a web source (guide 8.2), the same rule as the brand card
+ * (MarketLines, A-2.4, PR #139): without both, the page shows neither the market chip nor the estimate line.
+ */
+function showsMarket(note: MarketNoteView | null): note is MarketNoteView {
+  return note !== null && formatDay(note.date) !== null && note.sources.some(isWebLink)
+}
+
 function EstimateLine({ note }: { note: MarketNoteView }) {
   const low = usable(note.lowUsd)
   const high = usable(note.highUsd)
@@ -110,7 +118,7 @@ function EstimateLine({ note }: { note: MarketNoteView }) {
       {sources.map((url, n) => (
         <span key={`${n}-${url}`}>
           {' '}
-          <a href={url} target="_blank" rel="noopener noreferrer nofollow">
+          <a className="zi-link" href={url} target="_blank" rel="noopener noreferrer nofollow">
             source {n + 1}
           </a>
         </span>
@@ -122,19 +130,20 @@ function EstimateLine({ note }: { note: MarketNoteView }) {
 export function WatchDetail({ page }: { page: WatchPage }) {
   const { brand, watch, photos, otherVersions } = page
   const note = page.marketNote ?? null
+  const market = showsMarket(note) ? note : null
   const underRetail = underRetailLine(watch, brand)
   const stock = stockLinkFor(brand)
   const retailDay = watch.retailPriceAsOfText?.trim() || null
   return (
-    <article>
+    <article className="zi-container zi-stack">
       <OpenWatchTracker brand={brand.handle} watch={watch.handle} />
-      <h1>
+      <h1 className="zi-heading">
         {brand.name} {watch.title}
       </h1>
       {watch.subtitle ? <p>{watch.subtitle}</p> : null}
 
       {photos.map((p, n) => (
-        <figure key={p.url}>
+        <figure key={p.url} className="zi:m-0">
           {/* A plain img with resized copies from the Shopify CDN (photo.ts). The first photo is the page's main
               content and loads at once; the others wait until they come near the screen (B-2.10). */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -159,15 +168,15 @@ export function WatchDetail({ page }: { page: WatchPage }) {
 
       <section aria-label="Price">
         <CurrencySwitcher />
-        {note?.position ? <p data-testid="market-chip">{POSITION_WORDS[note.position]}</p> : null}
-        {note ? <EstimateLine note={note} /> : null}
+        {market?.position ? <p data-testid="market-chip">{POSITION_WORDS[market.position]}</p> : null}
+        {market ? <EstimateLine note={market} /> : null}
         {usable(watch.retailPriceUsd) ? (
           <p>
             Retail price: <Money usd={watch.retailPriceUsd} /> ({RETAIL_PRICE_LABEL}, {retailDay ? `as of ${retailDay}` : UNDATED_PRICE})
             {watch.retailSourceUrl && isWebLink(watch.retailSourceUrl) ? (
               <>
                 {' '}
-                <a href={watch.retailSourceUrl} target="_blank" rel="noopener noreferrer nofollow">
+                <a className="zi-link" href={watch.retailSourceUrl} target="_blank" rel="noopener noreferrer nofollow">
                   source
                 </a>
               </>
@@ -182,16 +191,16 @@ export function WatchDetail({ page }: { page: WatchPage }) {
       <SellButton watch={watch} />
       {stock ? (
         <p>
-          <a href={stock}>See what {brand.name} has in store</a>
+          <a className="zi-link" href={stock}>See what {brand.name} has in store</a>
         </p>
       ) : null}
 
       <section aria-label="Details">
-        <dl>
+        <dl className="zi:grid zi:gap-4 zi:sm:grid-cols-2">
           {specs(watch).map(([label, value]) => (
             <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
+              <dt className="zi-text-muted">{label}</dt>
+              <dd className="zi:m-0">{value}</dd>
             </div>
           ))}
         </dl>
@@ -204,7 +213,7 @@ export function WatchDetail({ page }: { page: WatchPage }) {
           <ul>
             {otherVersions.map((v) => (
               <li key={v.handle}>
-                <Link href={watchPath(v.brandHandle, v.handle)}>
+                <Link className="zi-link" href={watchPath(v.brandHandle, v.handle)}>
                   {v.title}
                   {v.reference ? ` (${v.reference})` : ''}
                 </Link>

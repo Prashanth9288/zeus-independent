@@ -2,6 +2,8 @@
 
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react'
 
+import { Button } from '@/components/ui/button'
+
 // B-2.6 (PRD PUB-4): the detail sheet that opens over the brand page. It shows the watch page (WatchDetail, passed as
 // children and rendered on the server) and puts the watch's own address in the address bar, so the address can be
 // shared and reloaded.
@@ -112,9 +114,10 @@ export function WatchSheet({
 
   return (
     <div ref={dialog} role="dialog" aria-modal="true" aria-label={title} onKeyDown={keepFocusInside}>
-      <button ref={closeButton} type="button" onClick={() => close.current()}>
+      {/* React 19 passes ref as a prop, and Button spreads its props onto the <button>, so the focus ref still lands. */}
+      <Button ref={closeButton} variant="outline" onClick={() => close.current()}>
         Close
-      </button>
+      </Button>
       {children}
     </div>
   )
