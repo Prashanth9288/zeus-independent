@@ -93,6 +93,7 @@ export type PageHead = { title: string; description: string; alternates: { canon
 export function hubHead(options: HeadOptions): PageHead
 export function brandHead(page: BrandPage, options: HeadOptions): PageHead          // page 2+ gets its own canonical (?page=n)
 export function watchHead(page: WatchPage, options: HeadOptions): PageHead
+export function compareHead(options: HeadOptions): PageHead                          // /compare, without ?w=
 export function hubJsonLd(o: { base: string }): JsonLd                              // CollectionPage
 export function brandJsonLd(page: BrandPage, o: { base: string }): JsonLd           // CollectionPage about a Brand
 export function watchJsonLd(page: WatchPage, o: { base: string }): JsonLd           // Product, never an offer
@@ -114,9 +115,15 @@ A page's `generateMetadata()` returns the head as it is (`PageHead` is a subset 
   50,000 addresses; `generateSitemaps()` for the 500-brand scale test is A-3.7's.
 - **Words.** A watch has no SEO fields, so its title and description are built from brand, name, reference and a few
   structured facts (case material and size, movement, limited number); the watch's own free-text description and every
-  retail price field are never read. A brand uses its `seoTitle` / `seoDescription` when it has them. Titles are at most 60
-  characters and end with ` | Zeus Independent`; descriptions at most 160. The sentences are **proposed wording** until the
-  owner's words (AP-17) arrive, and all sit in `src/lib/seo/copy.ts`.
+  retail price field are never read. A brand uses its `seoTitle` / `seoDescription` when it has them. The owner approved
+  the wording on 26 December 2026 (AP-17, issue 97); it sits in `src/lib/seo/copy.ts` and `src/lib/seo/strings/en.ts`.
+  Titles are at most 60 characters and end with ` | Zeus Independent`; descriptions at most 160. Four rules differ:
+  1. A watch title does not end with the site name. When it is too long the name is cut, never the reference, which then
+     stands in brackets at the end.
+  2. "Rest of world" is not a country, so a brand description leaves it out. The stored country does not change.
+  3. "Limited to 1 piece", and "pieces" for any other number.
+  4. A brand's own `seoTitle` may have 70 characters, with ": Page N" inside them. A site name already at its end is
+     taken off, and ` | Zeus Independent` is added only when the whole title still fits in 70.
 - **Addresses are proposed.** The guide fixes only the `/apps/zi/` prefix (AP-29). `src/lib/seo/paths.ts` proposes the hub at
   `/`, a brand at `/brands/<handle>` and a watch at `/brands/<brand>/<handle>`; A-2.3 and A-2.4 build their route files to
   match, and one change in that file moves the canonical address, the JSON-LD and the sitemap together. `ZI_PUBLIC_URL`

@@ -11,8 +11,9 @@ import type { BrandPage, WatchPage } from '@/server/queries'
 import { isIndexingOn } from '../security-headers'
 import { brandDescription, brandTitle, hubDescription, hubTitle, watchDescription, watchTitle } from './copy'
 import { allLanguages, DEFAULT_LANGUAGE } from './languages'
-import { brandPath, hubPath, watchPath } from './paths'
+import { brandPath, comparePath, hubPath, watchPath } from './paths'
 import type { HeadOptions } from './site'
+import { headStrings } from './strings'
 
 /** The same value B-2.4's X-Robots-Tag header sends while indexing is off. */
 export const NOINDEX = 'noindex, nofollow'
@@ -73,4 +74,10 @@ export function brandHead(page: BrandPage, options: HeadOptions, language: strin
 
 export function watchHead(page: WatchPage, options: HeadOptions): PageHead {
   return head(options, watchTitle(page), watchDescription(page), watchAddress(options, page))
+}
+
+/** The compare page (B-6.9). Its canonical address leaves out ?w=, so every choice of watches is the one page. */
+export function compareHead(options: HeadOptions): PageHead {
+  const words = headStrings(DEFAULT_LANGUAGE)
+  return head(options, words.compareTitle, words.compareDescription, addressOf(options, comparePath()))
 }
