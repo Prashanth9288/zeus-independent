@@ -126,6 +126,15 @@ describe('C7 page-data functions (src/server/queries)', () => {
     expect(await getBrandPage('no-such-brand')).toBeNull()
     expect(await getBrandPage('sample-draft')).toBeNull()
   })
+  it('BrandPage.audiences names the Ladies and Men buttons the whole brand can fill, whatever the search or filter (AP-17)', async () => {
+    // Optional: Phase 2 only adds optional fields, so a page made without it stays valid.
+    expectTypeOf<BrandPage['audiences']>().toEqualTypeOf<('ladies' | 'men')[] | undefined>()
+    expect((await getBrandPage('sample-atelier'))!.audiences).toEqual(['ladies', 'men'])
+    expect((await getBrandPage('sample-atelier', { search: 'no such piece' }))!.audiences).toEqual(['ladies', 'men'])
+    // Sample Maison has a men's and a unisex watch, so a page test has a brand without a Ladies button.
+    expect((await getBrandPage('sample-maison'))!.audiences).toEqual(['men'])
+    expect((await getBrandPage('sample-maison', { audience: 'ladies' }))!.audiences).toEqual(['men'])
+  })
   it('getWatchPage(brandHandle, handle) returns an active watch of that brand, or null', async () => {
     expectTypeOf(getWatchPage).toEqualTypeOf<(brandHandle: string, handle: string) => Promise<WatchPage | null>>()
     const page = await getWatchPage('sample-atelier', 'sample-atelier-001')
