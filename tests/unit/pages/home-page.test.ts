@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest'
 const page = () => readFileSync('src/app/(frontend)/page.tsx', 'utf8')
 const layout = () => readFileSync('src/app/(frontend)/layout.tsx', 'utf8')
 
-describe('the public home page (Task 7: replace the starter page)', () => {
+// A-2.3: the checks of Task 7's starter page, kept word for word for the real home page. What the page shows is tested in
+// hub.test.tsx.
+describe('the public home page', () => {
   it('the home page shows no file path from this computer and nothing from the admin', () => {
     expect(page()).not.toMatch(/vscode:\/\/|file:\/\/|import\.meta\.url|payload|user\.email/i)
   })
