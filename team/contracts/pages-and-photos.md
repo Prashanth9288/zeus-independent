@@ -61,6 +61,13 @@ export async function getRates(): Promise<Rate[]> // one Rate per currency: the 
 - `runFxFetch(): Promise<Rate[]>` in `src/server/fx/index.ts` is the one function B-3.3's scheduler route calls. It
   stores the dated rows and returns the latest rate of every currency; a rate that run did not confirm is returned as
   stale. It throws, and touches nothing, while no rate source is approved (AP-21).
+- The source is the European Central Bank's daily file (`src/server/fx/ecb.ts`; the owner's yes of 26 December 2026,
+  AP-21). It writes units for one euro; we store units for one US dollar, so every figure is worked out. The bank asks
+  to be named as the source and that a worked-out figure is said to be one: the line under a converted price does both
+  and calls the price approximate. The bank publishes around 16:00 Central European Time on working days, so at a
+  weekend the date stays Friday's and the rate is not stale.
+- `OFFERED_CURRENCIES` (`@/domain/currency`) is the fixed list of every currency a visitor may be offered, US dollars
+  first. `offeredRates()` keeps only these; Person B's enquiry click accepts the same list.
 
 ### underRetailLine (`@/features/brand-gallery`)
 
