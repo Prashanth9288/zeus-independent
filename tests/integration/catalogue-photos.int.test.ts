@@ -2,7 +2,7 @@ import config from '@payload-config'
 import { getPayload } from 'payload'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 
-import type { Brand, User, Watch } from '@/payload-types'
+import type { Brand, Image, User, Watch } from '@/payload-types'
 import { activateBrand, type ActivationPayload } from '@/server/activation/activate-brand'
 import { takeDownPhoto, type PhotosPayload } from '@/server/photos/take-down'
 import { readWatchPage } from '@/server/queries/read'
@@ -46,7 +46,7 @@ let brandId: number
 let watchId: number
 let photoId: number
 
-const add = (url: string, user: Actor) =>
+const add = (url: string, user: Actor, permission: Image['permission'] = 'not_cleared') =>
   payload.create({
     collection: 'images',
     data: {
@@ -54,7 +54,7 @@ const add = (url: string, user: Actor) =>
       brand: brandId,
       url,
       position: 0,
-      permission: 'not_cleared',
+      permission,
       alt: 'Sample watch, front',
       credit: 'Example photographer',
       sourceUrl: 'https://example.com/photo',
@@ -167,4 +167,41 @@ it('7. the take-down is in the audit log once, and a repeat or an unknown photo 
   expect(await takeDownPhoto(service, photoId, editor)).toEqual({ ok: true, status: 'already_removed' })
   expect(await takeDownPhoto(service, 999_999, editor)).toEqual({ ok: false, reason: 'not_found' })
   expect(await photoEvents()).toHaveLength(before.length)
+})
+
+// Issue 120. Test 6 made the GOOD link dead, so these photos use a link of their own.
+const OTHER = link('a17-back.jpg')
+const setPermission = (id: number, permission: Image['permission'], user: Actor) =>
+  payload.update({ collection: 'images', id, data: { permission }, user, overrideAccess: false })
+
+it('8. only the owner puts a photo on a page: from an editor or the importer it is stored as not cleared', async () => {
+  answers.set(OTHER, { status: 200, type: 'image/jpeg' })
+  for (const user of [editor, system]) {
+    for (const permission of ['cleared', 'public_credited'] as const) {
+      const made = await add(OTHER, user, permission)
+      expect(made.permission, `${user.role} creates it as ${permission}`).toBe('not_cleared')
+      const changed = await setPermission(made.id, permission, user)
+      expect(changed.permission, `${user.role} changes it to ${permission}`).toBe('not_cleared')
+    }
+  }
+  expect((await page()).photos).toEqual([])
+  const cleared = await add(OTHER, owner, 'cleared')
+  expect(cleared.permission).toBe('cleared')
+  expect((await page()).photos.map((photo) => photo.url)).toEqual([OTHER])
+  const copy = await payload.duplicate({ collection: 'images', id: cleared.id, user: editor, overrideAccess: false })
+  expect(copy.permission, "an editor's copy of a cleared photo").toBe('not_cleared')
+  // An editor can still save the rest of a cleared photo.
+  const saved = await payload.update({ collection: 'images', id: cleared.id, data: { alt: 'Sample watch, back' }, user: editor, overrideAccess: false })
+  expect(saved).toMatchObject({ alt: 'Sample watch, back', permission: 'cleared' })
+})
+
+it('9. a photo that was taken down stays down for everyone but the owner', async () => {
+  for (const user of [editor, system]) {
+    for (const permission of ['cleared', 'public_credited', 'not_cleared'] as const) {
+      await setPermission(photoId, permission, user)
+      expect((await stored()).permission, `${user.role} to ${permission}`).toBe('removed_on_request')
+    }
+  }
+  await setPermission(photoId, 'not_cleared', owner)
+  expect((await stored()).permission).toBe('not_cleared')
 })

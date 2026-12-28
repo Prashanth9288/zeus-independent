@@ -3,9 +3,10 @@
 // wrapper (guide section 4.6) around Person B's Compare. In unit tests the page-data functions are the sample
 // stand-ins, so the watches below are made up.
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import ComparePage, { metadata } from '@/app/(frontend)/compare/page'
+import ComparePage, { generateMetadata } from '@/app/(frontend)/compare/page'
+import { metadata as layoutMetadata } from '@/app/(frontend)/layout'
 import { COMPARE_PATH } from '@/features/compare'
 import { COMPARE_EMPTY_MESSAGE } from '@/features/compare/copy'
 import { buildSitemap } from '@/lib/seo'
@@ -50,7 +51,19 @@ describe('the /compare page', () => {
   })
 
   it('is never indexed', () => {
-    expect(metadata).toMatchObject({ title: 'Compare watches', robots: { index: false, follow: true } })
+    expect(generateMetadata()).toMatchObject({ title: 'Compare watches', robots: { index: false, follow: true } })
+  })
+
+  it('has its own description and a canonical address on the public base, whatever watches are chosen (issue 102)', () => {
+    vi.stubEnv('ZI_PUBLIC_URL', 'https://shop.example.test/apps/zi')
+    try {
+      const head = generateMetadata()
+      expect(head.alternates).toEqual({ canonical: 'https://shop.example.test/apps/zi/compare' })
+      expect(head.description).toMatch(/compare/i)
+      expect(head.description).not.toBe(layoutMetadata.description)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('has its address written down with the others', () => {

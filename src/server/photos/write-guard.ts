@@ -58,6 +58,11 @@ export function resolveWriteTarget(
     throw new WriteRefused('bad-dev-shop', 'SHOPIFY_DEV_SHOP must be exactly <name>.myshopify.com (lower-case letters, digits and hyphens).')
   }
   const liveShop = env.SHOPIFY_SHOP
+  // Checked on a dev run too: a live name written another way (https://, a capital letter) would never equal the dev name,
+  // and the check below would pass although both are the same shop.
+  if (given(liveShop) && !SHOP.test(liveShop)) {
+    throw new WriteRefused('bad-live-shop', 'SHOPIFY_SHOP must be exactly <name>.myshopify.com (lower-case letters, digits and hyphens).')
+  }
   if (liveShop === devShop) {
     throw new WriteRefused(
       'dev-is-live',
@@ -85,9 +90,6 @@ export function resolveWriteTarget(
   }
   if (!given(liveShop)) {
     throw new WriteRefused('live-shop-missing', 'SHOPIFY_SHOP is not set: the writer does not know which store is the live one.')
-  }
-  if (!SHOP.test(liveShop)) {
-    throw new WriteRefused('bad-live-shop', 'SHOPIFY_SHOP must be exactly <name>.myshopify.com (lower-case letters, digits and hyphens).')
   }
   const liveToken = env.SHOPIFY_LIVE_WRITE_TOKEN
   if (request.apply && !given(liveToken)) {

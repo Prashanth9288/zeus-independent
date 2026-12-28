@@ -6,14 +6,18 @@
 // public_credited or cleared: a file in Shopify is public, so a photo nobody has cleared is not put there. The picture's
 // original address is kept as its source. It is a dry run unless --apply is given, writes to the dev store unless --live,
 // and --live works only for a brand on the allow-list (AP-41). Each copy is written to <brand>.copied.jsonl, which is how
-// a later run knows not to copy it again. It does not write the database: photo_copy.py --record does that.
+// a later run knows not to copy it again. It does not write the database: photo_copy.py --record does that. A picture that
+// two watches share is copied once and written there for each of them.
+//
+// Before a copy is asked for it is noted in <brand>.started.jsonl. Shopify can make the file while its answer is lost; such a
+// photo has a start and no copy, and it is left for a person to look up, because copying again could publish it twice.
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
-import type { FetchLike } from '../shopify/files-api'
+import { ShopifyFilesError, type FetchLike } from '../shopify/files-api'
 import { LIVE_BRAND_ALLOW_LIST } from './live-allow-list'
 import { readShopFilesPrefix } from './shop-prefix'
-import { planUpload, uploadPhoto, type PhotoRequest } from './uploader'
+import { PhotoRefused, planUpload, uploadPhoto, type PhotoRequest } from './uploader'
 import { resolveWriteTarget, type WriteEnv } from './write-guard'
 
 export const USAGE = [
@@ -24,7 +28,8 @@ export const USAGE = [
 
 const PERMITTED = ['public_credited', 'cleared']
 const DEFAULT_LIMIT = 50
-// Three failures one after another mean something is wrong for every photo (the token, the store): stop asking.
+// Three failures one after another mean something is wrong for every photo (the token, the store): stop asking. A picture
+// that Shopify cannot take is not such a failure: it is listed, and the next one gets its turn.
 const MAX_FAILURES_IN_A_ROW = 3
 
 export type CopyPhotosDeps = {
@@ -64,6 +69,13 @@ function photoLine(text: string): PhotoLine | null {
 
 const key = (shop: unknown, sourceUrl: unknown): string => `${String(shop)} ${String(sourceUrl)}`
 
+type Noted = { shop?: unknown; sourceUrl?: unknown; nothingMade?: unknown; handle?: unknown; url?: unknown; fileId?: unknown }
+const noted = (text: string | null): Noted[] =>
+  (text ?? '')
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line) as Noted)
+
 /** Exit codes: 0 done (or a dry run), 1 refused or something failed, 2 the command was not written correctly. */
 export async function runCopyPhotos(argv: string[], deps: CopyPhotosDeps): Promise<number> {
   let values: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: false; strict: true }>>['values']
@@ -94,6 +106,7 @@ export async function runCopyPhotos(argv: string[], deps: CopyPhotosDeps): Promi
     )
     const listPath = values.list ?? `data/photos/${brand}.jsonl`
     const copiedPath = `${listPath.replace(/\.jsonl$/, '')}.copied.jsonl`
+    const startedPath = `${listPath.replace(/\.jsonl$/, '')}.started.jsonl`
 
     const list = await deps.readText(listPath)
     if (list === null) {
@@ -111,34 +124,51 @@ export async function runCopyPhotos(argv: string[], deps: CopyPhotosDeps): Promi
       lines.push(line)
     }
 
-    const copied = new Set(
-      ((await deps.readText(copiedPath)) ?? '')
-        .split('\n')
-        .filter((text) => text.trim() !== '')
-        .map((text) => {
-          const done = JSON.parse(text) as { shop?: unknown; sourceUrl?: unknown }
-          return key(done.shop, done.sourceUrl)
-        }),
-    )
+    // The copies there are, by store and original address, and the watches each is written down for.
+    const copies = new Map<string, { url: unknown; fileId: unknown; handles: Set<unknown> }>()
+    for (const { shop, sourceUrl, handle, url, fileId } of noted(await deps.readText(copiedPath))) {
+      const there = copies.get(key(shop, sourceUrl))
+      if (there) there.handles.add(handle)
+      else copies.set(key(shop, sourceUrl), { url, fileId, handles: new Set([handle]) })
+    }
+    const started = new Set<string>()
+    for (const line of noted(await deps.readText(startedPath))) {
+      if (line.nothingMade === true) started.delete(key(line.shop, line.sourceUrl))
+      else started.add(key(line.shop, line.sourceUrl))
+    }
 
     deps.log(`${apply ? 'COPY' : 'DRY RUN'} to the ${target.mode === 'live' ? 'LIVE' : 'dev'} store ${target.shop}`)
     const shopPrefix = apply ? (deps.shopPrefix ?? readShopFilesPrefix(deps.env)) : ''
     let done = 0
+    let shared = 0
     let already = 0
     let notPermitted = 0
     let failed = 0
     let failedInARow = 0
+    let unsure = 0
+    // An empty line, to see before the first copy that this file can be written; every reader skips empty lines.
+    if (apply) await deps.appendLine(copiedPath, '')
 
     for (const line of lines) {
       if (!PERMITTED.includes(line.permission)) {
         notPermitted += 1
         continue
       }
-      if (copied.has(key(target.shop, line.url))) {
+      const picture = key(target.shop, line.url)
+      const copy = copies.get(picture)
+      if (copy?.handles.has(line.handle)) {
         already += 1
         continue
       }
-      if (done >= limit || failedInARow >= MAX_FAILURES_IN_A_ROW) break
+      if (copy === undefined && started.has(picture)) {
+        unsure += 1
+        deps.fail(
+          `  ${line.url}: may already be in Shopify Files (an earlier run got no clear answer), so it was not copied again. ` +
+            `Look for it in Files, delete it there if you find it, take its line out of ${startedPath}, then run this again.`,
+        )
+        continue
+      }
+      if (failedInARow >= MAX_FAILURES_IN_A_ROW || (copy === undefined && done >= limit)) break
       const request: PhotoRequest = {
         brand,
         source: { kind: 'address', url: line.url },
@@ -147,41 +177,62 @@ export async function runCopyPhotos(argv: string[], deps: CopyPhotosDeps): Promi
         sourceUrl: line.url,
       }
       try {
-        planUpload(request, target)
+        const { alt, credit, sourceUrl } = planUpload(request, target)
+        let file: { url: unknown; fileId: unknown } = copy ?? { url: null, fileId: null }
         if (!apply) {
-          deps.log(`  would copy ${line.url} (${line.handle})`)
+          deps.log(`  would ${copy ? 'use the same copy of' : 'copy'} ${line.url} (${line.handle})`)
         } else {
-          const saved = await uploadPhoto(request, target, { fetch: deps.fetch, sleep: deps.sleep, shopPrefix })
+          if (copy === undefined) {
+            const start = { shop: target.shop, sourceUrl: line.url, handle: line.handle }
+            await deps.appendLine(startedPath, JSON.stringify(start))
+            started.add(picture)
+            file = await uploadPhoto(request, target, { fetch: deps.fetch, sleep: deps.sleep, shopPrefix }).catch(
+              async (error: unknown) => {
+                if (error instanceof ShopifyFilesError && error.nothingMade) {
+                  await deps.appendLine(startedPath, JSON.stringify({ ...start, nothingMade: true }))
+                  started.delete(picture)
+                }
+                throw error
+              },
+            )
+          }
           const record = {
             handle: line.handle,
-            url: saved.url,
-            alt: saved.alt,
-            credit: saved.credit,
-            sourceUrl: saved.sourceUrl,
+            url: file.url,
+            alt,
+            credit,
+            sourceUrl,
             pageUrl: line.pageUrl ?? null,
             permission: line.permission,
             position: line.position,
-            fileId: saved.fileId,
+            fileId: file.fileId,
             shop: target.shop,
           }
           await deps.appendLine(copiedPath, JSON.stringify(record))
         }
-        copied.add(key(target.shop, line.url))
-        done += 1
-        failedInARow = 0
+        if (copy) {
+          copy.handles.add(line.handle)
+          shared += 1
+        } else {
+          copies.set(picture, { url: file.url, fileId: file.fileId, handles: new Set([line.handle]) })
+          done += 1
+          failedInARow = 0
+        }
       } catch (error) {
         // One plain line, never a stack trace. The uploader and the client keep the token out of every message.
         failed += 1
-        failedInARow += 1
+        if (error instanceof ShopifyFilesError && error.onlyThisPicture) failedInARow = 0
+        else if (!(error instanceof PhotoRefused)) failedInARow += 1
         deps.fail(`  ${line.url}: ${error instanceof Error ? error.message : 'something went wrong'}`)
       }
     }
 
     deps.log(
-      `${apply ? 'copied' : 'would copy'} ${done}, already copied ${already}, not permitted ${notPermitted}, failed ${failed}`,
+      `${apply ? 'copied' : 'would copy'} ${done}, already copied ${already}, not permitted ${notPermitted}, failed ${failed}, ` +
+        `to look up by hand ${unsure}, same picture for another watch ${shared}`,
     )
     if (failedInARow >= MAX_FAILURES_IN_A_ROW) deps.fail('Stopped after three failures in a row.')
-    return failed > 0 ? 1 : 0
+    return failed > 0 || unsure > 0 ? 1 : 0
   } catch (error) {
     deps.fail(error instanceof Error ? error.message : 'Something went wrong.')
     return 1
