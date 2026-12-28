@@ -1,3 +1,4 @@
+import { buttonVariants } from '@/components/ui/button'
 import { type EnquiryWatch, quoteUrl } from '@/domain/whatsapp/links'
 import { QuoteFormOpener, quoteFormSwitchedOn } from '@/features/quote-form'
 
@@ -9,7 +10,13 @@ import { EnquiryLink } from './EnquiryLink'
 // the link, with only the watch handle; switched off, the block is exactly as before.
 export function QuoteButton({ watch }: { watch: EnquiryWatch }) {
   const link = (
-    <EnquiryLink href={quoteUrl(watch)} event="zi_enquiry" brand={watch.brandHandle} watch={watch.handle}>
+    <EnquiryLink
+      href={quoteUrl(watch)}
+      event="zi_enquiry"
+      brand={watch.brandHandle}
+      watch={watch.handle}
+      className={buttonVariants({ variant: 'outline' })}
+    >
       Get a quote
     </EnquiryLink>
   )
