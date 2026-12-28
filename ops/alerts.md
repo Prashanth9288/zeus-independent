@@ -10,10 +10,14 @@ Owner of this file: Person B. Code: `src/server/monitoring/`. Tests: `tests/unit
 | `photo-addresses`, time budget reached | the same alert also counts the addresses not checked: no new address is asked after 120 seconds, so a slow CDN cannot hold the run past the host's time limit | warning | none |
 | `enquiry-clicks` | ONE alert when yesterday's stored enquiry clicks (B-2.2, a whole UTC day) are below half of the daily baseline | critical | `ZI_CLICK_BASELINE_PER_DAY`: the daily average of the seven baseline days of B-3.1 (`ops/checks/baseline-enquiry-clicks.md`) |
 | `enquiry-clicks` without a baseline | ONE warning every run until the baseline is set, so the check is never silently off | warning | none |
+| `importer-runs` (A-5.7) | ONE alert per importer run of yesterday (UTC) that failed or never finished (critical) or was blocked (warning), naming the run, brand and source | critical / warning | the `import-runs` table |
+| `importer-quota` (A-5.7) | ONE alert per site whose requests today reached 80% of its daily limit (500 unless the source says otherwise) | warning | `ZI_IMPORTER_THROTTLE_FILES`: the importers' `throttle.json` files, separated by commas |
+| `importer-quota` without the throttle files | ONE warning every run ("The importers' daily quota cannot be seen"). **Open:** the throttle files are on the computer that runs the Python importers, not on the web host, so once the daily run is scheduled there this warning comes every day. Before the run is scheduled (B-5.2), Person A and the owner decide where this check runs | warning | none |
+| `importer-market` (A-5.7) | ONE alert per market lookup of yesterday that a human check stopped, naming the brand and the reason | warning | the `lookup-log` table |
 | any check that throws | ONE alert naming the check and the kind of error; the error's text (it can hold a database host or a query) goes only to the log line `monitoring_check_failed`; the other checks still run | critical | none |
 
-Phase 5: Person A's A-5.7 adds `importerChecks` (importer and quota alerts) in the same shape; B-5.7 adds the one
-import line in `src/server/monitoring/checks.ts`.
+Phase 5: Person A's A-5.7 exports `importerChecks` (the three `importer-` rows above) in the same shape; B-5.7
+registered them in `src/server/monitoring/checks.ts` (tests: `tests/unit/monitoring-importer-checks.test.ts`).
 
 ## How an alert is sent
 
