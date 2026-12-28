@@ -32,7 +32,23 @@ describe('B-3.2 the legal and tax review pack', () => {
       if (typeof value === 'string') {
         expect(flat, `${name} is not quoted word for word beside its name`).toContain(`\`${name}\`: "${one(value)}"`)
       } else {
-        for (const sentence of value as readonly string[]) expect(quoted(sentence), `${name}: ${sentence}`).toBe(true)
+        // A list holds sentences, or (B-6.3's FAQ) question-and-answer pairs: every question and every answer is
+        // quoted word for word. Any other shape fails, so a new kind of value is never skipped.
+        expect(Array.isArray(value), `${name} is neither a sentence nor a list`).toBe(true)
+        for (const item of value as readonly unknown[]) {
+          const sentences =
+            typeof item === 'string'
+              ? [item]
+              : typeof item === 'object' && item !== null && 'question' in item && 'answer' in item
+                ? [item.question, item.answer]
+                : []
+          const shape = `${name}: an item that is neither a sentence nor a question and answer`
+          expect(sentences.length, shape).toBeGreaterThan(0)
+          for (const sentence of sentences) {
+            expect(typeof sentence, `${name}: ${String(sentence)}`).toBe('string')
+            expect(quoted(sentence as string), `${name}: ${String(sentence)}`).toBe(true)
+          }
+        }
       }
     }
   })
