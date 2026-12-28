@@ -102,6 +102,72 @@ describe('--apply', () => {
   })
 })
 
+// Issue 95, point 2: Shopify can make a file whose answer never arrives. A second copy would put the picture online twice.
+describe('a copy that may or may not have been made', () => {
+  const lostAnswer = () => {
+    const fake = fakeShopify()
+    let lost = false
+    const fetch: CopyPhotosDeps['fetch'] = async (url, init) => {
+      const answer = await fake.fetch(url, init)
+      if (lost || fake.calls.at(-1)?.operation !== 'create') return answer
+      lost = true
+      throw new Error('the made-up answer never came')
+    }
+    return harness({ [LIST]: jsonl(photo(0), photo(1)) }, { fetch }, fake)
+  }
+
+  it('is not made again by the next run, which says that a person must look', async () => {
+    const h = lostAnswer()
+    expect(await run(h, '--apply')).toBe(1)
+    expect(h.uploads()).toBe(2)
+    expect(h.copied().map((line) => line.sourceUrl)).toEqual(['https://img.example.com/1.jpg'])
+
+    expect(await run(h, '--apply')).toBe(1)
+    expect(h.uploads()).toBe(2)
+    expect(h.text()).toMatch(/0\.jpg.*may already be in Shopify Files/)
+  })
+
+  it('is not made again when Shopify made the file and then refused to say how it was doing', async () => {
+    const fake = fakeShopify()
+    const fetch: CopyPhotosDeps['fetch'] = async (url, init) => {
+      const answer = await fake.fetch(url, init)
+      return fake.calls.at(-1)?.operation === 'node' ? { status: 429, text: async () => '' } : answer
+    }
+    const h = harness({ [LIST]: jsonl(photo(0)) }, { fetch }, fake)
+    expect(await run(h, '--apply')).toBe(1)
+    expect(await run(h, '--apply')).toBe(1)
+    expect(h.uploads()).toBe(1)
+  })
+
+  it('is made by the next run when Shopify plainly refused it, so a wrong token leaves nothing to look up', async () => {
+    for (const refusing of [
+      { graphqlStatus: 403 },
+      { graphqlStatus: 429 },
+      { userErrors: { create: [{ field: ['files'], message: 'made-up refusal' }] } },
+      { polls: ['FAILED'] },
+    ]) {
+      const files = { [LIST]: jsonl(photo(0)) }
+      expect(await run(harness(files, {}, fakeShopify(refusing)), '--apply')).toBe(1)
+      const next = harness(files)
+      expect(await run(next, '--apply'), JSON.stringify(refusing)).toBe(0)
+      expect(next.uploads()).toBe(1)
+    }
+  })
+
+  it('is never started when a record file cannot be written', async () => {
+    for (const locked of [/\.copied\.jsonl$/, /\.started\.jsonl$/]) {
+      const h = harness({ [LIST]: jsonl(photo(0)) })
+      const write = h.deps.appendLine
+      h.deps.appendLine = async (path, line) => {
+        if (locked.test(path)) throw new Error('the made-up file is locked')
+        await write(path, line)
+      }
+      expect(await run(h, '--apply')).toBe(1)
+      expect(h.uploads(), String(locked)).toBe(0)
+    }
+  })
+})
+
 describe('the list file', () => {
   it('is refused when it is missing or a line is not a photo', async () => {
     for (const files of [{}, { [LIST]: 'not json\n' }, { [LIST]: jsonl({ handle: 'x' }) }]) {

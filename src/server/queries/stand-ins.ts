@@ -58,6 +58,9 @@ const card = (w: SampleWatch): WatchCard => ({
   productionStatus: w.productionStatus,
   audience: w.audience,
   photo: w.photo ? { ...w.photo } : null,
+  caseDiameterMm: w.caseDiameterMm,
+  caseDiameterText: w.caseDiameterText,
+  marketNote: SAMPLE_MARKET_NOTES[w.handle] ? { ...SAMPLE_MARKET_NOTES[w.handle], sources: [...SAMPLE_MARKET_NOTES[w.handle].sources] } : null,
 })
 
 export async function getHub(): Promise<Hub> {

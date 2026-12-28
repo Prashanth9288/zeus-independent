@@ -56,12 +56,14 @@ when any page could not be read. Nothing is ever deleted.
 ## 3. Run folder `data/runs/<run id>/`
 
 `records.jsonl` (shape: shopify-copy.md section 8, without the Shopify keys), `photos.jsonl`
-(`{handle, url, credit, source_url, permission, position}`: addresses only, copied by A-5.4), `exceptions.csv` (the kinds
+(`{handle, url, credit, source_url, permission, position}`: addresses only, copied by A-5.4; also `watch`, the handle of the
+watch already here, when the run matched one that has another handle), `exceptions.csv` (the kinds
 of shopify-copy.md plus `unreadable_page`), `result.json` (`brand, source, run_id, status, finished_at, complete,
 records_sha256`; for a blocked run also `needs_owner_data, reason, url, detected_at`).
 
 A watch is matched by handle, then by brand and reference (case and punctuation ignored). A new watch's handle is
-`<brand>-<reference or name>`. Edited-by-hand and typed-in watches are conflicts.
+`<brand>-<reference or name>`. Edited-by-hand and typed-in watches are conflicts. When it is not certain which watch a
+record is (two watches with its reference, or its handle on another brand's watch), its photos are left out of `photos.jsonl`.
 
 ## 4. Market listing collector (A-5.2)
 
@@ -129,8 +131,11 @@ Made-up brands (example.com hosts) are skipped on a live run. Exit `0`, `1` a br
 2. `pnpm tsx src/server/photos/copy-photos.ts --brand <handle> [--apply] [--live]` copies only `public_credited` and
    `cleared` photos into Shopify Files (A-2.6 writer guard) and appends to `data/photos/<brand>.copied.jsonl`:
    `{handle, url (cdn), alt, credit, sourceUrl (the picture's original address), pageUrl, permission, position, fileId, shop}`.
-3. `python -m zi_importers.sources.photo_copy --record data/photos/<brand>.copied.jsonl [--apply]` adds one `images` row per
-   copy to its watch, skipping rows already there.
+   Before each copy it adds `{shop, sourceUrl, handle}` to `data/photos/<brand>.started.jsonl`, and the same line with
+   `nothingMade: true` when Shopify plainly refused. A photo with a start and no copy may already be in Shopify Files: it is
+   never copied again until a person has looked and taken its line out. The command says so each time and exits `1`.
+3. `python -m zi_importers.sources.photo_copy --record data/photos/<brand>.copied.jsonl --shop <name>.myshopify.com [--apply]`
+   adds one `images` row per copy to its watch, skipping rows already there and every copy made in another store.
 
 ## Spot check of the loaded rows (A-1.15)
 

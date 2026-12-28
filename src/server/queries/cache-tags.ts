@@ -34,7 +34,8 @@ export type Change =
  * - a collection: its brand's page (the filters);
  * - a watch: its page, its brand's page (the card and the count), the hub (the count) and the sitemap;
  * - a photo: its watch's page and its brand's page (the card photo);
- * - a market note or a yearly price: its watch's page only (B-2.6; the cards do not show them);
+ * - a market note: its watch's page and its brand's page (the card shows the estimate and the market chip, A-2.4);
+ * - a yearly price: its watch's page only (B-2.6; no card shows it);
  * - a redirect: the redirects.
  */
 export function tagsForChange(change: Change): string[] {
@@ -64,6 +65,8 @@ export function tagsForChange(change: Change): string[] {
       watches(change.watches)
       break
     case 'market-notes':
+      watches(change.watches)
+      break
     case 'value-history':
       change.watches.filter((p) => p.brandHandle && p.handle).forEach((p) => tags.add(watchTag(p.brandHandle, p.handle)))
       break

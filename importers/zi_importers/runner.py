@@ -95,6 +95,20 @@ def _plan(client: PayloadClient, records: list[dict], run_id: Any, now: str, com
     return plan
 
 
+def _placed(photos: list[dict], plan: load.Plan) -> list[dict]:
+    """The photos with the watch each belongs to (``watch``) where that watch has another handle than the record.
+
+    A photo without one sure watch is left out: once copied to Shopify it could be put nowhere. Its watch is a conflict in
+    the difference, and the next run lists the photo when that is settled.
+    """
+    placed = []
+    for photo in photos:
+        watch = plan.belongs_to.get(photo["handle"], photo["handle"])
+        if watch is not None:
+            placed.append(photo if watch == photo["handle"] else {**photo, "watch": watch})
+    return placed
+
+
 class _Recording:
     def __init__(self, transport) -> None:
         self.transport, self.requested = transport, []
@@ -141,7 +155,7 @@ def run(brand: config.BrandConfig, *, client: PayloadClient, runs_dir: str | Pat
         rows += [claims.exception_row("rejected_watch", brand.brand, r["handle"], None, r["reason"])
                  for r in plan.rejected]
         normalize.write_jsonl(folder / "records.jsonl", records)
-        normalize.write_jsonl(folder / "photos.jsonl", photos)
+        normalize.write_jsonl(folder / "photos.jsonl", _placed(photos, plan))
         claims.write_exceptions(folder / "exceptions.csv", rows)
         result["complete"] = collected.complete
         result["records_sha256"] = hashlib.sha256((folder / "records.jsonl").read_bytes()).hexdigest()

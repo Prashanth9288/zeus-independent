@@ -155,6 +155,9 @@ class Plan:
     missing: list[str] = field(default_factory=list)
     rows_differ: list[dict] = field(default_factory=list)
     rejected: list[dict] = field(default_factory=list)
+    # Record handle -> the handle of the watch already here that it was matched with, where the two differ; None when it is
+    # not certain which watch it is. Not part of the difference a person approves.
+    belongs_to: dict[str, str | None] = field(default_factory=dict)
 
     def diff(self) -> dict:
         """The shape an import run stores (contract importers.md)."""
@@ -288,6 +291,7 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
             same = by_reference.get((brand["id"], _reference(record.get("reference"))), [])
             if len(same) > 1:
                 matched.update(item["id"] for item in same)
+                plan.belongs_to[handle] = None
                 plan.conflicts.append({"handle": handle, "reason": "more than one watch has this reference", "fields": []})
                 continue
             doc = same[0] if same else None
@@ -301,7 +305,10 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
         if _id(doc.get("brand")) != brand["id"] or (
                 record.get("source_handle") and doc.get("sourceHandle") and doc["sourceHandle"] != source):
             plan.conflicts.append({"handle": handle, "reason": "the handle belongs to another record", "fields": []})
+            plan.belongs_to[handle] = None
             continue
+        if doc.get("handle") != handle:
+            plan.belongs_to[handle] = doc.get("handle")
         changes = update_data(data, doc)
         if write.collection:
             changes["watchCollection"] = None

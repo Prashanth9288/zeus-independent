@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { Alert, Check } from '@/server/monitoring/checks'
+import { importerChecks } from '@/server/importer-alerts'
 import { createChecks } from '@/server/monitoring/checks'
 import { clickDropCheck, readClickBaseline } from '@/server/monitoring/click-drop'
 import { formatLogLine, redact } from '@/server/monitoring/log'
@@ -414,14 +415,15 @@ describe('runChecks: the daily run', () => {
 })
 
 describe('checks.ts: the list the daily run calls (contract C7)', () => {
-  it('lists the photo-address check and the click check, by name', () => {
+  it('lists the photo-address check, the click check and the three importer checks (B-5.7), by name', () => {
     const checks = createChecks({
       listPhotos: async () => [],
       probe: async () => ({ ok: true, status: 200 }),
       countClicks: async () => 0,
       baselinePerDay: 10,
     })
-    expect(checks.map((c) => c.name)).toEqual(['photo-addresses', 'enquiry-clicks'])
+    // The importer check names are Person A's (A-5.7); they are pinned in monitoring-importer-checks.test.ts only.
+    expect(checks.map((c) => c.name)).toEqual(['photo-addresses', 'enquiry-clicks', ...importerChecks.map((c) => c.name)])
     for (const c of checks) expect(typeof c.run).toBe('function')
   })
 })
