@@ -140,6 +140,16 @@ describe('with stored rates', () => {
     }
   })
 
+  it('calls a converted price approximate and names the bank the rate comes from (AP-21)', () => {
+    language.mockReturnValue('en-IN')
+    render(<Prices />)
+    const line = screen.getByText(/21 December 2026/).textContent
+    expect(line).toMatch(/approximate/i)
+    expect(line).toContain('European Central Bank')
+    choose('USD')
+    expect(screen.queryByText(/approximate/i)).toBeNull()
+  })
+
   it('says when the rate is the last one that could be read', () => {
     language.mockReturnValue('en-IN')
     render(<Prices rates={RATES.map((r) => (r.currency === 'INR' ? { ...r, stale: true } : r))} />)

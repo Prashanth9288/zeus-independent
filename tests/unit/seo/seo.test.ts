@@ -24,6 +24,7 @@ import {
   brandPath,
   buildRobots,
   buildSitemap,
+  compareHead,
   hubHead,
   hubJsonLd,
   hubPath,
@@ -148,11 +149,12 @@ describe('title, description and canonical address', () => {
     expect(new Set(canonicals).size).toBe(canonicals.length)
   })
 
-  it('keeps a title to 60 characters and a description to 160, and ends every title with the site name', async () => {
-    for (const { name, head } of await everyHead()) {
+  it('keeps a title to 60 characters and a description to 160, and ends the title of every page but a watch with the site name', async () => {
+    for (const { kind, name, head } of await everyHead()) {
       expect(head.title.length, `${name} title`).toBeLessThanOrEqual(60)
       expect(head.description.length, `${name} description`).toBeLessThanOrEqual(160)
-      expect(head.title.endsWith(` | ${SITE_NAME}`), `${name} title ends`).toBe(true)
+      // The owner's rule of 26 December 2026 (issue 97): a watch title gives that room to its reference.
+      expect(head.title.endsWith(` | ${SITE_NAME}`), `${name} title ends`).toBe(kind !== 'watch')
     }
   })
 
@@ -199,8 +201,9 @@ describe('title, description and canonical address', () => {
       },
     }
     const cut = brandHead(wordy, { base: BASE })
-    expect(cut.title.length).toBeLessThanOrEqual(60)
-    expect(cut.title.endsWith(`: Page 2 | ${SITE_NAME}`)).toBe(true)
+    // The brand's own title may have 70 characters, and the site name is added only when all of it fits (issue 97).
+    expect(cut.title.length).toBeLessThanOrEqual(70)
+    expect(cut.title.endsWith(': Page 2')).toBe(true)
     expect(cut.description.length).toBeLessThanOrEqual(160)
     expect(cut.description.endsWith(' Page 2.')).toBe(true)
   })
@@ -227,7 +230,7 @@ describe('title, description and canonical address', () => {
   it('derives a watch title and description from brand, reference and name, and from nothing else a brand wrote', async () => {
     const page = await sampleWatch()
     const head = watchHead(page, { base: BASE })
-    expect(head.title).toBe(`Sample Atelier Heritage No. 1 (SA-001) | ${SITE_NAME}`)
+    expect(head.title).toBe('Sample Atelier Heritage No. 1 (SA-001)')
     expect(head.description).toContain('Sample Atelier Heritage No. 1')
     expect(head.description).toContain('SA-001')
     expect(head.alternates.canonical).toBe(`${BASE}/brands/sample-atelier/sample-atelier-001`)
@@ -267,7 +270,7 @@ describe('title, description and canonical address', () => {
       },
     }
     expect(watchHead(bare, { base: BASE }).description).toBe('Sample Atelier Heritage No. 1. Enquire with Zeus Kicks.')
-    expect(watchHead(bare, { base: BASE }).title).toBe(`Sample Atelier Heritage No. 1 | ${SITE_NAME}`)
+    expect(watchHead(bare, { base: BASE }).title).toBe('Sample Atelier Heritage No. 1')
     const noLimit: WatchPage = { ...page, watch: { ...page.watch, limitedTo: Number.POSITIVE_INFINITY } }
     expect(watchHead(noLimit, { base: BASE }).description).not.toContain('Limited')
   })
@@ -278,17 +281,17 @@ describe('title, description and canonical address', () => {
       ...page,
       watch: { ...page.watch, title: 'Sample Atelier Heritage SA-001' },
     }
-    expect(watchHead(doubled, { base: BASE }).title).toBe(`Sample Atelier Heritage SA-001 | ${SITE_NAME}`)
+    expect(watchHead(doubled, { base: BASE }).title).toBe('Sample Atelier Heritage SA-001')
 
     const shouting: WatchPage = { ...page, watch: { ...page.watch, title: 'SAMPLE ATELIER Heritage sa-001' } }
-    expect(watchHead(shouting, { base: BASE }).title).toBe(`SAMPLE ATELIER Heritage sa-001 | ${SITE_NAME}`)
+    expect(watchHead(shouting, { base: BASE }).title).toBe('SAMPLE ATELIER Heritage sa-001')
     expect(watchJsonLd(shouting, { base: BASE }).name).toBe('SAMPLE ATELIER Heritage sa-001')
   })
 
   it('tidies the spaces around a reference everywhere it is used', async () => {
     const page = await sampleWatch()
     const padded: WatchPage = { ...page, watch: { ...page.watch, reference: '  SA-001   ' } }
-    expect(watchHead(padded, { base: BASE }).title).toBe(`Sample Atelier Heritage No. 1 (SA-001) | ${SITE_NAME}`)
+    expect(watchHead(padded, { base: BASE }).title).toBe('Sample Atelier Heritage No. 1 (SA-001)')
     expect(watchHead(padded, { base: BASE }).description).toContain('reference SA-001.')
     expect(watchJsonLd(padded, { base: BASE }).mpn).toBe('SA-001')
   })
@@ -296,7 +299,7 @@ describe('title, description and canonical address', () => {
   it('shows no empty brackets for a reference that is only spaces', async () => {
     const page = await sampleWatch()
     const blank: WatchPage = { ...page, watch: { ...page.watch, reference: '   ' } }
-    expect(watchHead(blank, { base: BASE }).title).toBe(`Sample Atelier Heritage No. 1 | ${SITE_NAME}`)
+    expect(watchHead(blank, { base: BASE }).title).toBe('Sample Atelier Heritage No. 1')
     expect(watchHead(blank, { base: BASE }).description).not.toContain('reference')
   })
 
@@ -316,7 +319,7 @@ describe('title, description and canonical address', () => {
     expect(description.endsWith(ELLIPSIS)).toBe(true)
   })
 
-  it('clips a long title at a word, never past 60 characters, and keeps the site name', async () => {
+  it('clips a long title at a word, never past 60 characters, and keeps the reference', async () => {
     const page = await sampleWatch()
     const long: WatchPage = {
       ...page,
@@ -324,9 +327,91 @@ describe('title, description and canonical address', () => {
     }
     const head = watchHead(long, { base: BASE })
     expect(head.title.length).toBeLessThanOrEqual(60)
-    expect(head.title.endsWith(` | ${SITE_NAME}`)).toBe(true)
+    expect(head.title.endsWith(' (SA-001)')).toBe(true)
     expect(head.title).toContain(ELLIPSIS)
     expect(head.title).not.toContain(` ${ELLIPSIS}`)
+  })
+
+  // The owner's four rules of 26 December 2026 (AP-17, issue 97).
+  describe('the wording the owner approved', () => {
+    const watchWith = async (watch: Partial<WatchPage['watch']>): Promise<WatchPage> => {
+      const page = await sampleWatch()
+      return { ...page, watch: { ...page.watch, ...watch } }
+    }
+    const titleOf = async (watch: Partial<WatchPage['watch']>) => watchHead(await watchWith(watch), { base: BASE }).title
+    const brandWith = async (brand: Partial<BrandPage['brand']>, page = 1): Promise<BrandPage> => {
+      const sample = await sampleBrand('sample-atelier', page)
+      return { ...sample, brand: { ...sample.brand, ...brand } }
+    }
+
+    it('1: a watch title that is too long loses part of its name and never its reference', async () => {
+      const ap = { brandName: 'Audemars Piguet', title: 'Selfwinding Chronograph 38 mm', reference: '26420CD.OO.A029VE.01' }
+      expect(await titleOf(ap)).toBe(`Audemars Piguet Selfwinding${ELLIPSIS} (26420CD.OO.A029VE.01)`)
+      // The name holds the reference, so cutting the name would lose it: it is put back in brackets.
+      const inName = { brandName: 'Maison', title: 'Grand complication with a very long description 4946G-001', reference: '4946G-001' }
+      const cut = await titleOf(inName)
+      expect(cut.length).toBeLessThanOrEqual(60)
+      expect(cut.endsWith(`${ELLIPSIS} (4946G-001)`)).toBe(true)
+      expect(cut.split('4946G-001')).toHaveLength(2)
+    })
+
+    it('1: a name that already holds its reference stays as it is when it fits', async () => {
+      expect(await titleOf({ brandName: 'Patek Philippe', title: 'Complications 4946G-001', reference: '4946G-001' })).toBe(
+        'Patek Philippe Complications 4946G-001',
+      )
+    })
+
+    it('1: two watches with the same long name and different references get different titles', async () => {
+      const title = 'Selfwinding Chronograph with a flying tourbillon and an openworked dial'
+      const [one, two] = [await titleOf({ title, reference: 'REF-1' }), await titleOf({ title, reference: 'REF-2' })]
+      expect(one).not.toBe(two)
+      expect([one.length, two.length].every((length) => length <= 60)).toBe(true)
+    })
+
+    it('1: a title stays within 60 characters even with a reference as long as that', async () => {
+      expect((await titleOf({ reference: 'R'.repeat(80) })).length).toBeLessThanOrEqual(60)
+      expect((await titleOf({ reference: 'R'.repeat(56) })).length).toBeLessThanOrEqual(60)
+    })
+
+    it('2: a brand description leaves out "Rest of world", which is no country', async () => {
+      const description = async (country: string | null) =>
+        brandHead(await brandWith({ name: 'Konstantin Chaykin', country, referenceCount: 66 }), { base: BASE }).description
+      const plain = 'Konstantin Chaykin: 66 watch references on Zeus Independent. Ask Zeus Kicks about any piece.'
+      expect(await description('Rest of world')).toBe(plain)
+      expect(await description(' rest of  World ')).toBe(plain)
+      expect(await description('Russia')).toContain('Konstantin Chaykin (Russia):')
+    })
+
+    it('3: a watch limited to one says "1 piece"', async () => {
+      const limited = async (limitedTo: number) => watchHead(await watchWith({ limitedTo }), { base: BASE }).description
+      expect(await limited(1)).toContain('Limited to 1 piece. ')
+      expect(await limited(2)).toContain('Limited to 2 pieces. ')
+    })
+
+    it("4: a brand's own title keeps up to 70 characters, and takes the site name only when all of it fits", async () => {
+      const own = async (seoTitle: string, page = 1) => brandHead(await brandWith({ seoTitle }, page), { base: BASE }).title
+      const chaykin = 'Konstantin Chaykin watches: history, collection and enquiries'
+      expect(await own(`${chaykin} | Zeus Independent`)).toBe(chaykin)
+      expect(await own(chaykin)).toBe(chaykin)
+      expect(await own(`${chaykin} | Zeus Independent`, 2)).toBe(`${chaykin}: Page 2`)
+      expect(await own('Chaykin watches | Zeus Independent')).toBe(`Chaykin watches | ${SITE_NAME}`)
+      expect((await own('A brand title of many words '.repeat(5), 2)).length).toBeLessThanOrEqual(70)
+      // Only the site name is no title at all, so the brand's name is used.
+      expect(await own('| Zeus Independent')).toBe(`Sample Atelier watches | ${SITE_NAME}`)
+    })
+
+    it('4: a title built from the brand name keeps the 60 limit and the site name', async () => {
+      const title = brandHead(await brandWith({ seoTitle: null, name: 'A brand with a remarkably long name of its own' }), { base: BASE }).title
+      expect(title.length).toBeLessThanOrEqual(60)
+      expect(title.endsWith(` | ${SITE_NAME}`)).toBe(true)
+    })
+  })
+
+  it('gives the compare page its own description and an absolute canonical address without the chosen watches (issue 102)', () => {
+    const head = compareHead({ base: BASE })
+    expect(head.title).toBe('Compare watches')
+    expect(head.description).toBe('Compare up to three watches side by side. Ask Zeus Kicks about any piece you like.')
+    expect(head.alternates).toEqual({ canonical: `${BASE}/compare` })
   })
 
   it('never puts a price in a title or description, even when the watch has a retail price', async () => {
