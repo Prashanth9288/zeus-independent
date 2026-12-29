@@ -504,7 +504,7 @@ def _holds(inputs: Inputs, db: Database) -> Check:
     excluded = {row.get("brand") for row in inputs.exceptions if row["kind"] == "excluded_brand"}
     not_copied = 0
     for row in inputs.exceptions:
-        if row["kind"] != "claim" or row["field"] != claims.PRICE_IN_TEXT or not row.get("handle"):
+        if row["kind"] != "price_quote" or row["field"] != "description" or not row.get("handle"):
             continue
         key = (row.get("brand"), row.get("handle"))
         if key in with_hold:
@@ -518,7 +518,7 @@ def _holds(inputs: Inputs, db: Database) -> Check:
 
 def _claims_listed(inputs: Inputs) -> Check:
     listed = {_key(row) for row in inputs.exceptions}
-    today = [row for row in inputs.today if row["kind"] == "claim"]
+    today = [row for row in inputs.today if row["kind"] in ("claim", "price_quote")]
     missing = [f"{row['kind']} {row.get('handle') or row.get('brand')} {row.get('field')}" for row in today
                if _key(row) not in listed]
     return _check(CHECKS[4], missing, f"{len(today)} found in the export, all listed")
