@@ -19,7 +19,7 @@ file) and asks no site anything. A run made from saved pages is written only to 
 Before a run: the brand is loaded, and the `sources` table holds a row whose `name` is the settings file's `source` and
 whose `url` is on the same host. Its `dailyLimit` caps the run.
 
-**A run never writes a watch.** It creates an `import-runs` row and ends it with one of the six statuses:
+**A run never writes a watch.** It creates an `import-runs` row and closes it with a status. There are seven:
 
 | Status | Meaning |
 |---|---|
@@ -27,6 +27,7 @@ whose `url` is on the same host. Its `dailyLimit` caps the run.
 | `applied` | nothing to change (closed at once), or an approved difference was written |
 | `pending_approval` | there is a difference; a person reads it and sets the row to `approved` |
 | `approved` | set by a person only; the importer never sets it |
+| `rejected` | set by a person only, who said no to the difference; nothing of the run is written |
 | `blocked` | the site showed a bot or human check: the brand needs owner-supplied data |
 | `failed` | the run or the write did not finish, for any reason, or no usable watch was found |
 
@@ -39,9 +40,9 @@ watch only by its handle, and the data is in `records.jsonl` on the computer tha
 can set `approved`, only on a run that is `pending_approval`, and only through the import preview, which checks that the
 difference on the screen is still the stored one. An approved run's `diff` cannot change while it stays approved.
 
-A seventh status `rejected`, for a run a person said no to, is accepted: Person B adds it with a migration. Only a person sets
-it. The importer never does and writes only `approved` runs; the alerts (A-5.7) speak of `failed`, `blocked` and `running` only,
-and the monthly check does not read earlier runs.
+Only the owner or an editor can set `rejected` (issue 151), and only on a run that is `pending_approval`. The run then stays
+rejected; the way on is a new run. The importer never sets it and writes only `approved` runs; the alerts (A-5.7) speak of
+`failed`, `blocked` and `running` only, and the monthly check does not read earlier runs.
 
 `startedAt` is read from the clock when a brand's run starts, and `finishedAt` when it ends. When an approved run is
 written, `finishedAt` is the end of that write.
