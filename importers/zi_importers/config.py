@@ -19,6 +19,22 @@ __all__ = ["BrandConfig", "ConfigError", "load_config"]
 
 _POLICY = Path(__file__).resolve().parents[2] / "src" / "domain" / "rules" / "brand-policy.json"
 _HANDLE = re.compile(r"[a-z0-9][a-z0-9-]*")
+# Brands whose own site may not be read by a program: only a file they or the owner send is loaded (A-6.3, A-6.9). A line
+# goes only when the brand allows it in writing (docs/when-a-site-blocks.md). A handle is compared by its start and
+# without hyphens, so "j-n-shapiro" and "jn-shapiro" are both caught.
+_FILE_ONLY = {
+    "girardperregaux": "its site blocks automatic reading",
+    "ulyssenardin": "its site blocks automatic reading",
+    "habring": "its site blocks automatic reading",
+    "vianneyhalter": "its site blocks automatic reading",
+    "jnshapiro": "its site blocks automatic reading",
+    # Terms read on 30 Dec 2026: team/evidence/A/2026-12-30_phase-6_A-6.3_wave-2-terms.md
+    "chopard": "its terms forbid automatic reading",
+    "franckmuller": "its terms allow private use only",
+    "antonsuhanov": "its terms allow no commercial use without written permission",
+}
+# The same by address, for a handle that is spelled in another way: the site (also its subdomains) and its line above.
+_FILE_ONLY_SITES = {"chopard.com": "chopard", "franckmuller.com": "franckmuller", "anton-suhanov.com": "antonsuhanov"}
 _TOP = {"brand", "source", "kind", "start_urls", "file", "spacing_seconds", "daily_limit", "max_pages", "max_bytes",
         "links", "fields", "constants", "photos"}
 _FIELDS = {"title", "reference", "collection", "case_material", "case_diameter_mm", "case_diameter_text", "case_text",
@@ -90,6 +106,10 @@ def load_config(path: str | Path) -> BrandConfig:
         raise ConfigError(f"unknown kind {kind!r}; one of: {', '.join(sorted(sources.KINDS))}")
 
     module = sources.KINDS[kind]
+    if module.NEEDS != "file":
+        for start_of_handle, why in _FILE_ONLY.items():
+            if brand.replace("-", "").startswith(start_of_handle):
+                raise ConfigError(f'{brand}: {why}; load a file it sends (kind = "csv")')
     start, named = data.get("start_urls"), data.get("file")
     if module.NEEDS == "file":
         if start is not None:
@@ -108,6 +128,9 @@ def load_config(path: str | Path) -> BrandConfig:
             host = host_of(url)
         except UnsafeUrl as error:
             raise ConfigError(f"start address {url}: {error}") from error
+        for site, line in _FILE_ONLY_SITES.items():
+            if host == site or host.endswith(f".{site}"):
+                raise ConfigError(f'{host}: {_FILE_ONLY[line]}; load a file the brand sends (kind = "csv")')
         if host not in hosts:
             hosts.append(host)
 

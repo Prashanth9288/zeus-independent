@@ -14,9 +14,6 @@ from zi_importers import config
 
 __all__ = ["main", "problems"]
 
-# The brands whose sites block automatic reading (A-6.9): never work round a block, load a file they or the owner send.
-# Compared with the handle's hyphens taken out, so "j-n-shapiro" and "jn-shapiro" are both caught.
-_BLOCKED = ("girardperregaux", "ulyssenardin", "habring", "vianneyhalter", "jnshapiro")
 _PHOTOS_REFUSED = ("parmigiani",)  # its photo addresses answer 403
 _NOT_A_BRAND = {"market.toml"}
 _FOLDER = Path(__file__).resolve().parents[1] / "configs"
@@ -36,8 +33,6 @@ def problems(folder: str | Path) -> list[str]:
         plain = brand.brand.replace("-", "")
         if path.name.split(".")[0] != brand.brand:
             found.append(f"{path.name}: name it {brand.brand}.toml (or {brand.brand}.<what>.toml for a second source)")
-        if plain.startswith(_BLOCKED) and brand.kind != "csv":
-            found.append(f'{path.name}: this brand blocks automatic reading; load a file it sends (kind = "csv")')
         if plain.startswith(_PHOTOS_REFUSED) and brand.photos.get("selector"):
             found.append(f"{path.name}: this brand's photo addresses answer 403; leave [photos] out")
         first = sources.setdefault((brand.brand, brand.source), path.name)
