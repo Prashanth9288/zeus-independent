@@ -128,7 +128,7 @@ describe('approve', () => {
     expect((await handleImportApprove(post({ fingerprint }), '8', deps('owner').value)).status).toBe(404)
   })
 
-  it.each(['running', 'blocked', 'failed', 'approved', 'applied'])('refuses a run that is %s (409)', async (status) => {
+  it.each(['running', 'blocked', 'failed', 'approved', 'applied', 'rejected'])('refuses a run that is %s (409)', async (status) => {
     const d = deps('owner', row({ status }))
     expect((await handleImportApprove(post({ fingerprint }), '7', d.value)).status).toBe(409)
     expect(d.approve).not.toHaveBeenCalled()
@@ -166,7 +166,7 @@ describe('approve', () => {
 })
 
 describe('apply', () => {
-  it.each(['running', 'blocked', 'failed', 'pending_approval', 'applied'])('refuses a run that is %s: nobody approved it (409)', async (status) => {
+  it.each(['running', 'blocked', 'failed', 'pending_approval', 'applied', 'rejected'])('refuses a run that is %s: nobody approved it (409)', async (status) => {
     const write = vi.fn<ApplyWriter>(async () => ({ written: 0 }))
     const d = deps('owner', row({ status }), { write })
     const { status: code, body } = await read(await handleImportApply(post({}), '7', d.value))

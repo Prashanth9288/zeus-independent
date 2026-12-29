@@ -136,12 +136,19 @@ describe('approving', () => {
     expect(onApproved).not.toHaveBeenCalled()
   })
 
-  it.each(['running', 'blocked', 'failed', 'approved', 'applied'])('offers no approval for a run that is %s, and says what it means', async (status) => {
+  it.each(['running', 'blocked', 'failed', 'approved', 'applied', 'rejected'])('offers no approval for a run that is %s, and says what it means', async (status) => {
     fetchMock.mockResolvedValueOnce(json(200, previewBody({ canApprove: false, run: { ...previewBody().run, status } })))
     render(<ImportPreviewPanel runId={7} />)
     await screen.findByRole('heading', { name: /new watches/i })
     expect(screen.queryByRole('button', { name: /approve/i })).toBeNull()
     expect(screen.getByTestId('import-status').textContent).not.toBe('')
+  })
+
+  it('says of a rejected run that a person said no and nothing of it is written (issue 151)', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, previewBody({ canApprove: false, run: { ...previewBody().run, status: 'rejected' } })))
+    render(<ImportPreviewPanel runId={7} />)
+    await screen.findByRole('heading', { name: /new watches/i })
+    expect(screen.getByTestId('import-status').textContent).toMatch(/a person said no.*nothing.*written/i)
   })
 })
 
