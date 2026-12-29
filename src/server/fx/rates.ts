@@ -13,6 +13,12 @@ export type StoredRate = FetchedRate & { confirmedAt: Date }
  */
 export const STALE_AFTER_HOURS = 30
 
+/**
+ * An answer older than this is not today's: the source is stuck. The longest normal gap is five days (at Easter the file
+ * of Thursday is the newest one until Tuesday afternoon).
+ */
+export const OLDEST_FETCHED_DAYS = 5
+
 const HOUR = 3_600_000
 const day = (when: Date) => when.toISOString().slice(0, 10)
 
@@ -26,10 +32,14 @@ const isRealDay = (date: string): boolean => {
 const usable = ({ currency, date, perUsd }: FetchedRate): boolean =>
   /^[A-Z]{3}$/.test(currency) && currency !== BASE_CURRENCY && Number.isFinite(perUsd) && perUsd > 0 && isRealDay(date)
 
-/** The rows of a source's answer that may be stored. A date after tomorrow (UTC) is a mistake, not a rate. */
+/**
+ * The rows of a source's answer that may be stored. A date after tomorrow (UTC) is a mistake, not a rate. An old one is
+ * left out too: storing it again would confirm it, and a source stuck for weeks would look fresh every day.
+ */
 export function usableFetched(rates: readonly FetchedRate[], now: Date): FetchedRate[] {
   const tomorrow = day(new Date(now.getTime() + 24 * HOUR))
-  return rates.filter((rate) => usable(rate) && rate.date <= tomorrow)
+  const oldest = day(new Date(now.getTime() - OLDEST_FETCHED_DAYS * 24 * HOUR))
+  return rates.filter((rate) => usable(rate) && rate.date >= oldest && rate.date <= tomorrow)
 }
 
 /** One Rate per currency from the stored rows: the latest dated one, the US dollar first and then by code. */
