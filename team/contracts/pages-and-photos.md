@@ -200,8 +200,11 @@ cn('zi-text', on && 'zi:mt-4')                    // joins class names; the late
   `zi-text` on the same element as `zi-container`: it takes the centring away. Tailwind utilities are
   written with a colon, `zi:mt-4`, `zi:md:flex`, and are built only for class names found in `src/app/(frontend)/`,
   `src/components/ui/` and `src/features/`. A utility wins over a `zi-` class on the same element.
+- **Fonts:** `zi:font-display` (titles) and the page's own font are two files in `src/styles/fonts/`. They hold the
+  letters of Western Europe; any other letter shows in the next font of the list. No page loads a font from another site.
 - **The dark block** is `zi-hero`, with a `zi-container` inside. In it, use the design system's own classes for text and
-  links (they turn light and gold there); `zi:text-muted-foreground` stays dark and cannot be read on it.
+  links (they turn light and gold there); `zi:text-muted-foreground` stays dark and cannot be read on it. The only
+  button for it is the gold one (`zi-button-primary`): the outline of the others is black.
 - **Colours** are the tokens only: `ink`, `paper`, `brand`, and shadcn's `background`, `card`, `foreground`, `primary`,
   `secondary`, `muted`, `accent`, `border`, `ring` (with `-foreground` where shadcn has it). `zi:text-muted-foreground`
   is the muted text; `muted` and `accent` are soft backgrounds. Tailwind's own colours build nothing.
@@ -411,4 +414,6 @@ ordinary answer) and `/apps/zi/liquid`. Then A-2.10: `tests/e2e/pages/dev-store-
 `src/app/(frontend)/trial/` afterwards.
 
 [for B] The links and files above need `basePath` / `assetPrefix` in `next.config.ts` (or another answer), and the
-request guard must let the chosen address through.
+request guard must let the chosen address through. If the files then come from another address than the page, the two
+fonts (`/_next/static/media/*.woff2`, A-2.1) also need `Access-Control-Allow-Origin`; without it a visitor sees the next
+font in the list, and nothing breaks.

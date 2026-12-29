@@ -9,7 +9,7 @@ import { localeOf } from '@/lib/seo/languages'
 import { useCurrency } from './CurrencyProvider'
 import { currencyStrings } from './strings'
 
-// Contract C15: the currency selector in the brand page header and on the watch page. It takes no props. It shows the
+// Contract C15: the currency selector on the brand page (under its dark block) and on the watch page. It takes no props. It shows the
 // day of the rate in use, and says when that is only the last rate that could be read. The wording is provisional.
 const rateDay = (locale: string) =>
   new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })

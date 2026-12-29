@@ -4,11 +4,12 @@
  * selector, no !important and no colour outside the --zi-color-* tokens: tests/unit/styles.test.ts fails on any of them.
  *
  * The colours, type and spacing are those of the store's live brand pages, measured in the browser on 29 December 2026
- * (/pages/zi-brand/urwerk and /ming, which look the same). Two differ on purpose. "accent", the colour of a link, is
+ * (/pages/zi-brand/urwerk and /ming, which look the same). Three colours differ on purpose. "accent", the colour of a link, is
  * the live gold made darker until it is readable on the page (WCAG AA): the gold itself is only used as a surface and on
  * black. "line" and "night-muted" are see-through on the live page and solid here, as the colour one sees there.
- * Nothing is loaded from another site and no font file is here: the stacks name the live page's fonts first, then ones a
- * visitor already has.
+ * Nothing is loaded from another site. The live page's two fonts are files of ours, in fonts/ beside this file with their
+ * licences (SIL Open Font License). They hold the letters of Western Europe; for any other letter, such as a Czech or
+ * Polish one, the browser takes the next font in the stack.
  *
  * Tailwind 4 is here with the prefix zi (a class is written zi:flex). Only its theme and its utilities are loaded, never
  * the whole package: its base styles would restyle the store theme. The utilities are at the END of this file and in no
@@ -16,6 +17,27 @@
  * (a layered rule loses to any rule of the theme). Class names are only looked for in the folders named there.
  */
 @import 'tailwindcss/theme' layer(theme) prefix(zi);
+
+/*
+ * Named zi-, so that they never mix with the store theme's own Figtree. The address counts from this file, not from the
+ * page. When the page and this file come from two sites (the App Proxy), the browser takes a font only if the answer
+ * allows it (Access-Control-Allow-Origin); without that, a visitor sees the next font in the stack.
+ */
+@font-face {
+  font-family: zi-cormorant;
+  src: url('./fonts/cormorant-garamond.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: zi-figtree;
+  src: url('./fonts/figtree.woff2') format('woff2');
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+}
 
 /*
  * The names Tailwind and shadcn/ui know, pointed at the tokens below. "inline reference" writes no variable of its own,
@@ -75,8 +97,8 @@
   --zi-color-night-muted: #989590;
 
   /* type tokens */
-  --zi-font-body: Figtree, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --zi-font-display: 'Cormorant Garamond', 'Times New Roman', Georgia, serif;
+  --zi-font-body: zi-figtree, Figtree, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --zi-font-display: zi-cormorant, 'Cormorant Garamond', 'Times New Roman', Georgia, serif;
   --zi-text-xs: 0.75rem;
   --zi-text-sm: 0.875rem;
   --zi-text-base: 1rem;
@@ -353,7 +375,7 @@
   }
 
   .zi-sheet {
-    padding: var(--zi-space-6);
+    padding: var(--zi-space-5);
   }
 
   .zi-heading {
