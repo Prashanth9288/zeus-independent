@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,13 @@ def test_every_settings_example_loads(tmp_path: Path, page: str, number: int, bl
 def test_there_is_one_example_for_every_kind_of_source() -> None:
     shown = {re.search(r'^kind = "(\w+)"', block, re.M).group(1) for _, _, block in EXAMPLES}
     assert shown == set(sources.KINDS)
+
+
+def test_no_settings_file_uses_the_internet_archive() -> None:
+    """The owner's decision of 29 Dec 2026: team/evidence/A/2026-12-29_owner-answers.md."""
+    files = sorted((IMPORTERS / "configs").rglob("*.toml"))
+    assert files
+    assert [f.name for f in files if tomllib.loads(f.read_text(encoding="utf-8")).get("kind") == "wayback"] == []
 
 
 def test_every_command_in_the_guide_names_a_module_that_exists() -> None:

@@ -1,7 +1,8 @@
 # Importers contract (A-5.1)
 
-Writer: Person A. Reader: Person B (import preview, scheduler, market-note writer). **Proposed: built ahead on Person A's
-instruction and not yet agreed by the owner or Person B.** A change arrives only by a pull request from Person A.
+Writer: Person A. Reader: Person B (import preview, scheduler, market-note writer). **Agreed as a whole by the owner on
+29 Dec 2026 (issue 96); Person B agrees by approving the pull request that says so.** A change arrives only by a pull request
+from Person A.
 
 All commands run from `importers/` (`uv run --directory importers python -m ...`). Files under `data/` are git-ignored.
 
@@ -142,8 +143,8 @@ importers see it. `max_bytes` counts for the packed and the unpacked size. An an
 end, and one with something else after a part is an error.
 
 A `wayback` run asks the archive for a page only when the robots.txt of the brand's own site allows that page. No answer from
-that site counts as no. The Internet Archive's terms allow use for scholarship and research only, so no settings file may name
-this kind until the owner or counsel has said that this site's use fits them.
+that site counts as no. **The Internet Archive is not used** (the owner's decision, 29 Dec 2026; its terms allow scholarship and
+research only). The code of this kind stays, and no settings file may name it: `test_guide_examples.py` checks `configs/`.
 
 Numbers are stored in the unit of their key. 1 bar or 1 ATM is 10 m, and 1 day is 24 h. An unknown unit is refused and
 listed, and so is a value that gives two different measures (`41 x 47.2 mm`). In a millimetre field, a point or comma is
