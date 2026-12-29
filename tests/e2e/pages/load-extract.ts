@@ -6,7 +6,7 @@
  *   pnpm tsx tests/e2e/pages/load-extract.ts --dir <extract folder>
  *
  * The folder holds brands.jsonl, watches.jsonl, images.jsonl and market-notes.jsonl, one row a line, with the field
- * names of team/contracts/data-model.md (the shape proposed in team/contracts/importers.md). `pnpm test:int` erases the
+ * names of team/contracts/data-model.md (the shape described in team/contracts/importers.md). `pnpm test:int` erases the
  * database, so run this again after it.
  */
 import { randomBytes } from 'node:crypto'
