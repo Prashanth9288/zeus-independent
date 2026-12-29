@@ -15,8 +15,11 @@ const database = async () => {
   return getPayload({ config })
 }
 
-/** Far more than the latest rate of every currency needs: months of daily rows. */
-const NEWEST_ROWS = 500
+/**
+ * About three months of daily rows (29 currencies on each day the bank publishes), so that a rate nobody renewed, such as
+ * one the owner typed in, is still there to be shown as stale. The site keeps the answer for an hour (load-rates.ts).
+ */
+const NEWEST_ROWS = 2_000
 
 export const payloadStore: FxStore = {
   async read() {

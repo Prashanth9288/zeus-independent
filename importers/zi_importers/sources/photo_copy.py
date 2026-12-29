@@ -7,7 +7,8 @@ The first form writes ``data/photos/<brand>.jsonl`` (git-ignored), which ``src/s
 https address, a credit and a source link. Lines already there are kept as they are, so a permission a person has changed
 in the file stays changed. The second form adds one photo row to the catalogue for each copy the TypeScript command made in
 the store that ``--shop`` names (a dry run unless ``--apply``); copies in the dev store and in the live store are written to
-the same file, and a test-store address must never reach a real watch. Nothing is uploaded here.
+the same file, and a test-store address must never reach a real watch. So the database must already hold a photo of that
+store; for the very first ones the person says so with ``--first-from-this-store``. Nothing is uploaded here.
 """
 
 from __future__ import annotations
@@ -25,6 +26,9 @@ from zi_importers.common.url_safety import UnsafeUrl, check_url
 from zi_importers.migrate.normalize import write_jsonl
 
 __all__ = ["main", "photo_lines"]
+
+# One shop's own folder, as in src/domain/rules/image-link.ts.
+_STORE_FOLDER = re.compile(r"https://cdn\.shopify\.com(/s/files/[0-9]+(?:/[0-9]+){2,4}/)")
 
 
 def _read(path: Path) -> list[dict]:
@@ -59,6 +63,14 @@ def photo_lines(folder: Path) -> tuple[str, list[dict], int]:
     return brand, lines, left
 
 
+def store_folder(lines: list[dict]) -> str:
+    """The one shop's folder on cdn.shopify.com that all these copies lie in."""
+    found = {match.group(1) if (match := _STORE_FOLDER.match(str(line.get("url")))) else None for line in lines}
+    if len(found) != 1 or None in found:
+        raise ValueError("the copies do not all lie in the files of one store on cdn.shopify.com")
+    return found.pop()
+
+
 def record(lines: list[dict], client: PayloadClient, *, apply: bool) -> tuple[int, int, list[str]]:
     """Add the copies that have no row yet: (added, already there, watches that are not in the catalogue)."""
     added, there, unknown = 0, 0, []
@@ -85,6 +97,8 @@ def main(argv: list[str] | None = None, *, client: PayloadClient | None = None) 
     what.add_argument("--run", help="the folder of an import run")
     what.add_argument("--record", help="a <brand>.copied.jsonl written by the copy command")
     parser.add_argument("--shop", help="with --record: the store whose copies are recorded, as <name>.myshopify.com")
+    parser.add_argument("--first-from-this-store", action="store_true",
+                        help="with --record: the database holds no photo of this store yet, and it is the right database")
     parser.add_argument("--out", default="data/photos")
     parser.add_argument("--apply", action="store_true", help="with --record: really add the rows")
     args = parser.parse_args(argv)
@@ -101,7 +115,15 @@ def main(argv: list[str] | None = None, *, client: PayloadClient | None = None) 
                 shops = ", ".join(sorted({str(line.get("shop")) for line in copies}))
                 print(f"stopped: nothing in {args.record} was copied to {shop}; it holds copies in {shops}", file=sys.stderr)
                 return 1
-            added, there, unknown = record(mine, client or PayloadClient.from_env(), apply=args.apply)
+            client = client or PayloadClient.from_env()
+            # --shop says whose copies these are; which database is written is a setting on this computer. Photos that are
+            # already there show whether the two belong together: dev copies must not end up on the real site.
+            folder = store_folder(mine) if mine else ""
+            if mine and not args.first_from_this_store and not client.find("images", {"url": {"contains": folder}}):
+                print(f"stopped: the database behind {client.base_url} holds no photo of {shop} ({folder}) yet. "
+                      "If it is the right one, add --first-from-this-store", file=sys.stderr)
+                return 1
+            added, there, unknown = record(mine, client, apply=args.apply)
         except (OSError, ValueError, KeyError, PayloadError) as error:
             print(f"stopped: {error}", file=sys.stderr)
             return 1

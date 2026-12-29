@@ -300,6 +300,14 @@ describe('POST /api/save-alert', () => {
     expect(many).toEqual([201, 201, 429])
   })
 
+  it('stores one request when a visitor sends several at the same moment and only one is allowed', async () => {
+    // All of them pass the first look, before any has been counted; the second look stops the rest.
+    const { save, contacts } = setup({ limiter: createRateLimiter({ limit: 1, windowMs: 600_000 }) })
+    const answers = await Promise.all([1, 2, 3].map((n) => save({ ...valid, email: `burst${n}@example.test` })))
+    expect(answers.map((response) => response.status).sort()).toEqual([201, 429, 429])
+    expect(contacts).toHaveLength(1)
+  })
+
   it('a flood of junk is stopped too, before it reaches the database', async () => {
     const { save } = setup({ attemptLimiter: createRateLimiter({ limit: 2, windowMs: 600_000 }) })
     expect((await save({ junk: 1 })).status).toBe(400)

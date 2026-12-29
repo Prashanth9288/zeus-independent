@@ -103,7 +103,9 @@ def _matches(doc: dict, where: dict) -> bool:
                     return False
                 if operator == "exists" and (present and value not in (None, "")) != (wanted == "true"):
                     return False
-                if operator not in {"equals", "not_equals", "in", "not_in", "exists"}:
+                if operator == "contains" and not (present and wanted.lower() in _text(value).lower()):
+                    return False
+                if operator not in {"equals", "not_equals", "in", "not_in", "exists", "contains"}:
                     raise AssertionError(f"the fake does not know the operator {operator!r}")
     return True
 

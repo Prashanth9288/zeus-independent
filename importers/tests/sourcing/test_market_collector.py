@@ -180,9 +180,12 @@ def test_a_big_day_goes_in_several_deliveries_and_the_block_in_the_last():
     ("$12,000", 12000), ("US$12,000", 12000), ("12,000 USD", 12000), ("$12,000 or best offer", 12000),
     ("$12,000 CAD", None), ("$12,000 (AUD)", None), ("$12,000 Canadian", None), ("C$12,000 / 9,000 USD", None),
     ("$12,000 / \u20ac11,000", None), ("12,000 USD (HK$ 94,000)", None), ("$12,000CAD", None),
+    ("$240,000 Mexican pesos", None), ("$240,000 pesos", None), ("$12,000 / 1,000,000 rupees", None),
+    ("$12,000 or 86,000 yuan", None), ("$12,000 / TRY 420,000", None), ("$12,000 / TRY420,000", None),
+    ("$12,000 ENTRY PRICE", 12000), ("$12,000, ANY COUNTRY", 12000), ("$12,000, try me", 12000),
 ])
 def test_a_price_that_names_another_currency_is_not_in_dollars(text, amount):
-    # Issue 95, point 15.
+    # Issue 95, point 15; issue 142, point F4.
     assert collect._usd(text) == amount
 
 

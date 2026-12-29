@@ -2,6 +2,7 @@ import type { Access, CollectionConfig, FieldAccess } from 'payload'
 
 import { can } from '../access/roles'
 import { checkImageLink } from '../hooks/check-image-link'
+import { clearAgain } from '../server/photos/clear-again'
 import { canTakeDownPhotos } from '../server/photos/take-down'
 
 // The photos table (guide section 4.4, 6.3), finished by A-1.7: the link-check hook runs on save, and the two admin
@@ -41,8 +42,9 @@ export const Images: CollectionConfig = {
     },
   },
   access: { read: readers, create: writers, update: writers, delete: nobody },
-  // A new or changed link is saved only if Shopify answers it with an image; an unchanged link is not asked again.
-  hooks: { beforeChange: [checkImageLink] },
+  // A new or changed link is saved only if Shopify answers it with an image; an unchanged link is not asked again. A
+  // cleared photo that gets another picture or watch has to be cleared again.
+  hooks: { beforeChange: [checkImageLink, clearAgain] },
   fields: [
     { name: 'watch', type: 'relationship', relationTo: 'watches', required: true },
     { name: 'brand', type: 'relationship', relationTo: 'brands', required: true },
