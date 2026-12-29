@@ -411,7 +411,7 @@ export interface ImportRun {
   source?: (number | null) | Source;
   startedAt: string;
   finishedAt?: string | null;
-  status: 'running' | 'blocked' | 'failed' | 'pending_approval' | 'approved' | 'applied';
+  status: 'running' | 'blocked' | 'failed' | 'pending_approval' | 'approved' | 'applied' | 'rejected';
   diff?:
     | {
         [k: string]: unknown;
