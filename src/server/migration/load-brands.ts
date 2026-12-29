@@ -10,7 +10,8 @@ import type { Brand, Fact, User } from '../../payload-types'
  * A-1.12 (guide slice 13.1): loads the brands of brands.jsonl. A missing brand is created as a draft with its facts. A
  * brand that is already there is never changed, except that an empty sourceHandle, shopifyVisibility or shopifySource
  * is filled in where the access rules let the importer (never on a brand that has been active); what they do not is
- * listed for the owner. No status, badge, percentage, tier or other owner-only value is ever taken from the file.
+ * listed for the owner. No status, badge, percentage or other owner-only value is ever taken from the file. The tier is
+ * sent only with a new brand (issue 96): from then on it is the owner's.
  * The keys read are listed in team/contracts/shopify-copy.md section 7.
  */
 
@@ -22,6 +23,7 @@ const TEXT_FIELDS = [
   'founded',
   'founders',
   'ownership',
+  'tier',
   'story',
   'whyCollectible',
   'productionNote',

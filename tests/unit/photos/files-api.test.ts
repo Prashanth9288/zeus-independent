@@ -234,6 +234,9 @@ describe('waitForImage', () => {
     const sleeper = fakeSleep()
     const error = await failure(clientFor(fake, sleeper).waitForImage('gid://shopify/MediaImage/1001', { attempts: 4, delayMs: 10 }))
     expect(error.message).toMatch(/not ready/i)
+    // Issue 142, point F1: a slow store looks like this for every picture, so it is not this picture's own trouble. And
+    // the file may still finish, so it is never said that nothing was made.
+    expect(error).toMatchObject({ onlyThisPicture: false, nothingMade: false })
     expect(fake.ofKind('node')).toHaveLength(4)
     expect(sleeper.waits).toEqual([10, 10, 10])
   })

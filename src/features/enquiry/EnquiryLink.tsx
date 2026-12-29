@@ -16,12 +16,15 @@ export function EnquiryLink({
   event,
   brand,
   watch,
+  className,
   children,
 }: {
   href: string
   event: 'zi_enquiry' | 'zi_sell'
   brand?: string
   watch?: string
+  /** The look, from the caller (design-system classes); the link, the event and the click stay the same. */
+  className?: string
   children: ReactNode
 }) {
   const fire = () => {
@@ -40,6 +43,7 @@ export function EnquiryLink({
       href={href}
       target="_blank"
       rel="noopener noreferrer"
+      className={className}
       onClick={fire}
       onAuxClick={(e) => {
         if (e.button === 1) fire()

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 from source_kit import Fetch, settings
 
 from zi_importers import runner
+from zi_importers.common.http import Page
+from zi_importers.common.robots import RobotsDisallowed
 from zi_importers.sources import wayback
 
 OLD = "https://www.sample-atelier.example.com/old/one"
@@ -58,3 +61,21 @@ def test_an_address_the_archive_never_copied_is_listed(tmp_path):
 def test_the_source_row_is_the_archive_not_the_brand(tmp_path):
     brand = settings(tmp_path, "wayback", BODY, start=OLD)
     assert wayback.source_hosts(brand) == ("web.archive.org",)
+
+
+def test_the_archive_is_not_asked_for_a_page_the_brand_closed_to_robots(tmp_path):
+    # An archived copy is no way around a brand's robots.txt.
+    closed, asked = "https://www.sample-atelier.example.com/closed/two", []
+
+    def fetch(url, *, copy_of=None) -> Page:
+        if copy_of == closed:
+            raise RobotsDisallowed(closed)
+        asked.append((url, copy_of))
+        return archive()(url)
+
+    brand = settings(tmp_path, "wayback", BODY, start=OLD)
+    brand = dataclasses.replace(brand, start_urls=(closed, OLD))
+    found = wayback.collect(brand, fetch)
+    assert asked == [(CDX, OLD), (COPY, OLD)]
+    assert [item.url for item in found.items] == [COPY]
+    assert found.problems == [(closed, f"robots.txt disallows {closed}")]

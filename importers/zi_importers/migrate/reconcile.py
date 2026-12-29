@@ -18,7 +18,8 @@ Person B's file inside Person A's importers project. It reads Person A's modules
 - The export counts and the claims come from Person A's export folder (A-1.9: ``manifest.json``, ``metaobjects/``,
   ``theme/``) and normalised files (A-1.11: ``brands.jsonl``, ``records.jsonl``, ``exceptions.csv``). The export is also
   normalised again here by Person A's own ``normalise_export``, so "every claim in today's export is in exceptions.csv"
-  and "the D6 omissions equal the export" are compared with what the export itself gives.
+  and "the D6 omissions equal the export" are compared with what the export itself gives. The saved brand pages, which alone
+  show the badges and percentages, are read from ``pages/`` inside the export folder, so their hashes are checked too.
 - The snapshot counts come from ``zi_brand_watch_totals_2026-12-07.csv`` (``brand_handle``,
   ``total_watches_on_brand_page``), read only.
 - The database is read through the importer's system user (``PAYLOAD_SYSTEM_API_KEY``, ``ZI_SERVER_URL``) with
@@ -205,6 +206,7 @@ class Inputs:
     records: list[dict]  # records.jsonl
     exceptions: list[dict[str, str]]  # exceptions.csv
     today: list[dict]  # the rows Person A's normaliser gives for the same export now
+    has_pages: bool  # the export holds the saved brand pages
     snapshot: dict[str, int | None]
     exported_facts: int
     manifest_facts: int | None
@@ -251,8 +253,9 @@ def read_inputs(export: Path, normalised: Path, snapshot: Path, *, sha256: Path,
     if not isinstance(export_date, str) or re.fullmatch(r"\d{4}-\d{2}-\d{2}", export_date) is None:
         raise BadInput("manifest.json has no export_date of the form YYYY-MM-DD")
     _bases_file(manifest, export)
+    pages = export / "pages"
     try:
-        today = normalize.normalise_export(export).rows
+        today = normalize.normalise_export(export, pages=pages if pages.is_dir() else None).rows
     except (OSError, ValueError, RecursionError) as error:
         raise BadInput("the export cannot be normalised again") from error
     facts_file = export / "metaobjects" / f"{normalize_fact_type()}.jsonl"
@@ -274,6 +277,7 @@ def read_inputs(export: Path, normalised: Path, snapshot: Path, *, sha256: Path,
         records=_jsonl(normalised / "records.jsonl"),
         exceptions=exceptions,
         today=today,
+        has_pages=pages.is_dir(),
         snapshot=_snapshot(snapshot_rows),
         exported_facts=exported_facts,
         manifest_facts=manifest_facts if isinstance(manifest_facts, int) else None,
@@ -362,13 +366,6 @@ def _key(row: Mapping[str, Any]) -> tuple:
     return tuple((row.get(name) or "") for name in ("kind", "brand", "handle", "field", "wording"))
 
 
-def _claim_kinds(row: Mapping[str, Any]) -> set[str]:
-    kinds = {kind for kind, _ in claims.page_claims(row.get("wording") or "")}
-    if row.get("field") == "under_retail":
-        kinds.add("under_retail")
-    return kinds
-
-
 def reconcile(inputs: Inputs, db: Database) -> Report:
     # A brand is found by its Shopify handle (sourceHandle), then by its handle, as the loader finds it (load.py).
     brand_handle = {_id(b): _brand_key(b) for b in db.brands}
@@ -435,12 +432,12 @@ def reconcile(inputs: Inputs, db: Database) -> Report:
         _all_draft(db), _no_badge(db), _no_percentage(db), _holds(inputs, db), _claims_listed(inputs),
         _d6(inputs), _facts(inputs, db, brand_handle), _sources(db),
     ]
-    listed_claims = [r for r in inputs.exceptions if r["kind"] == "claim"]
+    listed_claims = Counter(row["field"] for row in inputs.exceptions if row["kind"] == "claim")
     totals = {
         "brands_copied": len(inputs.brands),
         "brands_database": len(db.brands),
-        "badges": sum(1 for r in listed_claims if "under_retail" in _claim_kinds(r)),
-        "percentages": sum(1 for r in listed_claims if "percentage" in _claim_kinds(r)),
+        "badges": listed_claims[claims.RETAIL_BADGE],
+        "percentages": listed_claims[claims.PERCENT_BELOW],
     }
     return Report(export_date=inputs.export_date, rows=rows, checks=checks, totals=totals)
 
@@ -504,7 +501,7 @@ def _holds(inputs: Inputs, db: Database) -> Check:
     excluded = {row.get("brand") for row in inputs.exceptions if row["kind"] == "excluded_brand"}
     not_copied = 0
     for row in inputs.exceptions:
-        if row["kind"] != "price_quote" or row["field"] != "description" or not row.get("handle"):
+        if row["kind"] != "claim" or row["field"] != claims.PRICE_IN_TEXT or not row.get("handle"):
             continue
         key = (row.get("brand"), row.get("handle"))
         if key in with_hold:
@@ -518,9 +515,11 @@ def _holds(inputs: Inputs, db: Database) -> Check:
 
 def _claims_listed(inputs: Inputs) -> Check:
     listed = {_key(row) for row in inputs.exceptions}
-    today = [row for row in inputs.today if row["kind"] in ("claim", "price_quote")]
+    today = [row for row in inputs.today if row["kind"] == "claim"]
     missing = [f"{row['kind']} {row.get('handle') or row.get('brand')} {row.get('field')}" for row in today
                if _key(row) not in listed]
+    if not inputs.has_pages and any(row["field"] in (claims.RETAIL_BADGE, claims.PERCENT_BELOW) for row in inputs.exceptions):
+        missing.append("badges or percentages of saved pages are listed, but the export has no pages/ folder to check them")
     return _check(CHECKS[4], missing, f"{len(today)} found in the export, all listed")
 
 

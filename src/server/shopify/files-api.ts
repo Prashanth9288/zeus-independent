@@ -255,10 +255,9 @@ export function createFilesClient(options: {
         }
         if (attempt < attempts) await sleep(delayMs)
       }
+      // Not onlyThisPicture: a store that is slow for everything looks exactly like this, one picture after another.
       throw new ShopifyFilesError(
         `The file was not ready after ${attempts} checks. It may still finish in Shopify; look in Files before trying again.`,
-        false,
-        true,
       )
     },
   }

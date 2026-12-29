@@ -10,7 +10,6 @@ from __future__ import annotations
 import html
 import json
 import re
-import zlib
 from urllib.parse import urlsplit
 
 from zi_importers.common.http import FetchError
@@ -26,21 +25,11 @@ _LINKS = {"match"}
 def check(links: dict, fields: dict, photos: dict) -> None:
     if set(links) - _LINKS or not links.get("match"):
         raise ValueError("[links] match must say which sitemap addresses are watch pages")
-    for selector in (*fields.values(), *([photos["selector"]] if "selector" in photos else [])):
-        selectors.compile_selector(selector)
+    html_pages.check_selectors(fields, photos)
 
 
 def source_hosts(brand) -> tuple[str, ...]:
     return brand.hosts
-
-
-def _unpack(body: bytes, limit: int) -> str:
-    if body[:2] == b"\x1f\x8b":
-        unpacked = zlib.decompressobj(wbits=31).decompress(body, limit + 1)
-        if len(unpacked) > limit:
-            raise ValueError("a sitemap unpacks too large")
-        body = unpacked
-    return body.decode("utf-8", "replace")
 
 
 def _products(node: object):
@@ -101,7 +90,7 @@ def collect(brand, fetch) -> Collected:
         page = read(url, required=url in brand.start_urls)
         if page is None:
             continue
-        text = _unpack(page.body, brand.max_bytes)
+        text = page.body.decode("utf-8", "replace")
         index = "<sitemapindex" in text
         for href in (html.unescape(found) for found in _LOC.findall(text)):
             link = allowed_link(page.url, href, brand.hosts)
@@ -128,13 +117,15 @@ def collect(brand, fetch) -> Collected:
             usable = text_value(name, value)
             if usable is not None:
                 data[name] = usable
-        mapped = html_pages.read_fields(brand, tree)
+        mapped, left_out = html_pages.read_fields(brand, tree)
         data.update({name: value for name, value in mapped.items() if name in brand.fields})
+        for name in left_out:
+            data.pop(name, None)
         if "title" not in data and "reference" not in data:
             result.problems.append((url, "nothing readable on the page (it may need JavaScript)"))
             result.complete = False
             continue
         photos = [link for href in _listed_images(product.get("image")) if (link := public_link(page.url, href))]
         photos += [link for link in html_pages.read_photos(brand, tree, page.url) if link not in photos]
-        result.items.append(Item(data=data, url=url, photos=photos))
+        result.items.append(Item(data=data, url=url, photos=photos, left_out=left_out))
     return result
