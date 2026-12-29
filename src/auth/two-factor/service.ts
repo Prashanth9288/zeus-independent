@@ -8,6 +8,7 @@ import {
   type PayloadRequest,
 } from 'payload'
 
+import { passwordMatches } from './password'
 import { consumeRecoveryCode, generateRecoveryCodes, hashRecoveryCode } from './recovery'
 import { isTwoFactorOn, readLoginCode } from './switch'
 import { generateTotpSecret, otpauthUri, verifyTotp } from './totp'
@@ -21,6 +22,8 @@ type Id = number | string
 type Stored = {
   id: Id
   email?: string
+  hash?: string | null
+  salt?: string | null
   role?: string
   twoFactorEnabled?: boolean | null
   twoFactorSecret?: string | null
@@ -180,10 +183,12 @@ const PASSED = 'ziTwoFactorPassed'
  * The check at login and at password reset (a beforeOperation hook on users). Payload runs it before it checks the
  * password and before it opens the login's transaction, and Payload later writes the whole account row back from a
  * copy it read at the start of the login; so the code is checked and used up here, before any of that, and a wrong
- * code is refused before anything is written. Does nothing while the switch is off. With it on, a person must send a
- * valid authenticator code (twoFactorCode) or an unused recovery code (recoveryCode); a person who has not set it up
- * cannot sign in (or reset their password). A wrong code counts as a failed login; nothing is tried while the account
- * is locked (Payload then refuses it as locked). The importer (system) never signs in with a password.
+ * code is refused before anything is written. Does nothing while the switch is off. With it on, at login the password
+ * is checked first: a wrong one is left to Payload's usual refusal, so the answer says nothing about two-factor. Then a
+ * person must send a valid authenticator code (twoFactorCode) or an unused recovery code (recoveryCode); a person who
+ * has not set it up cannot sign in (or reset their password). A wrong code counts as a failed login; nothing is tried
+ * while the account is locked (Payload then refuses it as locked). The importer (system) never signs in with a
+ * password.
  */
 export const twoFactorBeforeOperation: CollectionBeforeOperationHook = async ({ args, operation, req }) => {
   if (!isTwoFactorOn() || (operation !== 'login' && operation !== 'resetPassword')) return args
@@ -206,6 +211,10 @@ export const twoFactorBeforeOperation: CollectionBeforeOperationHook = async ({ 
   // An unknown account or the importer: Payload refuses it as usual (nothing here tells whether an account exists).
   const user = found as Stored | null
   if (!user || user.role === 'system' || isLocked(user, now)) return args
+  // A wrong password (B-1.16 finding 5): Payload refuses it with its usual answer and counts it, the same answer as for
+  // an unknown email, so nothing tells a stranger which accounts have two-factor set up; no code is checked or used.
+  // (A password reset proves itself with the emailed token instead.)
+  if (operation === 'login' && !(await passwordMatches(user, data.password))) return args
   if (!user.twoFactorEnabled || !secretOf(payload, user.twoFactorSecret)) {
     throw new APIError('Two-factor login is on and this account has not set it up yet. Ask the owner.', 401)
   }
