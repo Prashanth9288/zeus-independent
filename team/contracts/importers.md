@@ -28,12 +28,20 @@ whose `url` is on the same host. Its `dailyLimit` caps the run.
 | `pending_approval` | there is a difference; a person reads it and sets the row to `approved` |
 | `approved` | set by a person only; the importer never sets it |
 | `blocked` | the site showed a bot or human check: the brand needs owner-supplied data |
-| `failed` | the run or the write did not finish |
+| `failed` | the run or the write did not finish, for any reason, or no usable watch was found |
 
 `--apply-run` writes only a row whose status is `approved`, only when the run's `records.jsonl` is unchanged, and only when
 the difference computed now equals the stored one; otherwise the row goes back to `pending_approval` with the new
-difference. The table itself does not stop another account from setting `approved`, so approval is a person's job in the
-admin.
+difference.
+
+**Who does what (issue 105):** a person approves and the importer writes. The admin cannot write a run: its `diff` names a new
+watch only by its handle, and the data is in `records.jsonl` on the computer that ran the importer. Only the owner or an editor
+can set `approved`, only on a run that is `pending_approval`, and only through the import preview, which checks that the
+difference on the screen is still the stored one. An approved run's `diff` cannot change while it stays approved.
+
+A seventh status `rejected`, for a run a person said no to, is accepted: Person B adds it with a migration. Only a person sets
+it. The importer never does and writes only `approved` runs; the alerts (A-5.7) speak of `failed`, `blocked` and `running` only,
+and the monthly check does not read earlier runs.
 
 `startedAt` is read from the clock when a brand's run starts, and `finishedAt` when it ends. When an approved run is
 written, `finishedAt` is the end of that write.
@@ -116,19 +124,36 @@ or a block check. A brand's own prose (`description`, `subtitle`), claims and se
 
 | `kind` | `[fields]` values | `[links]` | The `sources` row's host |
 |---|---|---|---|
-| `html_pages` | CSS selectors | `product`, `next` (leave out when `start_urls` are product pages) | the brand's |
-| `wayback` | CSS selectors | none; `start_urls` are the old pages' own addresses | `web.archive.org` |
+| `html_pages` | CSS selectors or labels | `product`, `next` (leave out when `start_urls` are product pages) | the brand's |
+| `wayback` | CSS selectors or labels | none; `start_urls` are the old pages' own addresses | `web.archive.org` |
 | `csv` | column headings (optional) | none | not checked |
-| `html_sitemap` | CSS selectors, only for what the page's JSON-LD leaves out | `match` (part of a watch page's path) | the brand's |
+| `html_sitemap` | CSS selectors or labels, only for what the page's JSON-LD leaves out | `match` (part of a watch page's path) | the brand's |
 | `products_json` | JSON paths (`variants.0.sku`) | `only_path` with `only_value`, to keep one product type | the shop's |
 | `json_endpoint` | JSON paths | `items` (required), `url`, `next` | the brand's |
+
+A label (`"label: Water resistance | Water depth"`) reads a fact by the words printed beside it. When one page gives different
+values for a label, the field is left out and listed as a `dropped_value` row whose `value` holds what the page says.
+The same happens when a text beside the label is not a fact: over 80 characters, or a sentence. Of such a text only the length
+is listed, never its words. Any other field keeps two lines of a page as two words.
+
+An answer that arrives packed (gzip) is unpacked by the shared fetcher before the block check, the robots.txt reader and the
+importers see it. `max_bytes` counts for the packed and the unpacked size. An answer in several packed parts is read to its
+end, and one with something else after a part is an error.
+
+A `wayback` run asks the archive for a page only when the robots.txt of the brand's own site allows that page. No answer from
+that site counts as no. The Internet Archive's terms allow use for scholarship and research only, so no settings file may name
+this kind until the owner or counsel has said that this site's use fits them.
 
 Numbers are stored in the unit of their key. 1 bar or 1 ATM is 10 m, and 1 day is 24 h. An unknown unit is refused and
 listed, and so is a value that gives two different measures (`41 x 47.2 mm`). In a millimetre field, a point or comma is
 always the decimal mark. Examples: `10 bar` is 100, `8 days` is 192, `11.925 mm` is 11.925 and `40,5 mm` is 40.5.
 
-`products_json` refuses any price: a shop's price is an offer, not evidence. A `csv` or `wayback` run never reports anything `missing`. Archive photos of a watch marked discontinued are
-`public_credited`; every other imported photo is `not_cleared`.
+`products_json` refuses any price: a shop's price is an offer, not evidence. A `csv` or `wayback` run never reports anything
+`missing`.
+
+**Photo permission.** In `photos.jsonl`, archive photos of a watch marked discontinued are `public_credited` and every other
+photo is `not_cleared`; that decides what may be copied to Shopify Files (section 7). In the database every photo the importer
+adds is `not_cleared` until the owner clears it (issue 120).
 
 ## 6. Monthly change check (A-5.10)
 
@@ -153,9 +178,12 @@ Made-up brands (example.com hosts) are skipped on a live run. Exit `0`, `1` a br
    never copied again until a person has looked and taken its line out. The command says so each time and exits `1`.
    A picture that was already copied to this store is not uploaded again for another watch: that watch gets its own line with
    the same `url` and `fileId`. A picture that Shopify cannot take is listed and skipped; three failures in a row of any
-   other kind (the token, the connection, the store) stop the command.
+   other kind (the token, the connection, the store, a picture that is not ready in time) stop the command.
 3. `python -m zi_importers.sources.photo_copy --record data/photos/<brand>.copied.jsonl --shop <name>.myshopify.com [--apply]`
-   adds one `images` row per copy to its watch, skipping rows already there and every copy made in another store.
+   adds one `images` row per copy to its watch, skipping rows already there and every copy made in another store. The copies
+   must lie in one store's folder on cdn.shopify.com, and the database must already hold a photo from that folder; if it
+   holds none, the command stops and names the database, and `--first-from-this-store` says it is the right one. Each new row
+   is `not_cleared` until the owner clears it in the admin, whatever `permission` the line has.
 
 ## Spot check of the loaded rows (A-1.15)
 

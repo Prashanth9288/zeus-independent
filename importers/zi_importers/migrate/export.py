@@ -55,7 +55,7 @@ THEME_FILE_BATCH = 20
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _DATA_SNIPPET = re.compile(r"snippets/zi-data-[A-Za-z0-9._-]+\.liquid")
 # One file of one theme folder: no path climbing, no hidden file, no "..".
-_THEME_FILE = re.compile(r"(?:sections|snippets|templates|layout|config|assets|locales)/[A-Za-z0-9][A-Za-z0-9._-]*")
+THEME_FILE = re.compile(r"(?:sections|snippets|templates|layout|config|assets|locales)/[A-Za-z0-9][A-Za-z0-9._-]*")
 _ZI_TYPE = re.compile(r"zi_[a-z0-9_]+")
 
 LIVE_THEME = "query ZiLiveTheme { themes(first: 1, roles: [MAIN]) { nodes { id name role } } }"
@@ -90,7 +90,7 @@ METAOBJECT_TYPES = """query ZiMetaobjectTypes($cursor: String) {
 
 METAOBJECTS = """query ZiMetaobjects($type: String!, $cursor: String) {
   metaobjects(type: $type, first: 100, after: $cursor) {
-    nodes { id handle type updatedAt fields { key value type } }
+    nodes { id handle type updatedAt capabilities { publishable { status } } fields { key value type } }
     pageInfo { hasNextPage endCursor }
   }
 }"""
@@ -120,7 +120,7 @@ def run_export(
     """Read the live store and write ``out_root/<day>/``. See the module text for what is written."""
     if not isinstance(day, str) or _DAY.fullmatch(day) is None or not _is_calendar_day(day):
         raise ExportError("the date must be a calendar day written YYYY-MM-DD")
-    if not isinstance(bases_file, str) or _THEME_FILE.fullmatch(bases_file) is None or ".." in bases_file:
+    if not isinstance(bases_file, str) or THEME_FILE.fullmatch(bases_file) is None or ".." in bases_file:
         raise ExportError("the bases file must be one plain file of the theme, such as sections/zi-brand.liquid")
     out_root = Path(out_root)
     final = out_root / day

@@ -65,7 +65,8 @@ export async function getRates(): Promise<Rate[]> // one Rate per currency: the 
   AP-21). It writes units for one euro; we store units for one US dollar, so every figure is worked out. The bank asks
   to be named as the source and that a worked-out figure is said to be one: the line under a converted price does both
   and calls the price approximate. The bank publishes around 16:00 Central European Time on working days, so at a
-  weekend the date stays Friday's and the rate is not stale.
+  weekend the date stays Friday's and the rate is not stale. An answer more than five days old is not stored (issue 142):
+  the source is stuck, so the job reports its rates as stale.
 - `OFFERED_CURRENCIES` (`@/domain/currency`) is the fixed list of every currency a visitor may be offered, US dollars
   first. `offeredRates()` keeps only these; Person B's enquiry click accepts the same list.
 
@@ -154,7 +155,8 @@ below only prints the record. **Nothing in A-2.6 has touched a real store:** its
 - **Which store.** `resolveWriteTarget(request, env)` (`@/server/photos/write-guard`) decides, from the settings and the
   flags, and refuses with a coded `WriteRefused` (`bad-brand`, `dev-shop-missing`, `bad-dev-shop`, `dev-is-live`,
   `live-not-allowed`, `bad-allow-list`, `live-shop-missing`, `bad-live-shop`, `token-missing`). By default it can reach the
-  **dev store only** (`SHOPIFY_DEV_SHOP` + `SHOPIFY_DEV_WRITE_TOKEN`). The live store (`SHOPIFY_SHOP` +
+  **dev store only** (`SHOPIFY_DEV_SHOP` + `SHOPIFY_DEV_WRITE_TOKEN`), and `SHOPIFY_SHOP` must name the live store on a dev
+  run too, so that the two can be told apart (issue 142). The live store (`SHOPIFY_SHOP` +
   `SHOPIFY_LIVE_WRITE_TOKEN`) needs the `--live` flag **and** the brand's own entry in `src/server/photos/live-allow-list.ts`
   (one entry per owner yes, AP-41; empty today; no wildcard). Without `--apply` a run is a dry run: it is guarded the same
   way, is handed no token and sends nothing.
@@ -253,8 +255,8 @@ link is new or changed), so a photo whose link has died can still be taken down.
 | Reply 503 | the upload settings are missing or wrong on this server; the message names the setting, never its value |
 | Reply 500 | a fault; the reason is never in the reply |
 
-It writes to the **dev store only** (`SHOPIFY_DEV_SHOP`, `SHOPIFY_DEV_WRITE_TOKEN`), whatever the form or the settings
-say. The 9 MB limit is under the 10 MB of a body that Next.js keeps behind the request guard. Every reply is JSON with
+It writes to the **dev store only** (`SHOPIFY_DEV_SHOP`, `SHOPIFY_DEV_WRITE_TOKEN`; `SHOPIFY_SHOP` must be set too),
+whatever the form or the settings say. The 9 MB limit is under the 10 MB of a body that Next.js keeps behind the request guard. Every reply is JSON with
 `cache-control: no-store`.
 
 ### Activate a brand: `POST /api/activation` (A-1.13)
@@ -327,6 +329,8 @@ Stand-in from A-1.3 (`src/collections/Images.ts`), finished by A-1.7. Person B's
   `not_cleared`, whatever was sent. An editor may take a photo down or set it back to `not_cleared`; the importer's account
   may only do the second. Once a photo is `removed_on_request`, only the owner changes its state. A refused value is
   dropped without an error and the stored state stays, so a caller that must know reads the saved record.
+- **A cleared photo that changes is not cleared any more** (issue 142): when anyone but the owner changes the `url` or the
+  `watch` of a photo that is `cleared` or `public_credited`, the save sets it back to `not_cleared`.
 - Pixels are never stored: only the link, the credit and the permission state.
 - `relationTo` is cast once in the file because `payload-types.ts` does not know `watches` and `brands` until B-1.3
   regenerates it; A-1.7 removes the cast.

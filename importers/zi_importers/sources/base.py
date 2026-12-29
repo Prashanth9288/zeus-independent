@@ -39,6 +39,7 @@ class Item:
     photos: list[str] = field(default_factory=list)
     credit: str | None = None  # None: the credit of the settings file
     permission: str = "not_cleared"
+    left_out: dict[str, tuple[str, str]] = field(default_factory=dict)  # fields the page is not clear about: (value, reason)
 
 
 @dataclass

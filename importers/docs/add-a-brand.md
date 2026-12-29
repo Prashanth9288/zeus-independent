@@ -66,6 +66,7 @@ match = "/watches/"
 
 [fields]
 case_diameter_mm = ".size"
+water_resistance_m = "label: Water resistance"   # a fact marked with words only: see Labels below
 ```
 
 ### products_json
@@ -159,6 +160,20 @@ never copied.
 Descendants separated by spaces. Each part is a tag, or any of `.class`, `#id`, `[attr]`, `[attr="value"]`, or a tag with
 them (`h1`, `.ref`, `a.product`). A trailing `@name` reads that attribute instead of the text. Nothing else (`>`,
 `:nth-child`) is supported.
+
+### Labels
+
+Many sites mark their facts with words only. In `[fields]` of an `html_pages`, `html_sitemap` or `wayback` source, name the label
+as the page prints it, with `|` between spellings: `case_diameter_mm = "label: Diameter | Case size"`.
+
+It reads a line `Water resistance: 50 m`, and an element that holds just the label with the value in the element after it
+(a table row, for example). Capitals, hyphens and a colon at the end do not matter.
+
+When a page gives **different** values for one label, usually because it describes several versions of a watch, the field is
+left out and listed in `exceptions.csv` (`the page gives different values for this`). Nothing is guessed.
+
+A sitemap often lists pages that are no watches, such as a whole collection. Give `title` a selector that only a watch page
+has (`body.watch-page h1`): the others are then listed as `unreadable_page` and make no record.
 
 ## 3. Try it on saved pages (20 minutes)
 
