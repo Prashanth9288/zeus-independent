@@ -303,6 +303,21 @@ def test_a_price_quote_whose_copied_record_lost_its_hold_fails(made):
     assert "| FAIL |" in line and "sample-atelier-one quotes a price, but its copied record has no hold" in line
 
 
+def test_a_price_quote_under_its_first_name_fails_instead_of_counting_no_holds(made):
+    """A normalised folder made before issue 96: its price quotes are not found, so the claims check must say so."""
+    tmp_path, export, cleaned = made
+    rows = list(csv.DictReader((cleaned / "exceptions.csv").open(encoding="utf-8", newline="")))
+    quotes = [row for row in rows if row["field"] == claims.PRICE_IN_TEXT and row["handle"] == "sample-atelier-one"]
+    assert len(quotes) == 1
+    quotes[0]["kind"], quotes[0]["field"] = "price_quote", "description"
+    claims.write_exceptions(cleaned / "exceptions.csv", [{**row, "watch_count": int(row["watch_count"]) if row["watch_count"] else None}
+                                                          for row in rows])
+    code, text = run(tmp_path, export, cleaned, database(cleaned))
+    assert code == 1
+    line = check_line(text, "Every claim in the export is in exceptions.csv")
+    assert "| FAIL |" in line and "sample-atelier-one price_in_text" in line.replace("\\", "")
+
+
 def test_a_badge_on_a_saved_page_that_is_missing_from_exceptions_csv_fails(made):
     tmp_path, export, cleaned = made
     text = (cleaned / "exceptions.csv").read_text(encoding="utf-8")
