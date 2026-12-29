@@ -53,6 +53,7 @@ staging value is never mixed up with a production one.
 | `ZI_TWO_FACTOR` | Empty at first; `on` after step 9 (AP-20). |
 | `RESEND_API_KEY`, `ZI_EMAIL_FROM_ADDRESS`, `ZI_EMAIL_FROM_NAME` | Only if the owner wants password-reset email on staging (AP-20). Empty: no email is sent. |
 | `NEXT_PUBLIC_GA4_MEASUREMENT_ID` | Empty on staging (nothing is sent to analytics). |
+| `SHOPIFY_DEV_SHOP`, `SHOPIFY_DEV_WRITE_TOKEN`, `SHOPIFY_SHOP` | Only to try the admin's photo upload on staging (AP-19). The first two are the dev store's; `SHOPIFY_SHOP` is the live store's name and no key, so that the upload can refuse it (issue 142). Without all three the upload answers 503. |
 
 Left **empty or absent** on staging: `SHOPIFY_LIVE_WRITE_TOKEN`, `SHOPIFY_APP_PROXY_SECRET` (and `_PREVIOUS`),
 `ZI_LEADS_SHOPIFY`, `SHOPIFY_LEADS_CUSTOMER_TOKEN`, `ZI_LEAD_RETENTION*`, `ZI_QUOTE_FORM`, `ZI_QUOTE_RETENTION*`,
