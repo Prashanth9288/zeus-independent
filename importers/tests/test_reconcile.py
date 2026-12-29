@@ -285,6 +285,18 @@ def test_a_price_quote_watch_without_its_hold_fails(made):
     assert "| FAIL |" in line and "sample-atelier-one" in line
 
 
+def test_a_price_quote_whose_copied_record_lost_its_hold_fails(made):
+    tmp_path, export, cleaned = made
+    records = read_jsonl(cleaned / "records.jsonl")
+    for record in records:
+        record["hold_reasons"] = []
+    (cleaned / "records.jsonl").write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+    code, text = run(tmp_path, export, cleaned, database(cleaned))
+    assert code == 1
+    line = check_line(text, "Every price-quote watch has its hold")
+    assert "| FAIL |" in line and "sample-atelier-one quotes a price, but its copied record has no hold" in line
+
+
 def test_a_claim_missing_from_exceptions_csv_fails(made):
     tmp_path, export, cleaned = made
     rows = list(csv.DictReader((cleaned / "exceptions.csv").open(encoding="utf-8", newline="")))
@@ -518,7 +530,7 @@ def test_a_duplicate_that_quotes_a_price_needs_no_hold(tmp_path):
     }, gid="gid://shopify/Metaobject/dup"))
     cleaned = normalise(export, tmp_path)
     code, text = run(tmp_path, export, cleaned, database(cleaned), counts={**CLEAN_SNAPSHOT, "sample-atelier": 3})
-    assert f"| {reconcile.CHECKS[3]} | PASS |" in text, text
+    assert f"| {reconcile.CHECKS[3]} | PASS | 1 held, 1 not copied |" in text, text
     assert "1 duplicate: another watch already has this handle" in row_of(text, "sample-atelier")[8]
     assert code == 0, text
 

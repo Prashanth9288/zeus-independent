@@ -11,6 +11,7 @@ The rules (guide A-1.10):
   by a person shows: a watch edited here, or one typed in by hand, is a conflict and is not written.
 - Only the owner can change a hold on a watch that exists, so a record that carries a hold and another description than the
   stored one is a conflict. A hold the owner cleared never comes back, and stops no other change.
+  A hold the stored watch does not have is listed for the owner on every run.
 - A watch missing from the file is reported and never deleted. Nothing is ever deleted.
 - ``importedAt`` is filled in last, when the watch and all its rows are there. A watch with ``importHash`` and without it is
   half loaded, and the next run finishes it.
@@ -159,6 +160,8 @@ class Plan:
     missing: list[str] = field(default_factory=list)
     rows_differ: list[dict] = field(default_factory=list)
     rejected: list[dict] = field(default_factory=list)
+    # Watches whose record carries a hold that the stored watch does not have: cleared by the owner, or found only now.
+    holds: list[str] = field(default_factory=list)
     # Record handle -> the handle of the watch already here that it was matched with, where the two differ; None when it is
     # not certain which watch it is. Not part of the difference a person approves.
     belongs_to: dict[str, str | None] = field(default_factory=dict)
@@ -325,6 +328,8 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
         changes = update_data(data, doc)
         if write.collection:
             changes["watchCollection"] = None
+        if "description" not in changes and set(data.get("holdReasons") or []) - set(doc.get("holdReasons") or []):
+            plan.holds.append(handle)
         if data.get("holdReasons") and "description" in changes:
             reason = "the record carries a hold and another description; only the owner can set a hold here"
         elif changes and (not doc.get("importHash") or content_hash(doc) != doc["importHash"]):
@@ -438,6 +443,8 @@ def _lines(plan: Plan, report: ApplyReport | None) -> list[str]:
     if any(write.children.get("images") for write in (*plan.create, *plan.update, *plan.complete)):
         lines.append("Each new photo is not_cleared until the owner clears it in the admin")
     lines.extend(f"  conflict {c['handle']}: {c['reason']} ({', '.join(c['fields'])})" for c in plan.conflicts)
+    lines.extend(f"  hold to look at: {handle}: its description quotes a price and it has no hold here. The owner cleared it, "
+                 "or it is found only now" for handle in plan.holds)
     lines.extend(f"  missing from the file: {handle}" for handle in plan.missing)
     lines.extend(f"  rejected {r['handle']}: {r['reason']}" for r in plan.rejected)
     if report:
