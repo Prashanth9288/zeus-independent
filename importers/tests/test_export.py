@@ -73,6 +73,11 @@ def test_every_zi_metaobject_type_is_written_one_record_per_line_and_other_types
     assert {f["key"] for f in watch["fields"]} == {"title", "reference", "brand"}
 
 
+def test_every_record_is_asked_whether_it_is_published():
+    """Issue 96, part 2: without the question every record would arrive as "unknown"."""
+    assert "capabilities { publishable { status } }" in export.METAOBJECTS
+
+
 def test_the_brand_fact_records_are_the_zi_fact_metaobjects_and_the_manifest_says_where(tmp_path):
     run(tmp_path)
     manifest = json.loads((tmp_path / "export" / DAY / "manifest.json").read_text(encoding="utf-8"))
