@@ -1,0 +1,56 @@
+{
+  "ok": true,
+  "date": "2026-12-01",
+  "blocked": false,
+  "exhausted": [],
+  "items": [
+    {
+      "watchId": 1,
+      "watch": "sa-one",
+      "brand": "sample-atelier",
+      "reference": "SA-1",
+      "modelKey": null,
+      "due": "new"
+    },
+    {
+      "watchId": 2,
+      "watch": "sa-two",
+      "brand": "sample-atelier",
+      "reference": "SA-2",
+      "modelKey": null,
+      "due": "retail"
+    },
+    {
+      "watchId": 3,
+      "watch": "sa-three",
+      "brand": "sample-atelier",
+      "reference": "SA-3",
+      "modelKey": null,
+      "due": "market"
+    },
+    {
+      "watchId": 4,
+      "watch": "model-one",
+      "brand": "f-p-journe",
+      "reference": null,
+      "modelKey": "line--chronometre-bleu",
+      "due": "new"
+    },
+    {
+      "watchId": 5,
+      "watch": "sa-four",
+      "brand": "sample-atelier",
+      "reference": "SA-4",
+      "modelKey": null,
+      "due": "new"
+    },
+    {
+      "watchId": 6,
+      "watch": "sa-late",
+      "brand": "sample-atelier",
+      "reference": "SA-1",
+      "modelKey": null,
+      "due": "new"
+    }
+  ]
+}

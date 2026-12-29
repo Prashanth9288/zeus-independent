@@ -15,20 +15,31 @@ import type { MetadataRoute } from 'next'
 import { isValidHandle } from '@/domain/rules/handle'
 import type { SitemapEntries } from '@/server/queries'
 
-import { addressOf, indexingOn } from './head'
+import { addressOf, indexingOn, languagesOf } from './head'
+import { allLanguages } from './languages'
 import { brandPath, hubPath, watchPath } from './paths'
 import type { HeadOptions } from './site'
 
-type Entry = { url: string; lastModified?: string }
+type Entry = { url: string; lastModified?: string; alternates?: { languages: Record<string, string> } }
 
 const validDate = (value: string): string | undefined => (Number.isNaN(Date.parse(value)) ? undefined : value)
 
 export function buildSitemap(entries: SitemapEntries, options: HeadOptions): MetadataRoute.Sitemap {
   if (!indexingOn(options)) return []
 
+  // A hub or brand page is listed once for each language, each naming all of them (A-6.8).
+  const inEveryLanguage = (path: (language: string) => string, lastModified: string | undefined): Entry[] => {
+    const languages = languagesOf((code) => addressOf(options, path(code)))
+    return allLanguages().map(({ code }) => ({
+      url: addressOf(options, path(code)),
+      lastModified,
+      ...(languages ? { alternates: { languages } } : {}),
+    }))
+  }
+
   const brands: Entry[] = entries.brands
     .filter((brand) => isValidHandle(brand.handle))
-    .map((brand) => ({ url: addressOf(options, brandPath(brand.handle)), lastModified: validDate(brand.updatedAt) }))
+    .flatMap((brand) => inEveryLanguage((code) => brandPath(brand.handle, code), validDate(brand.updatedAt)))
   const watches: Entry[] = entries.watches
     .filter((watch) => isValidHandle(watch.brandHandle) && isValidHandle(watch.handle))
     .map((watch) => ({
@@ -39,9 +50,9 @@ export function buildSitemap(entries: SitemapEntries, options: HeadOptions): Met
   // The hub changes whenever anything under it does, so it carries the newest date of them all.
   const dates = [...brands, ...watches].flatMap((entry) => (entry.lastModified ? [entry.lastModified] : []))
   const newest = dates.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1)
-  const hub: Entry = { url: addressOf(options, hubPath()), lastModified: newest }
+  const hubs = inEveryLanguage((code) => hubPath(code), newest)
 
-  return [hub, ...brands, ...watches].map(({ url, lastModified }) => (lastModified ? { url, lastModified } : { url }))
+  return [...hubs, ...brands, ...watches].map(({ lastModified, ...entry }) => (lastModified ? { ...entry, lastModified } : entry))
 }
 
 export function buildRobots(options: HeadOptions): MetadataRoute.Robots {

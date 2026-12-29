@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-01",
+  "lines": [
+    {
+      "watch": "sa-one",
+      "listings": [
+        {
+          "reference": "SA-1",
+          "modelKey": null,
+          "priceUsd": 12500,
+          "shownRetailUsd": 9000,
+          "url": "https://www.everywatch.example.com/listing/1",
+          "seenOn": "2026-12-01"
+        },
+        {
+          "reference": "SA-1",
+          "modelKey": null,
+          "priceUsd": 13900,
+          "shownRetailUsd": null,
+          "url": "https://www.everywatch.example.com/listing/2",
+          "seenOn": "2026-12-01"
+        }
+      ]
+    },
+    {
+      "watch": "sa-two",
+      "listings": []
+    },
+    {
+      "watch": "model-one",
+      "listings": [
+        {
+          "reference": "Chronomètre Bleu 38",
+          "modelKey": "line--chronometre-bleu",
+          "priceUsd": 70000,
+          "shownRetailUsd": null,
+          "url": "https://www.everywatch.example.com/listing/7",
+          "seenOn": "2026-12-01"
+        },
+        {
+          "reference": "Octa Sport",
+          "modelKey": null,
+          "priceUsd": 60000,
+          "shownRetailUsd": null,
+          "url": "https://www.everywatch.example.com/listing/8",
+          "seenOn": "2026-12-01"
+        }
+      ]
+    }
+  ],
+  "blocked": {
+    "watch": "sa-four",
+    "reason": "human_check"
+  }
+}

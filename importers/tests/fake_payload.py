@@ -103,7 +103,9 @@ def _matches(doc: dict, where: dict) -> bool:
                     return False
                 if operator == "exists" and (present and value not in (None, "")) != (wanted == "true"):
                     return False
-                if operator not in {"equals", "not_equals", "in", "not_in", "exists"}:
+                if operator == "contains" and not (present and wanted.lower() in _text(value).lower()):
+                    return False
+                if operator not in {"equals", "not_equals", "in", "not_in", "exists", "contains"}:
                     raise AssertionError(f"the fake does not know the operator {operator!r}")
     return True
 
@@ -118,6 +120,8 @@ class FakePayload:
         self.requests: list[PayloadRequest] = []
         self.script: list[Drop | Reply] = []
         self._next_id: dict[str, int] = {}
+        # The site's own routes ("market/queue"): the sent object in, (status, answer) out.
+        self.routes: dict[str, Callable[[dict], tuple[int, object]]] = {}
 
     # --- seeding and reading back ---------------------------------------------------------------------------------
 
@@ -154,6 +158,9 @@ class FakePayload:
             return self._json(401, {"errors": [{"message": "You are not allowed to perform this action."}]})
 
         split = urlsplit(request.url)
+        route = self.routes.get(split.path.removeprefix("/api/"))
+        if route is not None and request.method == "POST":
+            return self._json(*route(json.loads(request.body or b"{}")))
         match = re.fullmatch(r"/api/([A-Za-z][A-Za-z0-9_-]*)(?:/([A-Za-z0-9_-]+))?", split.path)
         if not match:
             return self._json(404, {"errors": [{"message": "Not Found"}]})

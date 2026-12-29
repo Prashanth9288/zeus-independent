@@ -1,7 +1,9 @@
-import type { Access, CollectionConfig } from 'payload'
+import type { Access, CollectionConfig, FieldAccess } from 'payload'
 
 import { can } from '../access/roles'
 import { checkImageLink } from '../hooks/check-image-link'
+import { clearAgain } from '../server/photos/clear-again'
+import { canTakeDownPhotos } from '../server/photos/take-down'
 
 // The photos table (guide section 4.4, 6.3), finished by A-1.7: the link-check hook runs on save, and the two admin
 // components made by A-1.3 are registered on it by file path (contract C8). The field names never change. Pixels are
@@ -13,6 +15,17 @@ const readers: Access = ({ req }) => can(req.user?.role, 'catalogue:read')
 const writers: Access = ({ req }) => can(req.user?.role, 'catalogue:write')
 // A take-down sets permission to removed_on_request and keeps the record (R9, A-1.7); nobody deletes a photo row.
 const nobody: Access = () => false
+
+// Issue 120: only the owner decides that a photo may be shown, and only the owner undoes a take-down. Payload drops a
+// value these refuse without an error: a new photo then starts as not_cleared, and a stored one keeps its state.
+const permissionOwner: FieldAccess = ({ req }) => can(req.user?.role, 'brand-flags:write')
+const permissionChange: FieldAccess = ({ req, doc, siblingData }) => {
+  if (can(req.user?.role, 'brand-flags:write')) return true
+  // The form asks without a new value, which ends in "no", so it shows the field as read only.
+  if (!doc || doc.permission === 'removed_on_request') return false
+  if (siblingData?.permission === 'not_cleared') return can(req.user?.role, 'catalogue:write')
+  return siblingData?.permission === 'removed_on_request' && canTakeDownPhotos(req.user?.role)
+}
 
 export const Images: CollectionConfig = {
   slug: 'images',
@@ -29,8 +42,9 @@ export const Images: CollectionConfig = {
     },
   },
   access: { read: readers, create: writers, update: writers, delete: nobody },
-  // A new or changed link is saved only if Shopify answers it with an image; an unchanged link is not asked again.
-  hooks: { beforeChange: [checkImageLink] },
+  // A new or changed link is saved only if Shopify answers it with an image; an unchanged link is not asked again. A
+  // cleared photo that gets another picture or watch has to be cleared again.
+  hooks: { beforeChange: [checkImageLink, clearAgain] },
   fields: [
     { name: 'watch', type: 'relationship', relationTo: 'watches', required: true },
     { name: 'brand', type: 'relationship', relationTo: 'brands', required: true },
@@ -53,6 +67,7 @@ export const Images: CollectionConfig = {
       required: true,
       // Fail closed: a photo nobody has cleared is never shown. A-1.7 and AP-25 decide how copied photos are marked.
       defaultValue: 'not_cleared',
+      access: { create: permissionOwner, update: permissionChange },
       options: [
         { label: 'Public, credited', value: 'public_credited' },
         { label: 'Cleared', value: 'cleared' },

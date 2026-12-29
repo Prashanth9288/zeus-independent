@@ -108,8 +108,9 @@ describe('originAllowed', () => {
 describe('visitorKey', () => {
   const key = (headers: Record<string, string>) =>
     visitorKey(new Request('https://app.example.test/x', { headers }))
-  it('uses the first forwarded address, short and trimmed', () => {
-    expect(key({ 'x-forwarded-for': ' 203.0.113.7 , 10.0.0.1' })).toBe('203.0.113.7')
+  // B-1.16: the last hop (the one the host added), not the first (the caller can write it); B-2.4's rule.
+  it('uses the last forwarded address, short and trimmed', () => {
+    expect(key({ 'x-forwarded-for': ' 203.0.113.7 , 10.0.0.1' })).toBe('10.0.0.1')
     expect(key({ 'x-forwarded-for': 'a'.repeat(5_000) }).length).toBeLessThanOrEqual(64)
     expect(key({})).toBe('unknown')
   })

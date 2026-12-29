@@ -21,11 +21,11 @@ const CONTEXT = 'https://schema.org'
 export type JsonLdOptions = { base: string }
 export type JsonLd = Record<string, unknown>
 
-export function hubJsonLd(options: JsonLdOptions): JsonLd {
-  return { '@context': CONTEXT, '@type': 'CollectionPage', name: SITE_NAME, url: addressOf(options, hubPath()) }
+export function hubJsonLd(options: JsonLdOptions, language?: string): JsonLd {
+  return { '@context': CONTEXT, '@type': 'CollectionPage', name: SITE_NAME, url: addressOf(options, hubPath(language)) }
 }
 
-export function brandJsonLd(page: BrandPage, options: JsonLdOptions): JsonLd {
+export function brandJsonLd(page: BrandPage, options: JsonLdOptions, language?: string): JsonLd {
   const { brand } = page
   const about: JsonLd = { '@type': 'Brand', name: brand.name }
   if (isWebLink(brand.website)) about.url = brand.website
@@ -33,7 +33,7 @@ export function brandJsonLd(page: BrandPage, options: JsonLdOptions): JsonLd {
     '@context': CONTEXT,
     '@type': 'CollectionPage',
     name: `${brand.name} watches`,
-    url: brandAddress(options, page),
+    url: brandAddress(options, page, language),
     about,
   }
 }

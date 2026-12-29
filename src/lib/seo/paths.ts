@@ -6,13 +6,16 @@
 // A handle is lower case, digits, "-" and "_" (src/domain/rules/handle.ts), but these builders encode whatever they are
 // given, so a handle can never add a slash, a query or a hash to an address.
 
+import { DEFAULT_LANGUAGE, languagePrefix } from './languages'
+
 const segment = (handle: string): string => encodeURIComponent(handle)
 
-/** The hub: the front page of the site. */
-export const hubPath = (): string => '/'
+/** The hub: the front page of the site, or of a language (A-6.8). */
+export const hubPath = (language: string = DEFAULT_LANGUAGE): string => languagePrefix(language) || '/'
 
 /** A brand's page. */
-export const brandPath = (brandHandle: string): string => `/brands/${segment(brandHandle)}`
+export const brandPath = (brandHandle: string, language: string = DEFAULT_LANGUAGE): string =>
+  `${languagePrefix(language)}/brands/${segment(brandHandle)}`
 
 /** A watch's page, under its brand. */
 export const watchPath = (brandHandle: string, handle: string): string =>

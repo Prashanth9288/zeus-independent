@@ -61,6 +61,14 @@ export async function getRates(): Promise<Rate[]> // one Rate per currency: the 
 - `runFxFetch(): Promise<Rate[]>` in `src/server/fx/index.ts` is the one function B-3.3's scheduler route calls. It
   stores the dated rows and returns the latest rate of every currency; a rate that run did not confirm is returned as
   stale. It throws, and touches nothing, while no rate source is approved (AP-21).
+- The source is the European Central Bank's daily file (`src/server/fx/ecb.ts`; the owner's yes of 26 December 2026,
+  AP-21). It writes units for one euro; we store units for one US dollar, so every figure is worked out. The bank asks
+  to be named as the source and that a worked-out figure is said to be one: the line under a converted price does both
+  and calls the price approximate. The bank publishes around 16:00 Central European Time on working days, so at a
+  weekend the date stays Friday's and the rate is not stale. An answer more than five days old is not stored (issue 142):
+  the source is stuck, so the job reports its rates as stale.
+- `OFFERED_CURRENCIES` (`@/domain/currency`) is the fixed list of every currency a visitor may be offered, US dollars
+  first. `offeredRates()` keeps only these; Person B's enquiry click accepts the same list.
 
 ### underRetailLine (`@/features/brand-gallery`)
 
@@ -80,7 +88,15 @@ optional fields), so the signature did not change.
 **Brand page (A-2.4).** The address holds the choices: `?q=` search, `?collection=`, `?for=men|ladies`,
 `?status=in_production|discontinued`, `?page=`. All of them go to `getBrandPage`. A card link opens the watch in Person B's
 `WatchSheet` over the brand page (an intercepting route, `brands/[brand]/@sheet`); the same address loaded directly is the
-watch page. Asked of Person B: `WatchCard` holds no size, estimate or market note, so cards show none yet (PUB-5).
+watch page.
+
+- **A card (PRD PUB-5)** shows the photo with its credit, the name, the reference, the size (`caseDiameterMm`, or else
+  `caseDiameterText`), the market chip and the estimate line of `WatchCard.marketNote`, in the words of Person B's watch page
+  (a test keeps them equal). The line gives the basis, the date and the first web link to a source; a note without a date or
+  a web link shows neither chip nor estimate. When `underRetailLine` answers, the card says "Under retail" in place of both.
+- **Ladies and Men** are shown only when `BrandPage.audiences` holds them (AP-17); both are shown when it is missing.
+- **Page weight (AP-17):** the first view of a brand page stays under 100 KB without scripts and images, and its scripts under
+  180 KB (`tests/e2e/pages/quality.spec.ts`, against a production build).
 
 ### Search-engine builders (`@/lib/seo`, A-2.5)
 
@@ -93,6 +109,7 @@ export type PageHead = { title: string; description: string; alternates: { canon
 export function hubHead(options: HeadOptions): PageHead
 export function brandHead(page: BrandPage, options: HeadOptions): PageHead          // page 2+ gets its own canonical (?page=n)
 export function watchHead(page: WatchPage, options: HeadOptions): PageHead
+export function compareHead(options: HeadOptions): PageHead                          // /compare, without ?w=
 export function hubJsonLd(o: { base: string }): JsonLd                              // CollectionPage
 export function brandJsonLd(page: BrandPage, o: { base: string }): JsonLd           // CollectionPage about a Brand
 export function watchJsonLd(page: WatchPage, o: { base: string }): JsonLd           // Product, never an offer
@@ -114,9 +131,15 @@ A page's `generateMetadata()` returns the head as it is (`PageHead` is a subset 
   50,000 addresses; `generateSitemaps()` for the 500-brand scale test is A-3.7's.
 - **Words.** A watch has no SEO fields, so its title and description are built from brand, name, reference and a few
   structured facts (case material and size, movement, limited number); the watch's own free-text description and every
-  retail price field are never read. A brand uses its `seoTitle` / `seoDescription` when it has them. Titles are at most 60
-  characters and end with ` | Zeus Independent`; descriptions at most 160. The sentences are **proposed wording** until the
-  owner's words (AP-17) arrive, and all sit in `src/lib/seo/copy.ts`.
+  retail price field are never read. A brand uses its `seoTitle` / `seoDescription` when it has them. The owner approved
+  the wording on 26 December 2026 (AP-17, issue 97); it sits in `src/lib/seo/copy.ts` and `src/lib/seo/strings/en.ts`.
+  Titles are at most 60 characters and end with ` | Zeus Independent`; descriptions at most 160. Four rules differ:
+  1. A watch title does not end with the site name. When it is too long the name is cut, never the reference, which then
+     stands in brackets at the end.
+  2. "Rest of world" is not a country, so a brand description leaves it out. The stored country does not change.
+  3. "Limited to 1 piece", and "pieces" for any other number.
+  4. A brand's own `seoTitle` may have 70 characters, with ": Page N" inside them. A site name already at its end is
+     taken off, and ` | Zeus Independent` is added only when the whole title still fits in 70.
 - **Addresses are proposed.** The guide fixes only the `/apps/zi/` prefix (AP-29). `src/lib/seo/paths.ts` proposes the hub at
   `/`, a brand at `/brands/<handle>` and a watch at `/brands/<brand>/<handle>`; A-2.3 and A-2.4 build their route files to
   match, and one change in that file moves the canonical address, the JSON-LD and the sitemap together. `ZI_PUBLIC_URL`
@@ -132,7 +155,8 @@ below only prints the record. **Nothing in A-2.6 has touched a real store:** its
 - **Which store.** `resolveWriteTarget(request, env)` (`@/server/photos/write-guard`) decides, from the settings and the
   flags, and refuses with a coded `WriteRefused` (`bad-brand`, `dev-shop-missing`, `bad-dev-shop`, `dev-is-live`,
   `live-not-allowed`, `bad-allow-list`, `live-shop-missing`, `bad-live-shop`, `token-missing`). By default it can reach the
-  **dev store only** (`SHOPIFY_DEV_SHOP` + `SHOPIFY_DEV_WRITE_TOKEN`). The live store (`SHOPIFY_SHOP` +
+  **dev store only** (`SHOPIFY_DEV_SHOP` + `SHOPIFY_DEV_WRITE_TOKEN`), and `SHOPIFY_SHOP` must name the live store on a dev
+  run too, so that the two can be told apart (issue 142). The live store (`SHOPIFY_SHOP` +
   `SHOPIFY_LIVE_WRITE_TOKEN`) needs the `--live` flag **and** the brand's own entry in `src/server/photos/live-allow-list.ts`
   (one entry per owner yes, AP-41; empty today; no wildcard). Without `--apply` a run is a dry run: it is guarded the same
   way, is handed no token and sends nothing.
@@ -223,7 +247,7 @@ link is new or changed), so a photo whose link has died can still be taken down.
 | | |
 |---|---|
 | Who | as for take-down: a signed-in owner or editor. Nobody signed in: **401**. Sales or system user: **403**. The caller is judged before the body is read. |
-| Request | `multipart/form-data` (else **415**) with `brandId`, `alt`, `credit`, `sourceUrl` and either `file` or `address` (both or neither: **400**). A picture over 9 MB: **413**. |
+| Request | `multipart/form-data` (else **415**) with `brandId`, `alt`, `credit`, `sourceUrl` and either `file` or `address` (both or neither: **400**). A picture over 9 MB: **413**; the bytes are counted as they arrive, so a request without a length stops at the limit too. |
 | Reply 200 | `{ "ok": true, "url": "https://cdn.shopify.com/..." }`. No record is written: the screen puts the link into the form and the editor's Save stores it. |
 | Reply 404 | no brand with that number |
 | Reply 422 | the upload service's reason (A-2.6): missing credit, not a picture, an address that is not public https, and so on |
@@ -231,8 +255,8 @@ link is new or changed), so a photo whose link has died can still be taken down.
 | Reply 503 | the upload settings are missing or wrong on this server; the message names the setting, never its value |
 | Reply 500 | a fault; the reason is never in the reply |
 
-It writes to the **dev store only** (`SHOPIFY_DEV_SHOP`, `SHOPIFY_DEV_WRITE_TOKEN`), whatever the form or the settings
-say. The 9 MB limit is under the 10 MB of a body that Next.js keeps behind the request guard. Every reply is JSON with
+It writes to the **dev store only** (`SHOPIFY_DEV_SHOP`, `SHOPIFY_DEV_WRITE_TOKEN`; `SHOPIFY_SHOP` must be set too),
+whatever the form or the settings say. The 9 MB limit is under the 10 MB of a body that Next.js keeps behind the request guard. Every reply is JSON with
 `cache-control: no-store`.
 
 ### Activate a brand: `POST /api/activation` (A-1.13)
@@ -301,6 +325,12 @@ Stand-in from A-1.3 (`src/collections/Images.ts`), finished by A-1.7. Person B's
 - **No delete, for anyone.** A take-down sets `permission` to `removed_on_request` and keeps the record. A photo with a
   removed permission is never returned by a page-data function.
 - Read needs the role action `catalogue:read`, create and update need `catalogue:write` (`src/access/roles.ts`).
+- **Only the owner clears a photo** (issue 120). From an editor or the importer's account a new photo is stored as
+  `not_cleared`, whatever was sent. An editor may take a photo down or set it back to `not_cleared`; the importer's account
+  may only do the second. Once a photo is `removed_on_request`, only the owner changes its state. A refused value is
+  dropped without an error and the stored state stays, so a caller that must know reads the saved record.
+- **A cleared photo that changes is not cleared any more** (issue 142): when anyone but the owner changes the `url` or the
+  `watch` of a photo that is `cleared` or `public_credited`, the save sets it back to `not_cleared`.
 - Pixels are never stored: only the link, the credit and the permission state.
 - `relationTo` is cast once in the file because `payload-types.ts` does not know `watches` and `brands` until B-1.3
   regenerates it; A-1.7 removes the cast.
@@ -317,3 +347,65 @@ export const adminScreensA: readonly AdminScreenA[] // empty
 
 The export names `collectionsA` and `adminScreensA` and the `AdminScreenA` shape are proposed by A-1.3 (the guide fixes the
 file names, not the export names). If B-1.3 needs different ones, ask through an issue before building the index files.
+
+## Redirect script: `src/server/shopify/redirects.ts` (A-3.3)
+
+- **Command.** `pnpm tsx src/server/shopify/redirects.ts --export data/export/<date> --extract <folder>` with `--out`,
+  `--baseline`, `--apply`, `--live`, `--record`; or `--rollback <record file>`. Without `--apply` it makes no request. It
+  writes to the dev store unless `--live` is given, and needs `SHOPIFY_SHOP` named either way so a live store typed into the
+  dev setting is refused. Both names must be exactly `<name>.myshopify.com`, in lower case, on every run. The app behind the write token needs read and write on metaobjects, content (pages) and online
+  store navigation (redirects).
+- **Record.** Every change is written to the record file before it is made (`page-off`, `redirect-planned`), because
+  Shopify can carry out a change whose answer is lost. `--rollback` therefore looks at the store first: it publishes only the
+  recorded pages that are off, and removes only the redirects it made or asked for.
+- **Proposed: the extract's shape (asked of Person B, B-1.12).** A folder with `brands.jsonl` and `watches.jsonl`, one
+  object per line with the data model's field names: `handle`, `sourceHandle`, `status`; a watch also `brand` (the brand's
+  `handle`) and `shopifySource`. Not agreed yet.
+- **Proposed fallbacks (for the owner).** A brand with no active page goes to the hub. A watch with no active page goes to
+  its brand's page when that is active, otherwise to the hub.
+- **Old pages.** `/pages/zi-brand/{handle}` and `/pages/zi-watch/{handle}` are metaobject entries: taking one off sets it to
+  draft. `/pages/zeus-independent` is an ordinary page and is unpublished.
+
+## Taking the old metaobjects off (A-4.2)
+
+```
+python -m zi_importers.migrate.archive_metaobjects --export data/export/<date>              dry run, asks nothing
+python -m zi_importers.migrate.archive_metaobjects --export data/export/<date> --apply [--live]
+python -m zi_importers.migrate.archive_metaobjects --undo <record file> --apply [--live]
+```
+
+"Archive" here means **unpublish** (status draft); nothing is deleted. That meaning is Person A's proposal. It stops if
+the store holds a `zi_` record the export does not, or if it cannot write its record file. The two shop names, the record
+and `--undo` work as they do for the redirect script above.
+
+## Addresses in other languages (A-6.8)
+
+English stays at `/`, `/brands/<handle>` and `/brands/<brand>/<handle>`. Each other language (AP-40, none chosen yet) has
+`/<code>` and `/<code>/brands/<handle>`, with hreflang pairs and `x-default` on the English address. `hubPath` and
+`brandPath` in `src/lib/seo/paths.ts` take the code as their last argument.
+
+For B-6.11 (watch pages): add the route `src/app/(frontend)/[lang]/brands/[brand]/[watch]/page.tsx` (ask A), keep your
+words in your own feature folders, one file per language, read the language in a browser block with `useLanguage()`
+from `@/components/ui/language`, and give `watchPath`, the watch head and the sitemap a language argument (ask A). Until
+then a card on a translated brand page opens the English watch page.
+
+## App Proxy: what Shopify's documentation says (A-2.2; NOT yet confirmed on the dev store)
+
+Source: https://shopify.dev/docs/apps/build/online-store/app-proxies ("Liquid response").
+
+| Question | What the documentation says | What it means for us |
+|---|---|---|
+| Header and footer around the page | Only an answer with `Content-Type: application/liquid` is drawn inside the theme; anything else is passed to the browser as it is | Next.js pages answer `text/html`, so they would show **without** the store's header and footer |
+| Links | Addresses in the answer are not rewritten; build them from the `path_prefix` parameter | Our links are written from the root (`/brands/…`) and would leave `/apps/zi` |
+| Styles and scripts | (same: nothing is rewritten) | `/_next/…` would be asked of the store, not the app: an absolute asset address is needed |
+| Redirects | 30x answers are followed by Shopify | A renamed brand or watch would show under its old address; no 301 reaches the browser |
+| Page title and meta, noindex header | Not stated | The trial must observe both |
+
+The trial (run on your own computer, dev store only, AP-18): set `ZI_PROXY_TRIAL=1` and `ZI_PAGE_GUARD=off`, run
+`pnpm dev`, then `pnpm tsx "src/app/(frontend)/trial/gateway.ts"`, point a free tunnel at **port 3100** (never 3000), set
+the dev proxy app's address to `<tunnel>/trial`, and set `ZI_PUBLIC_URL` to the tunnel's address. Open `/apps/zi` (the
+ordinary answer) and `/apps/zi/liquid`. Then A-2.10: `tests/e2e/pages/dev-store-styles.spec.ts`. Delete
+`src/app/(frontend)/trial/` afterwards.
+
+[for B] The links and files above need `basePath` / `assetPrefix` in `next.config.ts` (or another answer), and the
+request guard must let the chosen address through.

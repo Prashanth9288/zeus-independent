@@ -23,7 +23,7 @@ import type {
   WatchPage,
 } from './types'
 
-import { BRAND_PAGE_SIZE } from './shape'
+import { AUDIENCE_BUTTONS, BRAND_PAGE_SIZE } from './shape'
 
 export type * from './types'
 export { BRAND_PAGE_SIZE }
@@ -58,6 +58,9 @@ const card = (w: SampleWatch): WatchCard => ({
   productionStatus: w.productionStatus,
   audience: w.audience,
   photo: w.photo ? { ...w.photo } : null,
+  caseDiameterMm: w.caseDiameterMm,
+  caseDiameterText: w.caseDiameterText,
+  marketNote: SAMPLE_MARKET_NOTES[w.handle] ? { ...SAMPLE_MARKET_NOTES[w.handle], sources: [...SAMPLE_MARKET_NOTES[w.handle].sources] } : null,
 })
 
 export async function getHub(): Promise<Hub> {
@@ -85,6 +88,7 @@ export async function getBrandPage(handle: string, query: BrandPageQuery = {}): 
   return {
     brand: summary(b),
     collections: b.collections.map((c) => ({ ...c })),
+    audiences: AUDIENCE_BUTTONS.filter((audience) => activeWatchesOf(handle).some((w) => w.audience === audience)),
     items: matches.slice(start, start + BRAND_PAGE_SIZE).map(card),
     total: matches.length,
     page,

@@ -1,4 +1,7 @@
-import { expect, expectTypeOf, it } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import { enquiryUrl, type LinkWatch, quoteUrl, sellUrl, takedownUrl } from '@/domain/whatsapp/links'
 
@@ -66,4 +69,139 @@ it('B-1.4: takedownUrl(watchHandle, sourceUrl) asks to remove the photo, naming 
 it('B-1.4: the enquiry and sell codes stay exactly ZI-{handle} and ZI-SELL-{handle}', () => {
   expect(text(enquiryUrl(watch))).toMatch(/\(ZI-fpj-cb\)$/)
   expect(text(sellUrl(watch))).toMatch(/\(ZI-SELL-fpj-cb\)$/)
+})
+
+// B-6.3 (P6-14) DRAFT: the international selling terms (payment, insured shipping, duties, delivery country) wait for
+// the accountant (AP-40) and counsel (AP-25). Until the status is 'approved', the quote link sends exactly today's text
+// and no page shows the FAQ. The wording lives in src/features/legal/wording.ts; domain code may not import a feature,
+// so src/domain/whatsapp/quote-terms.ts keeps a copy that these tests pin equal (the MODEL_SCOPE_LABEL pattern).
+describe('B-6.3 international selling terms (DRAFT, waiting for the accountant, AP-40)', () => {
+  const TODAY = "Hi Zeus Kicks, I'd like a written quote for F.P. Journe CB (ZI-fpj-cb)"
+
+  afterEach(() => {
+    vi.doUnmock('@/domain/whatsapp/quote-terms')
+    vi.resetModules()
+  })
+
+  const loadWithStatus = async (status: 'draft' | 'approved') => {
+    vi.resetModules()
+    vi.doMock('@/domain/whatsapp/quote-terms', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('@/domain/whatsapp/quote-terms')>()),
+      QUOTE_TERMS_STATUS: status,
+    }))
+    return import('@/domain/whatsapp/links')
+  }
+
+  it('the status is draft today, in wording.ts and in the domain copy', async () => {
+    const wording = await import('@/features/legal/wording')
+    const terms = await import('@/domain/whatsapp/quote-terms')
+    expect(wording.INTERNATIONAL_TERMS_STATUS).toBe('draft')
+    expect(terms.QUOTE_TERMS_STATUS).toBe(wording.INTERNATIONAL_TERMS_STATUS)
+    expect(terms.QUOTE_TERMS_LINE).toBe(wording.QUOTE_TERMS_LINE_DRAFT)
+  })
+
+  it('while not approved, quoteUrl() sends exactly today’s text', async () => {
+    const links = await loadWithStatus('draft')
+    expect(text(links.quoteUrl(watch))).toBe(TODAY)
+  })
+
+  it('once approved, quoteUrl() adds the terms line on its own line after the enquiry code', async () => {
+    const { QUOTE_TERMS_LINE } = await import('@/domain/whatsapp/quote-terms')
+    const links = await loadWithStatus('approved')
+    expect(text(links.quoteUrl(watch))).toBe(`${TODAY}\n${QUOTE_TERMS_LINE}`)
+    // The shared inbox reads the first ZI- code in a message (src/server/leads/whatsapp-api.ts): the line adds none.
+    expect(QUOTE_TERMS_LINE).not.toMatch(/ZI-/i)
+  })
+
+  it('approval changes only the quote link: enquiry, sell and photo links stay the same', async () => {
+    const draft = await loadWithStatus('draft')
+    const others = (links: typeof draft) => [
+      links.enquiryUrl(watch),
+      links.sellUrl(watch),
+      links.sellUrl(),
+      links.takedownUrl('fpj-cb', 'https://example.com/p'),
+    ]
+    const before = others(draft)
+    const approved = await loadWithStatus('approved')
+    expect(approved.quoteUrl(watch)).not.toBe(draft.quoteUrl(watch))
+    expect(others(approved)).toEqual(before)
+  })
+
+  describe('the draft wording', () => {
+    const drafts = async () => {
+      const wording = await import('@/features/legal/wording')
+      return [
+        wording.QUOTE_TERMS_LINE_DRAFT,
+        ...wording.INTERNATIONAL_TERMS_FAQ_DRAFT.flatMap(({ question, answer }) => [question, answer]),
+      ]
+    }
+
+    it('has a quote line and FAQ answers on payment, insured shipping, duties and the delivery country', async () => {
+      const wording = await import('@/features/legal/wording')
+      expect(wording.QUOTE_TERMS_LINE_DRAFT).toMatch(/pay/i)
+      expect(wording.QUOTE_TERMS_LINE_DRAFT).toMatch(/insured/i)
+      expect(wording.QUOTE_TERMS_LINE_DRAFT).toMatch(/dut/i)
+      const answers = wording.INTERNATIONAL_TERMS_FAQ_DRAFT.map((entry) => entry.answer).join(' ')
+      for (const topic of [/bank transfer/i, /escrow/i, /insured/i, /carrier/i, /import duties/i, /country/i])
+        expect(answers).toMatch(topic)
+    })
+
+    // Security review (27 Dec): a quote arrives in a chat, so the payment answer must not teach buyers to pay whatever
+    // account or escrow link a message names; someone posing as the business would use exactly that.
+    it('the payment answer names only the registered business account and warns against changed details and links', async () => {
+      const wording = await import('@/features/legal/wording')
+      const payment = wording.INTERNATIONAL_TERMS_FAQ_DRAFT.find((entry) => /pay/i.test(entry.question))?.answer ?? ''
+      expect(payment).toMatch(/registered business name/i)
+      expect(payment).toMatch(/never change our bank details by message/i)
+      expect(payment).toMatch(/never send a payment or escrow link/i)
+      expect(payment).toMatch(/calling the number shown on this site/i)
+    })
+
+    it('never names a price, a currency amount or a currency', async () => {
+      for (const sentence of await drafts()) {
+        expect(sentence).not.toMatch(/\d/)
+        expect(sentence).not.toMatch(/[₹$€£¥]/)
+        expect(sentence).not.toMatch(/\b(INR|USD|EUR|GBP|AED|CHF|SGD|HKD|JPY|rupees?|dollars?|euros?|pounds?)\b/i)
+      }
+    })
+
+    // The two AP-17 trust promises stay the only promises the site makes.
+    it('makes no promise: no guarantee, authenticity, refund, warranty or "free"', async () => {
+      for (const sentence of await drafts())
+        expect(sentence).not.toMatch(/guarantee|authentic|genuine|refund|warrant|\bfree\b|promise/i)
+    })
+
+    it('is shown nowhere: only wording.ts and the domain copy under src/ hold a draft sentence', async () => {
+      // Symbolic links are skipped, so a link loop cannot make the walk run forever.
+      const files = (dir: string): string[] =>
+        readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+          const path = join(dir, entry.name)
+          if (entry.isSymbolicLink()) return []
+          if (entry.isDirectory()) return files(path)
+          return /\.(tsx?|jsx?|mjs|mdx?|json)$/.test(entry.name) ? [path] : []
+        })
+      const src = join(process.cwd(), 'src')
+      const domainCopy = join(src, 'domain', 'whatsapp', 'quote-terms.ts')
+      const allowed = [join(src, 'features', 'legal', 'wording.ts'), domainCopy]
+      // Only quoteUrl() may use the domain copy, and only behind the status gate.
+      const gate = join(src, 'domain', 'whatsapp', 'links.ts')
+      const sentences = await drafts()
+      const hits = files(src)
+        .filter((path) => !allowed.includes(path))
+        .filter((path) => {
+          const body = readFileSync(path, 'utf8')
+          const named = /INTERNATIONAL_TERMS_FAQ_DRAFT|QUOTE_TERMS_LINE_DRAFT/.test(body)
+          const copyUsed = path !== gate && /\bQUOTE_TERMS_LINE\b|quote-terms/.test(body)
+          return named || copyUsed || sentences.some((s) => body.includes(s))
+        })
+      expect(hits).toEqual([])
+    })
+
+    it('ops/legal/international-terms.md quotes every draft sentence word for word, for the accountant', async () => {
+      const pack = readFileSync(join(process.cwd(), 'ops', 'legal', 'international-terms.md'), 'utf8')
+      expect(pack).toMatch(/DRAFT/)
+      expect(pack).toMatch(/AP-40/)
+      for (const sentence of await drafts()) expect(pack).toContain(sentence)
+    })
+  })
 })

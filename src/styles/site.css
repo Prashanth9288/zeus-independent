@@ -98,6 +98,8 @@
   font-size: var(--zi-text-base);
   line-height: var(--zi-leading-body);
   -webkit-font-smoothing: antialiased;
+  /* A name with no space in it still wraps, also inside grid and flex boxes, so a phone never scrolls sideways (A-2.12). */
+  overflow-wrap: anywhere;
 }
 
 .zi-container {
@@ -106,6 +108,15 @@
   max-width: var(--zi-container);
   margin: 0 auto;
   padding: var(--zi-space-6) var(--zi-space-4);
+}
+
+/* The panel of the watch pop-up. It gives the page's own indent once, so the Close button stands in line with the content. */
+.zi-sheet {
+  padding: var(--zi-space-4);
+}
+
+.zi-sheet .zi-container {
+  padding: var(--zi-space-4) 0;
 }
 
 .zi-stack {
@@ -193,6 +204,10 @@
 @media (min-width: 48rem) {
   .zi-container {
     padding: var(--zi-space-8) var(--zi-space-6);
+  }
+
+  .zi-sheet {
+    padding: var(--zi-space-6);
   }
 
   .zi-heading {

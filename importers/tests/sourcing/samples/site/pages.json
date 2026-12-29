@@ -1,0 +1,8 @@
+{
+  "https://www.sample-atelier.example.com/robots.txt": "robots.txt",
+  "https://www.sample-atelier.example.com/watches": "list.html",
+  "https://www.sample-atelier.example.com/watches?page=2": "list2.html",
+  "https://www.sample-atelier.example.com/watches/one": "one.html",
+  "https://www.sample-atelier.example.com/watches/two": "two.html",
+  "https://www.sample-atelier.example.com/watches/three": "three.html"
+}

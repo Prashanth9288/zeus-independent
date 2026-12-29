@@ -1,0 +1,13 @@
+# Settings for the saved pages of these tests.
+search_url = "https://www.everywatch.example.com/watch-listing?keyword={query}"
+live_allowed = false
+cap = 40
+
+[selectors]
+section = "section.direct-matches"
+listing = "article.listing"
+price = ".price"
+link = "a.listing-link@href"
+reference = ".ref"
+seller = ".seller"
+retail = ".retail"

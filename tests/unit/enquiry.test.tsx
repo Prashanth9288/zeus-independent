@@ -9,6 +9,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { isValidElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { buttonVariants } from '@/components/ui/button'
 import type { EnquiryWatch } from '@/domain/whatsapp/links'
 import { EnquiryButtons, QuoteButton, SellButton } from '@/features/enquiry'
 import { clickContext } from '@/features/enquiry/context'
@@ -121,7 +122,7 @@ describe('clickContext()', () => {
   // Ruling 15 Dec 2026 (verifier finding): the browser language is not where the visitor is (most browsers say
   // en-US anywhere), so no country is guessed on the client. GA4 adds its own country to every event; B-2.2 stores
   // the country from the server request.
-  it('records the currency (US dollars until A-2.9) and never guesses a country from the browser language', () => {
+  it('records the currency (US dollars while the visitor has chosen none) and never guesses a country from the browser language', () => {
     expect(clickContext()).toEqual({ currency: 'USD' })
     vi.spyOn(navigator, 'language', 'get').mockReturnValue('en-US')
     expect(clickContext()).toEqual({ currency: 'USD' })
@@ -163,7 +164,9 @@ describe('only what a click needs reaches the browser', () => {
     const passed = clientProps(make())
     expect(passed.length).toBeGreaterThan(0)
     for (const props of passed) {
-      for (const key of Object.keys(props)) expect(['href', 'event', 'brand', 'watch', 'children']).toContain(key)
+      for (const key of Object.keys(props)) expect(['href', 'event', 'brand', 'watch', 'className', 'children']).toContain(key)
+      // Issue 130: the look reaches the link as design-system class names only, never data.
+      if ('className' in props) expect([buttonVariants(), buttonVariants({ variant: 'outline' })]).toContain(props.className)
       expect(JSON.stringify(props)).not.toMatch(/12345|secret|long text|"mk"/)
     }
   })

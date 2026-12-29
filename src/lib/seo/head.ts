@@ -9,9 +9,11 @@
 import type { BrandPage, WatchPage } from '@/server/queries'
 
 import { isIndexingOn } from '../security-headers'
-import { HUB_DESCRIPTION, HUB_TITLE, brandDescription, brandTitle, watchDescription, watchTitle } from './copy'
-import { brandPath, hubPath, watchPath } from './paths'
+import { brandDescription, brandTitle, hubDescription, hubTitle, watchDescription, watchTitle } from './copy'
+import { allLanguages, DEFAULT_LANGUAGE } from './languages'
+import { brandPath, comparePath, hubPath, watchPath } from './paths'
 import type { HeadOptions } from './site'
+import { headStrings } from './strings'
 
 /** The same value B-2.4's X-Robots-Tag header sends while indexing is off. */
 export const NOINDEX = 'noindex, nofollow'
@@ -19,7 +21,8 @@ export const NOINDEX = 'noindex, nofollow'
 export type PageHead = {
   title: string
   description: string
-  alternates: { canonical: string }
+  /** `languages` (hreflang, A-6.8) only when there is more than one language. */
+  alternates: { canonical: string; languages?: Record<string, string> }
   /** Present (as NOINDEX) only while indexing is off. */
   robots?: string
 }
@@ -27,8 +30,22 @@ export type PageHead = {
 /** Whether the page may be indexed: what the caller said, or else the one switch. */
 export const indexingOn = (options: HeadOptions): boolean => options.indexing ?? isIndexingOn()
 
-function head(options: HeadOptions, title: string, description: string, canonical: string): PageHead {
-  const result: PageHead = { title, description, alternates: { canonical } }
+/** The hreflang pairs of one page, or undefined while English is the only language. English is the default. */
+export function languagesOf(address: (language: string) => string): Record<string, string> | undefined {
+  const languages = allLanguages()
+  if (languages.length < 2) return undefined
+  const pairs = Object.fromEntries(languages.map(({ code }) => [code, address(code)]))
+  return { ...pairs, 'x-default': address(DEFAULT_LANGUAGE) }
+}
+
+function head(
+  options: HeadOptions,
+  title: string,
+  description: string,
+  canonical: string,
+  languages?: Record<string, string>,
+): PageHead {
+  const result: PageHead = { title, description, alternates: languages ? { canonical, languages } : { canonical } }
   if (!indexingOn(options)) result.robots = NOINDEX
   return result
 }
@@ -37,22 +54,30 @@ function head(options: HeadOptions, title: string, description: string, canonica
 export const addressOf = (options: HeadOptions, path: string): string => `${options.base}${path}`
 
 /** A brand's canonical address: its plain page, and for page 2 onward that page's own address. Filters and search never appear. */
-export function brandAddress(options: HeadOptions, page: BrandPage): string {
-  const plain = addressOf(options, brandPath(page.brand.handle))
+export function brandAddress(options: HeadOptions, page: BrandPage, language: string = DEFAULT_LANGUAGE): string {
+  const plain = addressOf(options, brandPath(page.brand.handle, language))
   return page.page > 1 ? `${plain}?page=${page.page}` : plain
 }
 
 export const watchAddress = (options: HeadOptions, page: WatchPage): string =>
   addressOf(options, watchPath(page.brand.handle, page.watch.handle))
 
-export function hubHead(options: HeadOptions): PageHead {
-  return head(options, HUB_TITLE, HUB_DESCRIPTION, addressOf(options, hubPath()))
+export function hubHead(options: HeadOptions, language: string = DEFAULT_LANGUAGE): PageHead {
+  const address = (code: string) => addressOf(options, hubPath(code))
+  return head(options, hubTitle(language), hubDescription(language), address(language), languagesOf(address))
 }
 
-export function brandHead(page: BrandPage, options: HeadOptions): PageHead {
-  return head(options, brandTitle(page), brandDescription(page), brandAddress(options, page))
+export function brandHead(page: BrandPage, options: HeadOptions, language: string = DEFAULT_LANGUAGE): PageHead {
+  const address = (code: string) => brandAddress(options, page, code)
+  return head(options, brandTitle(page, language), brandDescription(page, language), address(language), languagesOf(address))
 }
 
 export function watchHead(page: WatchPage, options: HeadOptions): PageHead {
   return head(options, watchTitle(page), watchDescription(page), watchAddress(options, page))
+}
+
+/** The compare page (B-6.9). Its canonical address leaves out ?w=, so every choice of watches is the one page. */
+export function compareHead(options: HeadOptions): PageHead {
+  const words = headStrings(DEFAULT_LANGUAGE)
+  return head(options, words.compareTitle, words.compareDescription, addressOf(options, comparePath()))
 }

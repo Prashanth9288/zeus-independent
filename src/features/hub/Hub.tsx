@@ -5,11 +5,14 @@ import Link from 'next/link'
 import React from 'react'
 
 import { Button } from '@/components/ui/button'
+import { LanguageSwitch } from '@/components/ui/language-switch'
+import { DEFAULT_LANGUAGE, localeOf } from '@/lib/seo/languages'
 import { brandPath, hubPath } from '@/lib/seo/paths'
 import type { HubBrand } from '@/server/queries'
 
 import { filterBrands, hubOptions, type HubFilter } from './filter'
 import { EmptyState } from './states'
+import { hubStrings } from './strings'
 
 const FIELD = 'zi:border zi:border-border zi:rounded-md zi:bg-background zi:p-2'
 const LABEL = 'zi:flex zi:flex-col zi:gap-1 zi:text-sm'
@@ -31,33 +34,35 @@ function Choice({ name, label, all, options, value }: { name: string; label: str
   )
 }
 
-export function Hub({ brands, filter }: { brands: HubBrand[]; filter: HubFilter }) {
+export function Hub({ brands, filter, lang = DEFAULT_LANGUAGE }: { brands: HubBrand[]; filter: HubFilter; lang?: string }) {
+  const words = hubStrings(lang)
   const { tiers, countries } = hubOptions(brands)
-  const shown = filterBrands(brands, filter).sort((a, b) => a.name.localeCompare(b.name, 'en'))
+  const shown = filterBrands(brands, filter).sort((a, b) => a.name.localeCompare(b.name, localeOf(lang)))
   return (
     <div className="zi-container zi-stack">
-      <h1 className="zi-heading">Independent watch brands</h1>
+      <LanguageSwitch current={lang} hrefFor={hubPath} label={words.languages} />
+      <h1 className="zi-heading">{words.heading}</h1>
       {brands.length === 0 ? (
-        <EmptyState title="No brands are listed yet." />
+        <EmptyState title={words.none} />
       ) : (
         <>
           <form method="get" role="search" className="zi:flex zi:flex-wrap zi:items-end zi:gap-3">
             <label className={LABEL}>
-              Search by name
+              {words.search}
               <input className={FIELD} type="search" name="q" defaultValue={filter.q} maxLength={80} />
             </label>
-            <Choice name="tier" label="Tier" all="All tiers" options={tiers} value={filter.tier} />
-            <Choice name="country" label="Country" all="All countries" options={countries} value={filter.country} />
-            <Button type="submit">Show</Button>
+            <Choice name="tier" label={words.tier} all={words.allTiers} options={tiers} value={filter.tier} />
+            <Choice name="country" label={words.country} all={words.allCountries} options={countries} value={filter.country} />
+            <Button type="submit">{words.show}</Button>
           </form>
           <p className="zi-text zi-text-muted">
-            {shown.length} of {brands.length} brands
+            {words.shown(shown.length, brands.length)}
           </p>
           {shown.length === 0 ? (
-            <EmptyState title="No brand matches.">
+            <EmptyState title={words.noMatch}>
               <p className="zi-text">
-                <Link className="zi-link" href={hubPath()}>
-                  Show all brands
+                <Link className="zi-link" href={hubPath(lang)}>
+                  {words.showAll}
                 </Link>
               </p>
             </EmptyState>
@@ -66,13 +71,13 @@ export function Hub({ brands, filter }: { brands: HubBrand[]; filter: HubFilter 
               {shown.map((brand) => (
                 <li key={brand.handle} data-brand-card className="zi:border zi:border-border zi:rounded-md zi:p-4">
                   <h2 className="zi:m-0 zi:text-lg">
-                    <Link className="zi-link" href={brandPath(brand.handle)}>
+                    <Link className="zi-link" href={brandPath(brand.handle, lang)}>
                       {brand.name}
                     </Link>
                   </h2>
                   <p className="zi-text zi-text-muted">{[brand.country, brand.tier].filter(Boolean).join(' · ')}</p>
                   <p className="zi-text">
-                    {brand.referenceCount} {brand.referenceCount === 1 ? 'reference' : 'references'}
+                    {words.references(brand.referenceCount)}
                   </p>
                 </li>
               ))}

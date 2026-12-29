@@ -2,7 +2,8 @@
 // which store a run may write to, or refuses with a reason. It reads no setting itself (they are passed in) and makes
 // no request, so every rule is tested without a store.
 //
-//  - By default the writer may change the dev store only (SHOPIFY_DEV_SHOP, with SHOPIFY_DEV_WRITE_TOKEN).
+//  - By default the writer may change the dev store only (SHOPIFY_DEV_SHOP, with SHOPIFY_DEV_WRITE_TOKEN). The live
+//    store must be named all the same (SHOPIFY_SHOP), so that a dev setting that names it is refused.
 //  - It may touch the live store (SHOPIFY_SHOP, with SHOPIFY_LIVE_WRITE_TOKEN) only with the explicit --live flag AND a
 //    brand that has its own entry in the allow-list (live-allow-list.ts: one entry per owner yes, never a wildcard).
 //  - Without --apply a run is a dry run: it is guarded the same way but is handed no token, so it cannot upload.
@@ -58,6 +59,14 @@ export function resolveWriteTarget(
     throw new WriteRefused('bad-dev-shop', 'SHOPIFY_DEV_SHOP must be exactly <name>.myshopify.com (lower-case letters, digits and hyphens).')
   }
   const liveShop = env.SHOPIFY_SHOP
+  // Checked on a dev run too. Without the live name, or with one written another way (https://, a capital letter), the
+  // two names could not be compared, and the check below would pass although both are the same shop.
+  if (!given(liveShop)) {
+    throw new WriteRefused('live-shop-missing', 'SHOPIFY_SHOP is not set: the writer does not know which store is the live one.')
+  }
+  if (!SHOP.test(liveShop)) {
+    throw new WriteRefused('bad-live-shop', 'SHOPIFY_SHOP must be exactly <name>.myshopify.com (lower-case letters, digits and hyphens).')
+  }
   if (liveShop === devShop) {
     throw new WriteRefused(
       'dev-is-live',
@@ -82,12 +91,6 @@ export function resolveWriteTarget(
   }
   if (!allowList.every((entry) => isValidHandle(entry))) {
     throw new WriteRefused('bad-allow-list', 'The live allow-list holds something that is not a plain brand handle. A wildcard is never allowed.')
-  }
-  if (!given(liveShop)) {
-    throw new WriteRefused('live-shop-missing', 'SHOPIFY_SHOP is not set: the writer does not know which store is the live one.')
-  }
-  if (!SHOP.test(liveShop)) {
-    throw new WriteRefused('bad-live-shop', 'SHOPIFY_SHOP must be exactly <name>.myshopify.com (lower-case letters, digits and hyphens).')
   }
   const liveToken = env.SHOPIFY_LIVE_WRITE_TOKEN
   if (request.apply && !given(liveToken)) {

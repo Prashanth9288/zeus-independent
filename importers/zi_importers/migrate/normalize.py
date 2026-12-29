@@ -7,8 +7,8 @@ a value without its source link, a field nobody has named and a watch that canno
 output and listed in exceptions.csv for the owner; nothing is guessed. The keys of both files are listed in
 team/contracts/shopify-copy.md section 8.
 
-The names of the fields inside a metaobject or a theme file come from the PRD's field list (7.2, 7.3), because the real
-store has not been exported yet. A name the store spells differently therefore shows up as an ``unknown_field`` row.
+The store's own names for its fields and choices (agreed on 26 December 2026, issue 96) are turned into the record's names
+before anything else looks at them. A name nobody has listed shows up as an ``unknown_field`` row.
 """
 
 from __future__ import annotations
@@ -17,13 +17,14 @@ import argparse
 import json
 import re
 import sys
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from zi_importers.common.links import image_link_problem, is_web_link
-from zi_importers.migrate import claims
+from zi_importers.migrate import brand_bases, claims
 from zi_importers.migrate.claims import claim_rows, exception_row
 
 _POLICY = Path(__file__).resolve().parents[3] / "src" / "domain" / "rules" / "brand-policy.json"
@@ -39,7 +40,8 @@ _DECIMALS = ("case_diameter_mm", "thickness_mm", "power_reserve_h", "water_resis
 _WHOLE = ("limited_to", "year_introduced", "year_discontinued")
 _CHOICES = {
     "edition_type": {"regular": "regular", "limited": "limited", "unique": "unique", "unique or by commission": "unique",
-                     "discontinued": "discontinued", "unknown": "unknown"},
+                     "discontinued": "discontinued", "unknown": "unknown", "current collection": "regular",
+                     "limited edition": "limited", "unique piece": "unique"},
     "production_status": {"in production": "in_production", "discontinued": "discontinued",
                           "unique or by commission": "unique_or_commission", "not confirmed": "not_confirmed"},
     "audience": {"men": "men", "ladies": "ladies", "unisex": "unisex", "unspecified": "unspecified"},
@@ -48,7 +50,10 @@ _RETAIL = ("retail_price_usd", "retail_price_original", "retail_currency", "reta
 _ESTIMATE = ("estimate_low_usd", "estimate_high_usd", "estimate_date", "estimate_basis", "estimate_sources",
              "estimate_data_points", "market_position", "note_scope")
 _BASES = {"brand list price": "brand_list_price", "auction results": "auction_results",
-          "dealer listings": "dealer_listings", "mixed": "mixed"}
+          "dealer listings": "dealer_listings", "mixed": "mixed", "dealer asking prices": "dealer_listings",
+          "dealer and market listings": "dealer_listings", "mixed sources": "mixed"}
+# "In production 2026": the year says when somebody looked.
+_YEAR_LOOKED = re.compile(r"(?<=^in production) \d{4}$")
 _POSITIONS = {"above": "above", "around": "around", "below": "below"}
 _SCOPES = {"this reference": "reference", "reference": "reference",
            "this model in all versions": "model", "model": "model"}
@@ -59,16 +64,31 @@ _CLAIM_FIELDS = ("under_retail", "percent", "percentage", "percent_claim", "badg
                  "availability", "authorised_dealer")
 _VISIBILITY = {"active": "live", "live": "live", "published": "live", "draft": "hidden", "hidden": "hidden",
                "archived": "hidden"}
-_WATCH_KEYS = {"handle", "brand", "status", "source_url", "images", "value_history", "value_history_source",
-               *_TEXT, *_DECIMALS, *_WHOLE, *_CHOICES, *_RETAIL, *_ESTIMATE, *_CLAIM_FIELDS}
+_PHOTO_FIELDS = {"image_credit": "credit", "image_permission": "permission", "image_source_url": "source_url"}
+_WATCH_KEYS = {"handle", "brand", "status", "source_url", "images", "value_history", "value_history_source", "last_checked",
+               *_TEXT, *_DECIMALS, *_WHOLE, *_CHOICES, *_RETAIL, *_ESTIMATE, *_CLAIM_FIELDS, *_PHOTO_FIELDS}
 _ALIASES = {"name": "title", "ref": "reference"}
 
-# Brand fields, under the keys the brand loader reads (contract section 7). Tier and the flags are the owner's.
+# The store's names -> the record's names (contract section 8). A theme file uses short keys to save room; its size (d),
+# year (y) and photo (iu, wd) are read in _theme_item, and a metaobject's year and summary in normalize_metaobject.
+_THEME_NAMES = {
+    "h": "handle", "t": "title", "r": "reference", "c": "collection", "e": "edition_type", "ps": "production_status",
+    "au": "audience", "m": "case_material", "dc": "dial_colour", "st": "strap", "mv": "movement", "cx": "complications",
+    "n": "limited_to", "cs": "description", "of": "source_url", "lo": "estimate_low_usd", "hi": "estimate_high_usd",
+    "ed": "estimate_date", "eb": "estimate_basis", "es": "estimate_sources", "dp": "estimate_data_points",
+    "mp": "market_position", "rp": "retail_price_usd", "ra": "retail_price_as_of_text",
+}
+_METAOBJECT_NAMES = {"official_url": "source_url", "case": "description", "retail_price_as_of": "retail_price_as_of_text"}
+_BRAND_NAMES = {"summary": "story", "production": "production_note"}
+_ONE_YEAR = re.compile(r"(?:1[5-9]|20)\d\d")
+
+# Brand fields, under the keys the brand loader reads (contract section 7). The flags are the owner's.
 _BRAND_TEXT = {"name": "name", "country": "country", "origin": "origin", "founded": "founded", "founders": "founders",
                "ownership": "ownership", "story": "story", "why_collectible": "whyCollectible",
                "production_note": "productionNote", "website": "website", "instagram_handle": "instagramHandle",
                "data_source_note": "dataSourceNote", "seo_title": "seoTitle", "seo_description": "seoDescription"}
-_BRAND_IGNORED = {"handle", "status", "watches", "watches_2"}
+# The facts are linked in normalise_export; the last three are the store's own notes and are not copied (issue 96).
+_BRAND_IGNORED = {"handle", "status", "watches", "watches_2", "facts", "link_verified", "content_status", "last_checked"}
 # The store's own exclusion flags. brand-policy.json is what excludes; these are only reported.
 _STORE_FLAGS = ("excluded", "ads_excluded")
 _STORE_LINK = ("in_store_collection", "in_store_collection_id")
@@ -87,6 +107,27 @@ def _fields(node: Mapping[str, Any]) -> dict[str, Any]:
     """A metaobject's ``fields`` list as a mapping under snake_case names."""
     pairs = node.get("fields") or []
     return {_snake(str(pair.get("key"))): pair.get("value") for pair in pairs if pair.get("value") not in (None, "")}
+
+
+def _renamed(data: Mapping[str, Any], names: Mapping[str, str]) -> dict[str, Any]:
+    """The data under the record's names. A field whose place is taken keeps its own name, so it is listed, not lost."""
+    out = {key: value for key, value in data.items() if key not in names}
+    for key, value in data.items():
+        if key in names:
+            out[names[key] if names[key] not in out else key] = value
+    return out
+
+
+def _year_name(value: Any) -> str:
+    return "year_introduced" if _ONE_YEAR.fullmatch(_text(value)) else "year_text"
+
+
+def _visibility(node: Mapping[str, Any], otherwise: str) -> str:
+    """Whether the store shows this record. An export from before the status was asked for has only a status field."""
+    if "capabilities" in node:
+        status = ((node["capabilities"] or {}).get("publishable") or {}).get("status")
+        return {"ACTIVE": "live", "DRAFT": "hidden"}.get(status, "unknown")
+    return _VISIBILITY.get(_text(_fields(node).get("status")).lower(), otherwise)
 
 
 def _loaded(value: Any) -> Any:
@@ -167,14 +208,11 @@ class _Report:
             self.dropped(name, "this is not text, so it was not copied")
         return _text(value)
 
-    def checked_text(self, name: str, value: str, *, price_holds: bool = False) -> str:
+    def checked_text(self, name: str, value: str) -> str:
         """The text, or "" when it may not be copied. A description that quotes a price stays, and holds the watch."""
         found = claim_rows(self.brand, self.handle, name, value)
         self.rows.extend(found)
-        kinds = {row["kind"] for row in found}
-        if "claim" in kinds or ("price_quote" in kinds and not price_holds):
-            return ""
-        return value
+        return "" if any(row["field"] != claims.PRICE_IN_TEXT for row in found) else value
 
 
 def _retail(data: Mapping[str, Any], record: dict, report: _Report) -> None:
@@ -196,7 +234,8 @@ def _estimate(data: Mapping[str, Any], record: dict, report: _Report) -> None:
     if not any(key in data for key in ("estimate_low_usd", "estimate_high_usd")):
         return
     listed = _loaded(data.get("estimate_sources"))
-    listed = listed if isinstance(listed, list) else [listed] if listed else []
+    # A metaobject holds several links as text, one on each line.
+    listed = listed if isinstance(listed, list) else [line for line in str(listed or "").splitlines() if line.strip()]
     sources = [str(link).strip() for link in listed if is_web_link(str(link).strip())]
     if len(sources) != len(listed):
         report.dropped("estimate_sources", "a source of the estimate is not a web link")
@@ -239,27 +278,42 @@ def _images(data: Mapping[str, Any], report: _Report) -> list[dict]:
     if not raw:
         return []
     photos = []
+    lacking: set[str] = set()
     for item in raw if isinstance(raw, list) else [raw]:
         item = item if isinstance(item, Mapping) else {"url": item}
         url = _text(item.get("url") or item.get("src"))
+        if url.startswith("gid:"):
+            report.add("dropped_value", "images", "this photo is not in images.json", value=url)
+            continue
         # Only the address can be judged offline; Shopify's own answer is checked when the photo row is saved.
         problem = image_link_problem(url, 200, "image/jpeg")
         if problem:
             report.dropped("images", problem)
             continue
-        permission = _text(item.get("permission")).lower().replace("_", " ")
-        photo = {"url": url, "permission": _PERMISSIONS.get(permission, "not_cleared")}
+        said = _text(item.get("permission"))
+        permission = _PERMISSIONS.get(" ".join(re.findall("[a-z]+", said.lower())))
+        if said and not permission:
+            report.add("dropped_value", "images", "this photo permission is not one of the known states; held as not cleared",
+                       value=said)
+        photo = {"url": url, "permission": permission or "not_cleared"}
         for key in ("alt", "credit"):
             if _text(item.get(key)):
                 photo[key] = _text(item[key])
         link = _text(item.get("source_url") or item.get("sourceUrl"))
         if is_web_link(link):
             photo["source_url"] = link
+        if item.get("fill_frame") is True:
+            photo["fill_frame"] = True
         photos.append(photo)
+        if permission in (None, "public_credited", "cleared"):
+            lacking.update(name for name, there in (("permission", said), ("credit", "credit" in photo),
+                                                    ("source_url", "source_url" in photo)) if not there)
+    for name in sorted(lacking):
+        report.add("hidden_photo", name, "no page shows a photo without a permission, a credit and a source link (R9)")
     return photos
 
 
-def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
+def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str | None,
             visibility: str) -> tuple[dict | None, list[dict]]:
     report = _Report(brand, handle)
     data = {_ALIASES.get(key, key): value for key, value in data.items()}
@@ -267,11 +321,13 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
         report.add("rejected_watch", "handle", "the watch has no usable handle", value=handle or None)
         return None, report.rows
 
-    record: dict[str, Any] = {"handle": handle, "source_handle": handle, "brand": brand, "shopify_source": source}
+    record: dict[str, Any] = {"handle": handle, "brand": brand}
+    if source:  # a record copied from Shopify keeps where it came from
+        record.update(source_handle=handle, shopify_source=source)
     for name in _TEXT:
         value = report.words(data, name)
         if value:
-            value = report.checked_text(name, value, price_holds=name == "description")
+            value = report.checked_text(name, value)
         if value:
             record[name] = value
     if "title" not in record:
@@ -292,7 +348,7 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
     for name, choices in _CHOICES.items():
         value = report.words(data, name)
         if value:
-            choice = choices.get(value.lower().replace("_", " "))
+            choice = choices.get(_YEAR_LOOKED.sub("", value.lower().replace("_", " ")))
             if choice:
                 record[name] = choice
             else:
@@ -304,13 +360,23 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
             record["source_url"] = link
         else:
             report.dropped("source_url", "not a web link")
+    if "last_checked" in data:
+        day = _day(data["last_checked"])
+        if day:
+            record["last_checked"] = day
+        else:
+            report.dropped("last_checked", "not a date")
     _retail(data, record, report)
     _estimate(data, record, report)
+    label = _text(data.get("market_position"))
+    if label:
+        reason = "says where the market sits against retail; the owner decides"
+        report.add("claim", claims.RETAIL_LABEL, reason, value=label, wording=label)
     record["value_history"] = _history(data, report)
     record["images"] = _images(data, report)
     record["price_points"] = []
-    status = _text(data.get("status")).lower()
-    record["shopify_visibility"] = _VISIBILITY.get(status, visibility)
+    if source:
+        record["shopify_visibility"] = visibility
 
     for name in _CLAIM_FIELDS:
         if name in data:
@@ -320,16 +386,43 @@ def _record(data: Mapping[str, Any], *, handle: str, brand: str, source: str,
     return record, report.rows
 
 
-def normalize_metaobject(node: Mapping[str, Any], *, brands: Mapping[str, str],
-                         visibility_of: Mapping[str, str] | None = None) -> tuple[dict | None, list[dict]]:
-    """One ``zi_watch`` record. ``brands`` maps what a watch may call its brand (id or handle) to the brand's handle."""
+def normalize_item(data: Mapping[str, Any], *, handle: str, brand: str) -> tuple[dict | None, list[dict]]:
+    """One watch from any other source (the brand importers), under the same rules; record keys in, a record out."""
+    return _record(data, handle=handle, brand=brand, source=None, visibility="unknown")
+
+
+def _store_photos(data: Mapping[str, Any], handle: str, files: Mapping[str, Mapping[str, str]]) -> list[dict]:
+    """The photos of one metaobject watch: each id looked up, with the credit, permission and source the watch gives them."""
+    shared = {key: data[name] for name, key in _PHOTO_FIELDS.items() if _text(data.get(name))}
+    photos = []
+    for item in _photo_items(data.get("images")):
+        found = files.get(_text(item.get("url")), {})
+        photo = {**shared, **item, **found}
+        if photo.get("alt") == handle:  # the store kept the watch's handle there; it describes nothing to a reader
+            del photo["alt"]
+        photos.append(photo)
+    return photos
+
+
+def normalize_metaobject(node: Mapping[str, Any], *, brands: Mapping[str, str], visibility_of: Mapping[str, str] | None = None,
+                         files: Mapping[str, Mapping[str, str]] | None = None) -> tuple[dict | None, list[dict]]:
+    """One ``zi_watch`` record. ``brands`` maps what a watch may call its brand (id or handle) to the brand's handle, and
+    ``files`` the id of an image file to its address."""
     data = _fields(node)
     handle = str(node.get("handle") or "")
     brand = brands.get(_text(data.get("brand")))
     if brand is None:
         return None, [exception_row("rejected_watch", None, handle, "brand", "the watch names no brand in the export")]
+    data = _renamed(data, {**_METAOBJECT_NAMES, "year": _year_name(data.get("year"))})
+    lines = [line.strip() for line in _text(data.get("summary")).splitlines() if line.strip()]
+    if lines and not {"collection", "subtitle"} & set(data):
+        data.update(zip(("collection", "subtitle"), lines))
+        if len(lines) <= 2:
+            del data["summary"]  # with a third line it stays, and is listed
+    if data.get("images"):
+        data["images"] = _store_photos(data, handle, files or {})
     return _record(data, handle=handle, brand=brand, source="metaobject",
-                   visibility=(visibility_of or {}).get(brand, "unknown"))
+                   visibility=_visibility(node, (visibility_of or {}).get(brand, "unknown")))
 
 
 def _span_end(text: str, start: int) -> int:
@@ -392,9 +485,75 @@ def _data_lists(text: str) -> tuple[list[dict], list[int]]:
             position = start + 1
 
 
-def normalize_snippet(text: str, brand: str, *, visibility: str = "unknown") -> tuple[list[dict], list[dict]]:
-    """The watches of one theme data file (``snippets/zi-data-<brand>.liquid``)."""
+def _photo_items(value: object) -> list[dict]:
+    """The photos of one watch as the source has them, each as an object."""
+    raw = _loaded(value)
+    items = raw if isinstance(raw, list) else [raw] if raw else []
+    return [dict(item) if isinstance(item, Mapping) else {"url": item} for item in items]
+
+
+def _completed(data: dict, base: brand_bases.Base) -> dict:
+    """The watch with its short links made whole and the brand's photo credit where a photo has none of its own."""
+    data = dict(data)
+    photos = _photo_items(data.get("images"))
+    for photo in photos:
+        photo["url"] = brand_bases.join(base.photos, _text(photo.get("url") or photo.get("src")))
+        if base.credit and not _text(photo.get("credit")):
+            photo["credit"] = base.credit
+    if photos:
+        data["images"] = photos
+    if isinstance(data.get("source_url"), str):
+        data["source_url"] = brand_bases.join(base.links, data["source_url"].strip())
+    return data
+
+
+def _theme_items(text: str) -> tuple[list[dict], list[int]]:
+    """The watches of one theme file under the record's names, and where each list that lost something starts."""
     items, broken = _data_lists(text)
+    return [_theme_item(item) for item in items], broken
+
+
+def _theme_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    data = {_snake(str(key)): value for key, value in item.items() if value not in (None, "")}
+    size = "case_diameter_mm" if _number(data.get("d")) is not None else "case_diameter_text"
+    data = _renamed(data, {**_THEME_NAMES, "d": size, "y": _year_name(data.get("y"))})
+    fills = data.pop("wd", None)
+    if "iu" in data:
+        fills = fills is True or (not isinstance(fills, bool) and _text(fills).lower() not in ("", "0", "false"))
+        photos = [{**photo, "fill_frame": fills} for photo in _photo_items(data.pop("iu"))]
+        data["images"] = [*_photo_items(data.get("images")), *photos]
+    return data
+
+
+def snippets(root: Path) -> dict[str, str]:
+    """The text of each brand's theme file."""
+    return {path.stem.removeprefix("zi-data-"): path.read_text(encoding="utf-8")
+            for path in sorted((root / "theme" / "snippets").glob("zi-data-*.liquid"))}
+
+
+def brand_handles(root: Path) -> set[str]:
+    """Every brand the export knows: by its record or by its theme file."""
+    return {str(node.get("handle")) for node in _nodes(root, "zi_brand") if node.get("handle")} | set(snippets(root))
+
+
+def short_links(root: Path) -> dict[str, tuple[list[str], list[str]]]:
+    """The short photo links and page links in each brand's theme file: what needs a link base."""
+    def short(values: Iterable[object]) -> list[str]:
+        words = (_text(value) for value in values)
+        return [word for word in words if word and brand_bases.join("https://x.example/", word) != word]
+
+    found = {}
+    for brand, text in snippets(root).items():
+        items = _theme_items(text)[0]
+        found[brand] = (short(photo.get("url") or photo.get("src") for item in items for photo in _photo_items(item.get("images"))),
+                        short(item.get("source_url") for item in items if isinstance(item.get("source_url"), str)))
+    return found
+
+
+def normalize_snippet(text: str, brand: str, *, visibility: str = "unknown",
+                      base: brand_bases.Base = brand_bases.Base()) -> tuple[list[dict], list[dict]]:
+    """The watches of one theme data file (``snippets/zi-data-<brand>.liquid``)."""
+    items, broken = _theme_items(text)
     if not items and not broken:
         reason = "no watch list could be read from this brand's theme file"
         return [], [exception_row("unreadable_file", brand, None, None, reason, watch_count=None)]
@@ -402,9 +561,8 @@ def normalize_snippet(text: str, brand: str, *, visibility: str = "unknown") -> 
     reason = "a list of watches in this theme file could not be read, in whole or in part"
     rows = [exception_row("unreadable_file", brand, None, None, reason, watch_count=None,
                           value=f"line {text.count(chr(10), 0, start) + 1}") for start in broken]
-    for item in items:
-        data = {_snake(str(key)): value for key, value in item.items() if value not in (None, "")}
-        record, found = _record(data, handle=_text(data.get("handle")), brand=brand, source="theme_file",
+    for data in items:
+        record, found = _record(_completed(data, base), handle=_text(data.get("handle")), brand=brand, source="theme_file",
                                 visibility=visibility)
         rows.extend(found)
         if record:
@@ -429,15 +587,14 @@ def _facts(facts: Iterable[Mapping[str, Any]], report: _Report) -> list[dict]:
 
 def normalize_brand(node: Mapping[str, Any], *, facts: Iterable[Mapping[str, Any]]) -> tuple[dict | None, list[dict]]:
     """One ``zi_brand`` record with its facts, under the keys the brand loader reads."""
-    data = _fields(node)
+    data = _renamed(_fields(node), _BRAND_NAMES)
     handle = str(node.get("handle") or "")
     report = _Report(handle, None)
     if not _HANDLE.fullmatch(handle) or not _text(data.get("name")):
         report.add("rejected_brand", "name", "the brand record has no usable handle or no name", watch_count=None)
         return None, report.rows
-    status = _text(data.get("status")).lower()
     brand: dict[str, Any] = {"handle": handle, "sourceHandle": handle, "shopifySource": "metaobject",
-                             "shopifyVisibility": _VISIBILITY.get(status, "unknown")}
+                             "shopifyVisibility": _visibility(node, "unknown")}
     for name, key in _BRAND_TEXT.items():
         value = report.words(data, name)
         if value:
@@ -450,8 +607,11 @@ def normalize_brand(node: Mapping[str, Any], *, facts: Iterable[Mapping[str, Any
             report.add("dropped_value", "in_store_collection", "this brand never gets a stock link", value=link)
         else:
             brand["inStoreCollectionId"] = link
-    if "tier" in data:
-        report.add("owner_field", "tier", "only the owner sets the tier", value=_text(data["tier"]) or None)
+    tier = report.words(data, "tier")
+    if tier:
+        brand["tier"] = tier
+        reason = "copied when the brand is created; after that only the owner changes it"
+        report.add("owner_field", "tier", reason, value=tier, watch_count=None)
     if "under_retail" in data:
         report.add("claim", "under_retail", "a badge; the owner decides", wording=_text(data["under_retail"]) or None)
     for name in _STORE_FLAGS:
@@ -480,6 +640,40 @@ def _nodes(root: Path, kind: str) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def _image_files(root: Path) -> dict[str, dict[str, str]]:
+    """The address and the alternative text of every image file, by its id."""
+    path = root / "images.json"
+    listed = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+    files = {}
+    for item in listed:
+        url = _text((item.get("image") or {}).get("url"))
+        if url:
+            files[str(item.get("id"))] = {"url": url, **({"alt": item["alt"]} if _text(item.get("alt")) else {})}
+    return files
+
+
+def _shows_the_badge(record: Mapping[str, Any]) -> bool:
+    """The old brand page put its badge on every watch but the discontinued and the unique ones."""
+    return (record.get("edition_type") not in ("discontinued", "unique")
+            and record.get("production_status") not in ("discontinued", "unique_or_commission"))
+
+
+def _page_claims(pages: Mapping[str, str], records: Iterable[Mapping[str, Any]]) -> list[dict]:
+    """The badge and the percentage each saved brand page shows, with how many of its watches showed them."""
+    shown = Counter(record["brand"] for record in records if _shows_the_badge(record))
+    rows = []
+    for brand, text in sorted(pages.items()):
+        marks = brand_bases.page_marks(text)
+        if marks.badge:
+            rows.append(exception_row("claim", brand, None, claims.RETAIL_BADGE, "a badge; the owner decides",
+                                      wording="Under retail", watch_count=shown[brand]))
+        percent = marks.percent.rstrip("% ")
+        if percent not in ("", "0", "false"):
+            rows.append(exception_row("claim", brand, None, claims.PERCENT_BELOW, "a percentage; the owner decides",
+                                      value=percent, wording=f"{percent}% below MRP", watch_count=shown[brand]))
+    return rows
+
+
 def _price_point(node: Mapping[str, Any]) -> tuple[str, dict | None]:
     data = _fields(node)
     currency = _text(data.get("currency")).upper()
@@ -497,7 +691,7 @@ def _merged(rows: Iterable[dict]) -> list[dict]:
     counted: dict[tuple, dict] = {}
     kept = []
     for row in rows:
-        if row["kind"] == "unknown_field" and row["watch_count"] is not None:
+        if row["kind"] in ("unknown_field", "hidden_photo") and row["watch_count"] is not None:
             key = (row["kind"], row["brand"], row["field"])
             if key in counted:
                 counted[key]["watch_count"] += row["watch_count"]
@@ -509,13 +703,18 @@ def _merged(rows: Iterable[dict]) -> list[dict]:
     return sorted(kept, key=lambda row: tuple(row[name] or "" for name in order))
 
 
-def normalise_export(root: str | Path) -> Result:
-    """Read one export folder. Raises ValueError when the folder is not an export."""
+def normalise_export(root: str | Path, *, pages: str | Path | None = None) -> Result:
+    """Read one export folder. Raises ValueError when the folder is not an export.
+
+    ``pages`` is a folder of saved brand pages: each says how its short links start and which claims it shows (brand_bases.py).
+    """
     root = Path(root)
     if not (root / "manifest.json").is_file():
         raise ValueError(f"{root} has no manifest.json: not an export folder")
     excluded = _policy()[0]
     brand_nodes, fact_nodes = _nodes(root, "zi_brand"), _nodes(root, "zi_fact")
+    fact_ids = {str(fact.get("id")) for fact in fact_nodes}
+    saved = brand_bases.read_pages(pages, brand_handles(root)) if pages is not None else None
 
     refs: dict[str, str] = {}
     brands: dict[str, dict] = {}
@@ -526,7 +725,13 @@ def normalise_export(root: str | Path) -> Result:
         refs[handle] = refs[str(node.get("id"))] = handle
         if handle in excluded:
             continue
-        own = [at for at, fact in enumerate(fact_nodes) if refs.get(_text(_fields(fact).get("brand"))) == handle]
+        # A brand lists the ids of its facts; a fact may also name its brand.
+        listed = _loaded(_fields(node).get("facts"))
+        listed = [str(item) for item in listed] if isinstance(listed, list) else []
+        own = [at for at, fact in enumerate(fact_nodes)
+               if str(fact.get("id")) in listed or refs.get(_text(_fields(fact).get("brand"))) == handle]
+        rows.extend(exception_row("dropped_value", handle, None, "facts_list", "the brand lists a fact that is not in the export",
+                                  value=item, watch_count=None) for item in listed if item not in fact_ids)
         brand, found = normalize_brand(node, facts=[fact_nodes[at] for at in own])
         rows.extend(found)
         if brand:
@@ -542,15 +747,19 @@ def normalise_export(root: str | Path) -> Result:
     visibility = {handle: brand["shopifyVisibility"] for handle, brand in brands.items()}
     candidates: list[dict] = []
     watch_nodes = _nodes(root, "zi_watch")
+    files = _image_files(root)
     for node in watch_nodes:
-        record, found = normalize_metaobject(node, brands=refs, visibility_of=visibility)
+        record, found = normalize_metaobject(node, brands=refs, visibility_of=visibility, files=files)
         rows.extend(found)
         if record:
             candidates.append(record)
-    for path in sorted((root / "theme" / "snippets").glob("zi-data-*.liquid")):
-        brand_handle = path.stem.removeprefix("zi-data-")
-        records, found = normalize_snippet(path.read_text(encoding="utf-8"), brand_handle,
-                                           visibility=visibility.get(brand_handle, "unknown"))
+    texts = snippets(root)
+    bases, unproven = brand_bases.for_export(root, short_links(root), saved, texts)
+    rows.extend(exception_row("dropped_value", brand_handle, None, "link_base", reason, value=address, watch_count=None)
+                for brand_handle, reason, address in unproven)
+    for brand_handle, text in texts.items():
+        records, found = normalize_snippet(text, brand_handle, visibility=visibility.get(brand_handle, "unknown"),
+                                           base=bases.get(brand_handle, brand_bases.Base()))
         rows.extend(found)
         candidates.extend(records)
 
@@ -569,6 +778,8 @@ def normalise_export(root: str | Path) -> Result:
     for brand_handle, count in skipped.items():
         reason = "an excluded brand is never imported or shown"
         rows.append(exception_row("excluded_brand", brand_handle, None, None, reason, watch_count=count))
+
+    rows.extend(_page_claims(saved or {}, taken.values()))
 
     # A real export names the watch by its metaobject id, not by its handle.
     handle_of = {str(node.get("id")): str(node.get("handle") or "") for node in watch_nodes}
@@ -589,7 +800,7 @@ def normalise_export(root: str | Path) -> Result:
     )
 
 
-def _jsonl(path: Path, items: Iterable[dict]) -> None:
+def write_jsonl(path: Path, items: Iterable[dict]) -> None:
     lines = "".join(json.dumps(item, ensure_ascii=False, sort_keys=True) + "\n" for item in items)
     path.write_bytes(lines.encode("utf-8"))
 
@@ -598,16 +809,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m zi_importers.migrate.normalize", description=__doc__.split("\n")[0])
     parser.add_argument("--export", required=True, help="the export folder (data/export/<date>)")
     parser.add_argument("--out", required=True, help="where the three files are written")
+    parser.add_argument("--pages", help="a folder of saved brand pages: link bases, badges, percentages")
     args = parser.parse_args(argv)
     try:
-        result = normalise_export(args.export)
+        result = normalise_export(args.export, pages=args.pages)
     except (OSError, ValueError) as error:
         print(f"nothing was written: {error}", file=sys.stderr)
         return 1
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    _jsonl(out / "brands.jsonl", result.brands)
-    _jsonl(out / "records.jsonl", result.records)
+    write_jsonl(out / "brands.jsonl", result.brands)
+    write_jsonl(out / "records.jsonl", result.records)
     claims.write_exceptions(out / "exceptions.csv", result.rows)
     held = sum(1 for record in result.records if record["hold_reasons"])
     print(f"brands {len(result.brands)}, watches {len(result.records)} (held {held}), exception rows {len(result.rows)}")

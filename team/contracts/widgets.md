@@ -62,8 +62,9 @@ and `currency` from `clickContext()` in `src/features/enquiry/context.ts`. `trac
 `NEXT_PUBLIC_GA4_MEASUREMENT_ID` holds a `G-...` ID; the page that loads gtag.js (Person A's layout) reads the same
 name.
 
-Country, currency and page are NOT props. Currency: `USD` until A-2.9 exposes the chosen currency
-(`currentCurrency()` from `src/features/currency-switcher/`, requested of Person A); then `clickContext()` reads it.
+Country, currency and page are NOT props. Currency: `clickContext()` returns `currentCurrency()` from
+`@/features/currency-switcher` (A-2.9, contract C15): the visitor's chosen currency, `USD` until they choose another
+and always on the server (27 Dec 2026).
 Country: not guessed in the browser (the browser language is not where a visitor is); GA4 adds its own country to
 every event, and B-2.2 stores the country and the page from the server request with the stored click.
 
@@ -73,7 +74,7 @@ every event, and B-2.2 stores the country and the page from the server request w
 |---|---|---|---|
 | `@/features/legal` | `PhotoCredit` | `{ credit: string; sourceUrl: string; watchHandle: string }` | Person A's brand cards and Person B's watch page, under every photo (R9) |
 | `@/features/legal` | `LegalNotice` | none | Person B's watch page; Person A's brand pages (A-2.4). B-2.8 (PUB-13): the estimate disclaimer, the written-quote line and the duties notice as real text |
-| `@/features/legal` | `LegalFooter` | none | Person A's site layout (`src/app/(frontend)/layout.tsx`), once, asked of Person A by issue. Render it once, inside `<body>` and after `<main>`, so it keeps the `contentinfo` landmark. B-2.8: a `<footer>` with the same three lines, then the trust promises the owner has confirmed (none yet, AP-17) |
+| `@/features/legal` | `LegalFooter` | none | Person A's site layout (`src/app/(frontend)/layout.tsx`), once, asked of Person A by issue. Render it once, inside `<body>` and after `<main>`, so it keeps the `contentinfo` landmark. B-2.8: a `<footer>` with the same three lines, then the two trust promises the owner approved word for word on 26 Dec 2026 (AP-17), as a list; counsel reviews them with the rest of `wording.ts` (AP-25) |
 | `@/features/legal` | `UnverifiedMarker` | none | Person A's brand pages, after a brand story not checked against a source: `(unverified)` |
 | `@/features/legal` | `ESTIMATE_DISCLAIMER`, `WRITTEN_QUOTE_LINE`, `DUTIES_NOTICE`, `RETAIL_PRICE_LABEL`, `UNDATED_PRICE`, `UNVERIFIED_MARKER`, `MODEL_SCOPE_LABEL`, `TRUST_PROMISES` | strings | B-2.8: every approved sentence, kept only in `src/features/legal/wording.ts` (AP-17, counsel AP-25). Import them; never write them again in another file under `src/` (a unit test checks; the one pinned copy is `MODEL_SCOPE_LABEL` in `src/domain/market-note/rules.ts`, because domain code may not import a feature, and a test keeps it equal). A retail price is shown as `Retail price: <price> (Official brand list price for a new piece, as of <date>)` and then a `source` link when the source is a web link; `date not recorded` replaces `as of <date>` when the date is empty or only spaces |
 | `@/features/watch-detail` | `WatchDetail` | `{ page: WatchPage }` (the result of `getWatchPage`) | Person A's watch route, and inside `WatchSheet` |
@@ -108,7 +109,8 @@ Shopify's published steps, a 90-second timestamp window); anything else gets 403
 missing secret gets 500. `/admin` and `/api` keep their own rules, except that a request that came through the App
 Proxy (it carries `path_prefix` or `signature`) to `/admin` or a private `/api` route gets 403; `/api/enquiry-click`
 and `/api/health` are public. `ZI_PAGE_GUARD=password` (staging) asks for the shared password instead (the browser's
-own password box; ten wrong tries a minute from one address or a hundred from all, then a wait). On this computer
+own password box; ten wrong tries a minute from one address or a hundred from all, then a wait); since B-2.9 it
+covers `/admin` and the private `/api` routes too, so only the public routes and the built files answer without it. On this computer
 it is off only with `ZI_PAGE_GUARD=off`; anything else means the signature. `SHOPIFY_APP_PROXY_SHOP`, when set, pins
 the signing store.
 Person A's A-3.2 proves it on a live request and builds nothing of its own.
@@ -118,7 +120,8 @@ Person A's A-3.2 proves it on a live request and builds nothing of its own.
 Pages read data only through these. **Since B-2.3 they read the database** (`src/server/queries/read.ts`): active
 brands and watches only, photos only when rule R9 allows (`isPhotoVisible`: permission `public_credited` or
 `cleared`, a credit line and a web-link source), each answer cached under the tags of C13 below. The B-1.4 stand-ins
-(made-up brands `sample-atelier` with 30 active references, `sample-maison` with 2, and the draft brand
+(made-up brands `sample-atelier` with 30 active references, `sample-maison` with 2, one men's and one unisex, so it has
+no Ladies button, and the draft brand
 `sample-draft`, which is never returned) moved to `src/server/queries/stand-ins.ts`, which does not import payload.
 **In the unit-test project `@/server/queries` resolves to the stand-ins** (`vitest.config.mts`), because unit tests
 run without a database: page tests that call these functions keep getting the sample data. The integration tests
@@ -132,7 +135,11 @@ export function getHub(): Promise<Hub>
 
 export function getBrandPage(handle: string, query?: BrandPageQuery): Promise<BrandPage | null>
 // BrandPageQuery = { search?: string; collection?: string; audience?: Audience; production?: ProductionStatus; page?: number }
-// BrandPage = { brand: BrandSummary; collections: { handle, name }[]; items: WatchCard[]; total: number; page: number; pageSize: number }
+// BrandPage = { brand: BrandSummary; collections: { handle, name }[]; audiences?: ('ladies' | 'men')[]; items: WatchCard[];
+//   total: number; page: number; pageSize: number }
+// audiences (AP-17, 26 Dec 2026): the Ladies and Men buttons this brand can fill, in the order of the buttons. Hide a button
+//   that is not in the list: the brand has no active watch marked that way. It covers the whole brand, so it stays the same
+//   under any search, filter or page. A unisex or unspecified watch counts for neither. Missing means not known: show both.
 // The search runs over every reference of the brand, never only the loaded cards; page starts at 1 (a page that is
 // not a finite number, such as NaN, gives page 1); null for an unknown or inactive brand.
 export const BRAND_PAGE_SIZE = 24 // cards per brand page; BrandPage.pageSize carries the same number
@@ -145,6 +152,10 @@ export function getCompareWatches(picks: readonly ComparePick[]): Promise<WatchP
 export function getWatchPage(brandHandle: string, handle: string): Promise<WatchPage | null>
 // WatchPage = { brand: BrandSummary; watch: WatchDetailData; photos: Photo[]; otherVersions: WatchCard[];
 //   marketNote?: MarketNoteView | null; valueHistory?: ValuePoint[] }   (the last two added by B-2.6, optional)
+// WatchCard (brand page items and otherVersions) gains, for A-2.4 (PUB-5), all optional: caseDiameterMm?: number | null,
+//   caseDiameterText?: string | null, marketNote?: MarketNoteView | null (the watch's latest note: the estimate is lowUsd
+//   to highUsd in US dollars, through Money; the market chip is position and basis). The watch page keeps its note in
+//   WatchPage.marketNote only: WatchDetailData has no marketNote. A new market note purges the brand tag too.
 // MarketNoteView = { lowUsd, highUsd, date (YYYY-MM-DD), basis, sources: string[], position: 'above'|'around'|'below'|null,
 //   scope: 'reference'|'model'|null }: the watch's latest market note by date. ValuePoint = { year, usd }: every stored
 //   yearly price, in year order; the value chart draws exactly these. BrandSummary.stockUrl? (B-2.6): our store's page for
@@ -226,7 +237,8 @@ Written by B-2.3. Names in `src/server/queries/cache-tags.ts`; the purge is the 
 | a collection | `zi:brand:<its brand>` |
 | a watch | `zi:watch:<brand>/<handle>` and `zi:brand:<brand>` (old and new place on a rename or move), `zi:hub`, `zi:sitemap` |
 | a photo (a take-down included) | `zi:watch:<brand>/<handle>` and `zi:brand:<brand>` of its watch |
-| a market note or a yearly price (B-2.6) | `zi:watch:<brand>/<handle>` of its watch (the cards do not show them) |
+| a market note (B-2.6; A-2.4 cards) | `zi:watch:<brand>/<handle>` of its watch and `zi:brand:<brand>` (its card shows the estimate and the market chip) |
+| a yearly price (B-2.6) | `zi:watch:<brand>/<handle>` of its watch (no card shows it) |
 | a redirect | `zi:redirects` |
 
 Every cached answer is read again after 300 seconds (`CACHE_SECONDS`) even without a purge, so any change shows within

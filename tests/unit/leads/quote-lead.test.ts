@@ -183,6 +183,15 @@ describe('recordQuoteLead', () => {
     expect((await send(valid, { limiter })).response.status).toBe(201)
   })
 
+  it('stores one request when a visitor sends several at the same moment and only one is allowed', async () => {
+    // All of them pass the first look, before any has been counted; the second look stops the rest.
+    const limiter = createRateLimiter({ limit: 1, windowMs: 60_000 })
+    const fake = fakePayload()
+    const answers = await Promise.all([1, 2, 3].map((n) => send({ ...valid, email: `burst${n}@example.test` }, { limiter }, {}, fake)))
+    expect(answers.map(({ response }) => response.status).sort()).toEqual([201, 429, 429])
+    expect(fake.created).toHaveLength(1)
+  })
+
   it('still stops a flood of refused posts from one visitor', async () => {
     const attemptLimiter = createRateLimiter({ limit: 2, windowMs: 60_000 })
     const fake = fakePayload()

@@ -622,3 +622,32 @@ def test_the_real_transport_stops_reading_a_huge_answer() -> None:
     big = FakeResponse(200, b"x" * 100, {})
     with pytest.raises(OSError, match="too large"):
         urllib_transport(request_for(), opener=FakeOpener(big), max_body=50)
+
+
+# --- the site's own routes (A-5.2) ---------------------------------------------------------------------------------------
+
+
+def test_call_posts_to_a_route_with_the_key_and_is_sent_again_after_a_lost_connection(fake: FakePayload, sleeps: list[float]) -> None:
+    fake.routes["market/queue"] = lambda data: (200, {"ok": True, "sent": data})
+    fake.script = [Drop(), Reply(503)]
+    assert make(fake, sleeps).call("market/queue", {"a": 1}) == {"ok": True, "sent": {"a": 1}}
+    assert [r.method for r in fake.requests] == ["POST"] * 3 and fake.requests[-1].url.endswith("/api/market/queue")
+
+
+def test_call_shows_the_routes_own_reason(fake: FakePayload, sleeps: list[float]) -> None:
+    fake.routes["market/results"] = lambda data: (400, {"ok": False, "error": "lines must be a list."})
+    with pytest.raises(PayloadError, match="lines must be a list."):
+        make(fake, sleeps).call("market/results", {})
+
+
+@pytest.mark.parametrize("bad", ["", "/x", "a//b", "../users", "market/queue?x=1", None])
+def test_call_refuses_a_route_that_is_not_plain_names(bad: object, fake: FakePayload, sleeps: list[float]) -> None:
+    with pytest.raises(PayloadError):
+        make(fake, sleeps).call(bad, {})
+    assert fake.requests == []
+
+
+@pytest.mark.parametrize(("address", "local"), [("http://localhost:3000", True), ("http://127.0.0.1", True), ("http://[::1]:3000", True),
+                                                ("https://localhost.example.com", False), ("https://zi.example.com:443", False)])
+def test_is_local_only_for_this_computer(address: str, local: bool, fake: FakePayload) -> None:
+    assert PayloadClient(address, "test-key", transport=fake).is_local is local

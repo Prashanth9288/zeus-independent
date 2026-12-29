@@ -63,6 +63,14 @@ export type WatchCard = {
   productionStatus: ProductionStatus
   audience: Audience
   photo: Photo | null
+  // For A-2.4 (PRD PUB-5: the card shows the size, the market chip and the estimate line). Optional (contract C7:
+  // Phase 2 only adds optional fields); missing or null both mean none. The size is the watch page's own two fields.
+  // marketNote is the watch's latest market note, the same shape as WatchPage.marketNote: the estimate is lowUsd to
+  // highUsd (in US dollars; show it through Money), the chip is position and basis. The real page data and the
+  // stand-ins always fill all three on brand page and other-version cards.
+  caseDiameterMm?: number | null
+  caseDiameterText?: string | null
+  marketNote?: MarketNoteView | null
 }
 
 export type BrandPageQuery = {
@@ -76,6 +84,10 @@ export type BrandPageQuery = {
 export type BrandPage = {
   brand: BrandSummary
   collections: CollectionSummary[]
+  // AP-17: the Ladies and Men buttons this brand can fill, in the order of the buttons. A button that is not in the list
+  // is hidden: the whole brand has no active watch marked that way, whatever the search or filter in use. Optional;
+  // missing means not known, so show both.
+  audiences?: ('ladies' | 'men')[]
   items: WatchCard[]
   total: number
   page: number
@@ -110,7 +122,8 @@ export type WatchRetail = {
   retailSourceUrl: string | null
 }
 
-export type WatchDetailData = WatchCard &
+// The watch page keeps its market note once, in WatchPage.marketNote, so its watch has no marketNote of its own.
+export type WatchDetailData = Omit<WatchCard, 'marketNote'> &
   WatchSpecs &
   WatchRetail & {
     modelKey: string | null

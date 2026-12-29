@@ -1,8 +1,7 @@
 """A-1.6: claims and the three normalisers. Every brand, watch and value here is made up.
 
-The layout of the export folder is A-1.4's (team/contracts/shopify-copy.md section 5). The field names inside the records
-are taken from the PRD's field list (7.2, 7.3): the real store has not been exported, so whatever it calls differently
-must show up in exceptions.csv instead of vanishing.
+The layout of the export folder is A-1.4's (team/contracts/shopify-copy.md section 5). The field names here are the PRD's
+(7.2, 7.3); the names the real store uses are in test_store_names.py. Any other name must show up in exceptions.csv.
 """
 
 from __future__ import annotations
@@ -40,6 +39,27 @@ def kinds(rows):
     return sorted({row["kind"] for row in rows})
 
 
+@pytest.mark.parametrize(("words", "state", "listed"), [
+    ("Public, credited", "public_credited", False), ("Public image, credited", "public_credited", False),
+    ("public_credited", "public_credited", False), ("Cleared.", "cleared", False), ("", "not_cleared", False),
+    ("ask the brand", "not_cleared", True)])
+def test_a_photo_permission_is_read_whatever_its_punctuation_and_unknown_words_are_listed(words, state, listed):
+    record, rows = metaobject(images=[{"url": CDN + "a.jpg", "permission": words}])
+    assert record["images"][0]["permission"] == state
+    assert [row["value"] for row in rows if row["field"] == "images"] == ([words] if listed else [])
+
+
+def test_photos_no_page_may_show_are_counted_for_each_brand():
+    """Rule R9: a photo shows only with a permission, a credit and a source link. None of these is made up here."""
+    whole = {"url": CDN + "a.jpg", "permission": "Cleared", "credit": "Sample", "source_url": "https://example.com/p"}
+    items = [{"handle": "one", "name": "One", "images": [CDN + "a.jpg", CDN + "b.jpg"]},
+             {"handle": "two", "name": "Two", "images": [{**whole, "source_url": ""}]},
+             {"handle": "three", "name": "Three", "images": [whole, {**whole, "permission": "Not cleared", "credit": ""}]}]
+    _, rows = normalize.normalize_snippet(json.dumps(items), "sample-atelier")
+    merged = [(row["field"], row["watch_count"], row["handle"]) for row in normalize._merged(rows) if row["kind"] == "hidden_photo"]
+    assert merged == [("credit", 1, None), ("permission", 1, None), ("source_url", 2, None)]
+
+
 # --- claims and prices -------------------------------------------------------------------------------------------------
 
 
@@ -74,8 +94,8 @@ def test_claims_are_found_with_their_wording():
 def test_claim_rows_have_exactly_the_contract_columns():
     rows = claims.claim_rows("sample-atelier", "w1", "description", "Yours for $900, 10% under retail.")
     assert [sorted(row) for row in rows] == [sorted(claims.EXCEPTION_COLUMNS)] * len(rows)
-    assert kinds(rows) == ["claim", "price_quote"]
-    assert [row["reason"] for row in rows if row["kind"] == "price_quote"] == [claims.HOLD_TEXT]
+    assert kinds(rows) == ["claim"]
+    assert [row["reason"] for row in rows if row["field"] == "price_in_text"] == [claims.HOLD_TEXT]
 
 
 # --- metaobject watches ------------------------------------------------------------------------------------------------
@@ -102,7 +122,7 @@ def test_a_description_that_quotes_a_price_holds_the_watch():
     record, rows = metaobject(description="Sold new at CHF 9,000.")
     assert record["hold_reasons"] == [claims.HOLD_TEXT]
     assert record["description"] == "Sold new at CHF 9,000."
-    assert kinds(rows) == ["price_quote"]
+    assert [(row["kind"], row["field"]) for row in rows] == [("claim", "price_in_text")]
 
 
 def test_a_text_with_a_claim_is_left_out_and_listed():
@@ -140,7 +160,7 @@ def test_a_sourced_estimate_history_and_price_point_are_kept():
         estimate_data_points="3", market_position="Below retail", note_scope="this reference",
         value_history={"2025": 7500, "2024": 7000}, value_history_source="https://example.com/history",
     )
-    assert [(row["kind"], row["field"]) for row in rows] == [("dropped_value", "estimate_sources")]
+    assert [(row["kind"], row["field"]) for row in rows] == [("dropped_value", "estimate_sources"), ("claim", "retail_position_label")]
     assert record["retail_price_usd"] == 9000
     assert record["estimate"] == {
         "low_usd": 7000, "high_usd": 8000.5, "date": "2026-11-01", "basis": "dealer_listings",
@@ -164,7 +184,8 @@ def test_a_photo_is_fail_closed_and_must_be_a_shopify_file():
         {"url": CDN + "b.jpg", "alt": "Front", "credit": "Sample", "source_url": "https://example.com/p",
          "permission": "public_credited"},
     ]
-    assert [(row["kind"], row["field"]) for row in rows] == [("dropped_value", "images")]
+    assert [(row["kind"], row["field"]) for row in rows] == [
+        ("dropped_value", "images"), ("hidden_photo", "credit"), ("hidden_photo", "permission"), ("hidden_photo", "source_url")]
 
 
 def test_an_unknown_field_is_listed_not_lost():
@@ -244,7 +265,7 @@ def test_a_brand_takes_only_catalogue_fields_under_camel_case_names():
     assert brand == {
         "handle": "sample-atelier", "name": "Sample Atelier", "sourceHandle": "sample-atelier",
         "shopifyVisibility": "live", "shopifySource": "metaobject", "country": "Switzerland",
-        "whyCollectible": "Made up.", "inStoreCollectionId": "123",
+        "whyCollectible": "Made up.", "inStoreCollectionId": "123", "tier": "Atelier",
         "facts": [{"statement": "Founded: 1900", "sourceUrl": "https://example.com/f"}],
     }
     assert sorted((row["kind"], row["field"]) for row in rows) == [
@@ -342,7 +363,7 @@ def test_a_formatted_description_is_copied_as_plain_words():
 def test_a_formatted_description_that_quotes_a_price_holds_the_watch():
     record, rows = metaobject(description=rich(paragraph("Sold new at CHF 9,000.")))
     assert record["hold_reasons"] == [claims.HOLD_TEXT]
-    assert kinds(rows) == ["price_quote"]
+    assert [(row["kind"], row["field"]) for row in rows] == [("claim", "price_in_text")]
 
 
 @pytest.mark.parametrize("name", ["description", "edition_type", "source_url"])

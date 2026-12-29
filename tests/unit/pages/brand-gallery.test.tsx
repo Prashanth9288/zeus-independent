@@ -32,8 +32,11 @@ vi.mock('@/server/queries', async (original) => {
 import BrandRoute from '@/app/(frontend)/brands/[brand]/page'
 import SheetRoute from '@/app/(frontend)/brands/[brand]/@sheet/(.)[watch]/page'
 import { BrandGallery, BrandViewTracker, photoSources, readBrandQuery, underRetailLine } from '@/features/brand-gallery'
+import { en as words } from '@/features/brand-gallery/strings/en'
+import { CurrencyProvider } from '@/features/currency-switcher/CurrencyProvider'
 import { WatchSheet } from '@/features/watch-detail'
-import type { BrandPage, WatchCard } from '@/server/queries'
+import { BASIS_WORDS, POSITION_WORDS } from '@/features/watch-detail/copy'
+import type { BrandPage, MarketNoteView, WatchCard } from '@/server/queries'
 
 const card = (n: number, over: Partial<WatchCard> = {}): WatchCard => ({
   handle: `w-${n}`,
@@ -160,6 +163,115 @@ describe('the brand page', () => {
     const empty = brandPage({ items: [], total: 0, collections: [] }, { referenceCount: 0 })
     expect(gallery(empty).textContent).toMatch(/No watches are listed for this brand yet/)
     expect(gallery(brandPage({ items: [], total: 0 }), { search: 'zzz' }).textContent).toMatch(/No watch matches/)
+  })
+})
+
+describe('the Ladies and Men buttons (AP-17)', () => {
+  const buttons = (audiences?: BrandPage['audiences']) =>
+    ['Ladies', 'Men'].filter((name) => link(gallery(brandPage({ audiences })), name))
+
+  it('shows only the ones the brand has watches for', () => {
+    expect(buttons(['ladies', 'men'])).toEqual(['Ladies', 'Men'])
+    expect(buttons(['men'])).toEqual(['Men'])
+    expect(buttons([])).toEqual([])
+  })
+  it('shows both when the page data does not say', () => {
+    expect(buttons(undefined)).toEqual(['Ladies', 'Men'])
+  })
+  it('keeps the other two filters', () => {
+    const page = gallery(brandPage({ audiences: [] }))
+    expect(link(page, 'In production')).toBeTruthy()
+    expect(link(page, 'Discontinued')).toBeTruthy()
+  })
+})
+
+describe('the size, the market chip and the estimate on a card (PRD PUB-5)', () => {
+  const note: MarketNoteView = {
+    lowUsd: 31600,
+    highUsd: 44000,
+    date: '2026-12-02',
+    basis: 'dealer_listings',
+    sources: ['https://example.com/market/1'],
+    position: 'above',
+    scope: 'reference',
+  }
+  const one = (over: Partial<WatchCard>, brand: Partial<BrandPage['brand']> = {}) =>
+    cards(gallery(brandPage({ items: [card(1, over)] }, brand)))[0] as HTMLElement
+  const line = (over: Partial<MarketNoteView>) =>
+    one({ marketNote: { ...note, ...over } }).querySelector('[data-estimate]')?.textContent?.replace(/\s+/g, ' ') ?? null
+
+  it('shows the size in millimetres, or the words the source used', () => {
+    expect(one({ caseDiameterMm: 39.5 }).textContent).toContain('39.5 mm')
+    expect(one({ caseDiameterMm: null, caseDiameterText: '38 x 45 mm' }).textContent).toContain('38 x 45 mm')
+    expect(one({ caseDiameterMm: 39.5, caseDiameterText: '38 x 45 mm' }).textContent).not.toContain('38 x 45 mm')
+    for (const none of [{}, { caseDiameterMm: 0 }, { caseDiameterMm: Number.NaN, caseDiameterText: '  ' }]) {
+      expect(one(none).querySelector('[data-size]'), JSON.stringify(none)).toBeNull()
+    }
+  })
+
+  it('shows where the market sits, and the estimate with its basis, its date and a source link', () => {
+    const drawn = one({ marketNote: note })
+    expect(drawn.querySelector('[data-market-chip]')?.textContent).toBe('Market above retail')
+    expect(line({})).toBe('Estimate: USD 31,600 to USD 44,000 (based on dealer listings, 2 December 2026) source')
+    // The photo's credit has a source link of its own.
+    const source = drawn.querySelector('[data-estimate] a')
+    expect(source?.getAttribute('href')).toBe('https://example.com/market/1')
+    expect(source?.getAttribute('rel')).toBe('noopener noreferrer nofollow')
+  })
+
+  it('says so when the estimate covers the whole model, and when it has only one end', () => {
+    expect(line({ scope: 'model' })).toContain('USD 44,000 for this model in all versions (based on')
+    expect(line({ highUsd: null })).toContain('Estimate: from USD 31,600 (based on')
+    expect(line({ lowUsd: null })).toContain('Estimate: up to USD 44,000 (based on')
+  })
+
+  it('shows nothing of a note without an amount, a date or a web link to its source', () => {
+    expect(line({ lowUsd: null, highUsd: Number.NaN })).toBeNull()
+    expect(line({ date: 'soon' })).toBeNull()
+    expect(line({ sources: [] })).toBeNull()
+    expect(line({ sources: ['javascript:alert(1)'] })).toBeNull()
+    expect(one({ marketNote: { ...note, sources: [] } }).querySelector('[data-market-chip]')).toBeNull()
+    expect(one({ marketNote: { ...note, position: null } }).querySelector('[data-market-chip]')).toBeNull()
+    expect(one({ marketNote: null }).textContent).not.toMatch(/estimate|market/i)
+  })
+
+  it('shows "Under retail" in place of both when the brand has the owner\'s ticked badge', () => {
+    const drawn = one({ marketNote: note }, { underRetail: true, underRetailVerified: true })
+    expect(drawn.textContent).toContain('Under retail')
+    expect(drawn.textContent).not.toMatch(/estimate|market/i)
+  })
+
+  it('uses the same words as the watch page (Person B)', () => {
+    expect(words.basis).toEqual(BASIS_WORDS)
+    expect(words.position).toEqual(POSITION_WORDS)
+  })
+
+  it('changes the estimates when the visitor changes the currency', () => {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    const rates = [
+      { currency: 'USD', perUsd: 1, date: '2026-12-23', stale: false },
+      { currency: 'EUR', perUsd: 0.5, date: '2026-12-23', stale: false },
+    ]
+    const place = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(place)
+    act(() =>
+      root.render(
+        <CurrencyProvider rates={rates}>
+          <BrandGallery page={brandPage({ items: [card(1, { marketNote: note })] })} />
+        </CurrencyProvider>,
+      ),
+    )
+    const estimate = () => place.querySelector('[data-estimate]')!.textContent!.replace(/\s+/g, ' ')
+    expect(estimate()).toContain('USD 31,600 to USD 44,000')
+    const menu = place.querySelector('select')!
+    act(() => {
+      menu.value = 'EUR'
+      menu.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(estimate()).toContain('EUR 15,800 to EUR 22,000')
+    act(() => root.unmount())
+    place.remove()
+    window.localStorage.clear()
   })
 })
 

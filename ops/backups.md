@@ -89,7 +89,7 @@ of B-3.3.
 
 - **AP-10, AP-28:** where the copies are kept (the destination), a paid backup add-on (for example Render's own
   backups) inside the written monthly limit, and the real schedule: one row each for the backup and the restore test
-  in `ops/schedules.md`, which B-3.3 writes (it does not exist yet).
+  in `ops/schedules.md` (written by B-3.3, every row held).
 - **AP-28 (B-3.3):** the trigger on the host, the standing credential and `ZI_BACKUP_KEY` in the host's own settings,
   and the alert channel.
 - **AP-6:** the first backup and restore test of the real database, with the owner present.
