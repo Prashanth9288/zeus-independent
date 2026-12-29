@@ -1,3 +1,4 @@
+import { buttonVariants } from '@/components/ui/button'
 import { type EnquiryWatch, sellUrl } from '@/domain/whatsapp/links'
 
 import { EnquiryLink } from './EnquiryLink'
@@ -7,7 +8,13 @@ import { EnquiryLink } from './EnquiryLink'
 // the link and two handles reach the browser. A click fires zi_sell once. The name and props never change.
 export function SellButton({ watch, brand }: { watch?: EnquiryWatch; brand?: { handle: string; name: string } }) {
   return (
-    <EnquiryLink href={sellUrl(watch)} event="zi_sell" brand={watch?.brandHandle ?? brand?.handle} watch={watch?.handle}>
+    <EnquiryLink
+      href={sellUrl(watch)}
+      event="zi_sell"
+      brand={watch?.brandHandle ?? brand?.handle}
+      watch={watch?.handle}
+      className={buttonVariants({ variant: 'outline' })}
+    >
       Sell or trade your timepiece
     </EnquiryLink>
   )

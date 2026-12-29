@@ -376,8 +376,10 @@ describe('the watch page is unchanged by the shared spec rows', () => {
     const empty = all.filter(([, value]) => value === null || value === '').map(([label]) => label)
     expect(empty.length).toBeGreaterThan(0)
     const markup = renderToStaticMarkup(<WatchDetail page={page} />)
-    for (const label of empty) expect(markup, label).not.toContain(`<dt>${label}</dt>`)
-    expect(markup).toContain('<dt>Reference</dt>')
+    // Issue 130 gave the label a class, so the label is matched with or without one.
+    const dt = (label: string) => new RegExp(`<dt(?: [^>]*)?>${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</dt>`)
+    for (const label of empty) expect(markup, label).not.toMatch(dt(label))
+    expect(markup).toMatch(dt('Reference'))
   })
 })
 

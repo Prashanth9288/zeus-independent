@@ -1,3 +1,4 @@
+import { buttonVariants } from '@/components/ui/button'
 import { type EnquiryWatch, enquiryUrl } from '@/domain/whatsapp/links'
 import { SaveAlertOpener, saveAlertsSwitchedOn } from '@/features/save-alerts'
 
@@ -9,8 +10,14 @@ import { QuoteButton } from './QuoteButton'
 // B-6.6: the save-and-alert control sits here too, only while the owner has switched it on (AP-40).
 export function EnquiryButtons({ watch }: { watch: EnquiryWatch }) {
   return (
-    <div>
-      <EnquiryLink href={enquiryUrl(watch)} event="zi_enquiry" brand={watch.brandHandle} watch={watch.handle}>
+    <div className="zi:flex zi:flex-wrap zi:gap-3">
+      <EnquiryLink
+        href={enquiryUrl(watch)}
+        event="zi_enquiry"
+        brand={watch.brandHandle}
+        watch={watch.handle}
+        className={buttonVariants()}
+      >
         Enquire on WhatsApp
       </EnquiryLink>
       <QuoteButton watch={watch} />
