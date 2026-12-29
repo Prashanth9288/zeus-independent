@@ -69,8 +69,9 @@ Person B that changes the script, its test and this table together.
 | `leads` | personal data: `type` (`enquiry`, `sell`, `quote`), `code`, `watch`, `brand`, `page`, `country`, `currency`, `utmSource`, `name`, `contact`, `whatsapp`, `email`, `consentAt`, `consentWording`, `assignedTo` (to `users`); `name`, `contact`, `whatsapp` and `email` are personal (the audit log keeps only that they changed) |
 
 **Import-run status (contract C10 repeats these):** exactly `running`, `blocked`, `failed`, `pending_approval`,
-`approved`, `applied`. A run whose difference is empty goes straight to `applied`. A brand 'needs owner data' exactly
-when its latest run is `blocked`; Brands has no field for it.
+`approved`, `applied`, `rejected`. A run whose difference is empty goes straight to `applied`. A brand 'needs owner
+data' exactly when its latest run is `blocked`; Brands has no field for it. `rejected` (issue 151): a person said no.
+Only the owner or an editor sets it, only on a run that is `pending_approval`; the run then stays rejected.
 
 **Evidence rules (R6, R11, D6):** a market note is checked as a whole (the stored note with the edit applied) on
 create and every edit: it needs a web-link source, a date not in the future and an amount above zero, low not above

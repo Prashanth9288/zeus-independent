@@ -66,6 +66,7 @@ const STATUS_TEXT: Record<string, (id: number) => string> = {
   pending_approval: () => 'Waiting for approval. Nothing goes live until a person approves it.',
   approved: (id) => `Approved. Nothing is written yet: the importer writes it with python -m zi_importers.runner --apply-run ${id}.`,
   applied: () => 'Applied: the approved changes were written, or there was nothing to change.',
+  rejected: () => 'Rejected: a person said no, so nothing from this run is written. Run the importer again for a new one.',
 }
 
 const watches = (n: number) => `${n} ${n === 1 ? 'watch' : 'watches'}`
