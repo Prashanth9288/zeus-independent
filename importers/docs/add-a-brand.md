@@ -14,7 +14,7 @@ Look at the brand's site in your browser. Take the first line that is true.
 | What you find | `kind` |
 |---|---|
 | the owner or the brand sends a spreadsheet | `csv` |
-| the model is discontinued and its page is gone | `wayback` |
+| the model is discontinued and its page is gone | none: ask the brand for a spreadsheet (`csv`), or list the model as a gap |
 | `https://<site>/products.json` answers with a list (a Shopify shop) | `products_json` |
 | the site's own scripts load a JSON list of watches | `json_endpoint` |
 | `sitemap.xml` lists the watch pages and they hold JSON-LD `Product` data | `html_sitemap` |
@@ -110,6 +110,8 @@ reference = "ref"
 
 ### wayback
 
+**Not used** (the owner's decision, 29 Dec 2026). No settings file may name this kind; the example only shows how it was built.
+
 Its source row is the Internet Archive (`https://web.archive.org`). `start_urls` are the old pages' own addresses.
 
 ```toml
@@ -163,7 +165,7 @@ them (`h1`, `.ref`, `a.product`). A trailing `@name` reads that attribute instea
 
 ### Labels
 
-Many sites mark their facts with words only. In `[fields]` of an `html_pages`, `html_sitemap` or `wayback` source, name the label
+Many sites mark their facts with words only. In `[fields]` of an `html_pages` or `html_sitemap` source, name the label
 as the page prints it, with `|` between spellings: `case_diameter_mm = "label: Diameter | Case size"`.
 
 It reads a line `Water resistance: 50 m`, and an element that holds just the label with the value in the element after it
