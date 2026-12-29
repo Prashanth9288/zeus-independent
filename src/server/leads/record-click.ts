@@ -1,5 +1,6 @@
 import type { Payload } from 'payload'
 
+import { OFFERED_CURRENCIES } from '../../domain/currency'
 import { isValidHandle } from '../../domain/rules/handle'
 import { clientAddress, limitKey } from '../security/client-address'
 import { createRateLimiter, type RateLimiter } from './rate-limit'
@@ -22,7 +23,6 @@ export type Click = {
 const FIELDS = new Set(['type', 'code', 'watch', 'brand', 'page', 'currency', 'utmSource'])
 const MAX_BODY_BYTES = 2_048
 const PAGE = /^\/[\w\-./~%]{0,299}$/
-const CURRENCY = /^[A-Z]{3}$/
 const UTM = /^[\w.\-]{1,100}$/
 const COUNTRY = /^[A-Z]{2}$/
 
@@ -43,8 +43,8 @@ export function parseClick(body: unknown): Parsed {
   if (type === 'enquiry' && watch === undefined) return refuse('an enquiry needs its watch')
   if (page !== undefined && (typeof page !== 'string' || !PAGE.test(page)))
     return refuse('page must be a path on this site')
-  if (currency !== undefined && (typeof currency !== 'string' || !CURRENCY.test(currency)))
-    return refuse('currency must be three capital letters')
+  if (currency !== undefined && (typeof currency !== 'string' || !OFFERED_CURRENCIES.includes(currency)))
+    return refuse('currency must be one this site offers')
   if (utmSource !== undefined && typeof utmSource !== 'string')
     return refuse('utmSource must be text')
 

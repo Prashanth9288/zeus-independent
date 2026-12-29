@@ -145,29 +145,35 @@ export async function readExtract(client: SqlClient): Promise<Extract> {
 
 const EXTRACTS = 'data/extract'
 
-/** Where the extract goes: a new folder directly inside data/extract/ of this folder, never anywhere else. */
-export function extractFolder(out: string | null, root: string, now: Date): string {
-  const extracts = path.resolve(root, EXTRACTS)
-  const folder = path.resolve(root, out ?? path.join(EXTRACTS, `loaded-rows-${now.toISOString().replace(/[:.]/g, '-')}`))
+/** Where the files go: a new folder directly inside data/extract/ (or `base`) of this folder, never anywhere else. */
+export function extractFolder(out: string | null, root: string, now: Date, base = EXTRACTS): string {
+  const folder = path.resolve(root, out ?? path.join(base, `loaded-rows-${now.toISOString().replace(/[:.]/g, '-')}`))
   // A : in the name would write a hidden Windows data stream instead of a folder.
-  if (path.dirname(folder) !== extracts || path.basename(folder).includes(':')) {
-    throw new Error(`refused: the extract must be a new folder directly inside ${EXTRACTS}/`)
+  if (path.dirname(folder) !== path.resolve(root, base) || path.basename(folder).includes(':')) {
+    throw new Error(`refused: the extract must be a new folder directly inside ${base}/`)
   }
   return folder
 }
 
 /** A link or junction at data/ or data/extract/ would send the extract to another folder. */
-export function assertNoLink(root: string): void {
-  for (const folder of ['data', EXTRACTS]) {
+export function assertNoLink(root: string, base = EXTRACTS): void {
+  for (const folder of ['data', base]) {
     if (lstatSync(path.resolve(root, folder)).isSymbolicLink()) throw new Error(`refused: ${folder} is a link to another folder`)
   }
 }
 
+/** Writes the four files and sha256.txt into a folder that must not be there yet. Returns the line counts. */
+export function writeExtract(folder: string, extract: Extract): Record<Table, number> {
+  const tables = Object.keys(EXTRACT_FILES) as Table[]
+  writeRows(folder, Object.fromEntries(tables.map((table) => [EXTRACT_FILES[table], extract[table]])))
+  return Object.fromEntries(tables.map((table) => [table, extract[table].length])) as Record<Table, number>
+}
+
 /**
- * Writes the four files and sha256.txt into a folder that must not be there yet. Returns the line counts. Everything is
+ * Writes one file of JSON lines for each name, and sha256.txt, into a folder that must not be there yet. Everything is
  * written into `<name>.partial` first and renamed only when complete, so a failure half way leaves no extract behind.
  */
-export function writeExtract(folder: string, extract: Extract): Record<Table, number> {
+export function writeRows(folder: string, files: Record<string, Line[]>): void {
   const refuse = (name = path.basename(folder)) => new Error(`refused: ${name} is already there; an extract is never overwritten`)
   mkdirSync(path.dirname(folder), { recursive: true })
   const partial = `${folder}.partial`
@@ -181,13 +187,11 @@ export function writeExtract(folder: string, extract: Extract): Record<Table, nu
   }
   try {
     const hashes: string[] = []
-    const counts = {} as Record<Table, number>
-    for (const table of Object.keys(EXTRACT_FILES) as Table[]) {
-      const text = extract[table].map((row) => `${JSON.stringify(row)}\n`).join('')
+    for (const [file, rows] of Object.entries(files)) {
+      const text = rows.map((row) => `${JSON.stringify(row)}\n`).join('')
       // wx: a file that is somehow there already is never overwritten.
-      writeFileSync(path.join(partial, EXTRACT_FILES[table]), text, { encoding: 'utf8', flag: 'wx' })
-      hashes.push(`${createHash('sha256').update(text, 'utf8').digest('hex')}  ${EXTRACT_FILES[table]}`)
-      counts[table] = extract[table].length
+      writeFileSync(path.join(partial, file), text, { encoding: 'utf8', flag: 'wx' })
+      hashes.push(`${createHash('sha256').update(text, 'utf8').digest('hex')}  ${file}`)
     }
     writeFileSync(path.join(partial, 'sha256.txt'), `${hashes.join('\n')}\n`, { encoding: 'utf8', flag: 'wx' })
     // A folder that appeared meanwhile makes the rename fail (Windows) or is refused here (elsewhere).
@@ -199,7 +203,6 @@ export function writeExtract(folder: string, extract: Extract): Record<Table, nu
     }
     rmdirSync(folder)
     renameSync(partial, folder)
-    return counts
   } catch (error) {
     rmSync(partial, { recursive: true, force: true })
     throw error
@@ -249,9 +252,16 @@ export function scriptArguments(argv: readonly string[]): string[] {
   return at < 0 ? [] : argv.slice(at + 1)
 }
 
-async function main(): Promise<void> {
-  const args = scriptArguments(process.argv)
-  const options = parseOptions(args)
+/**
+ * Reads DATABASE_URL through `read` on a read-only session, for files that go to `out`, a new folder inside `base`.
+ * `args` may hold the owner-only switch: without it, only a database on this computer is opened.
+ */
+export async function readDatabase<T>(
+  args: readonly string[],
+  out: string | null,
+  read: (client: SqlClient) => Promise<T>,
+  base = EXTRACTS,
+): Promise<{ rows: T; folder: string; local: boolean }> {
   await import('dotenv/config')
   const { dropPostgresClientSettings } = await import('../src/lib/test-database')
   const url = process.env.DATABASE_URL
@@ -259,9 +269,9 @@ async function main(): Promise<void> {
   dropPostgresClientSettings(process.env)
   const problems = sourceDatabaseProblems(url, args)
   if (problems.length > 0) throw new Error(`refused: ${problems.join('; ')}`)
-  const folder = extractFolder(options.out, process.cwd(), new Date())
+  const folder = extractFolder(out, process.cwd(), new Date(), base)
   mkdirSync(path.dirname(folder), { recursive: true })
-  assertNoLink(process.cwd())
+  assertNoLink(process.cwd(), base)
   // Refused before connecting, so the real-database session is not spent on a name that is taken.
   if (existsSync(folder) || existsSync(`${folder}.partial`)) throw new Error(`refused: ${path.basename(folder)} is already there; an extract is never overwritten`)
 
@@ -271,34 +281,40 @@ async function main(): Promise<void> {
   // A dropped connection is reported by its code only: the driver's own message can quote the host.
   client.on('error', (error: Error & { code?: string }) => console.error(`connection lost (${error.code ?? 'error'})`))
   await client.connect()
-  let extract: Extract
   try {
-    extract = await readExtract(client)
+    return { rows: await read(client), folder, local: isLocalDatabase(url!) }
   } finally {
     await client.end()
   }
+}
+
+async function main(): Promise<void> {
+  const args = scriptArguments(process.argv)
+  const { rows: extract, folder, local } = await readDatabase(args, parseOptions(args).out, readExtract)
   const counts = writeExtract(folder, extract)
   const active = extract.watches.filter((row) => row.status === 'active').length + extract.brands.filter((row) => row.status === 'active').length
   console.log(
-    `Extract of the loaded rows (${isLocalDatabase(url!) ? 'local database' : 'real database, owner present (AP-6)'}): ` +
+    `Extract of the loaded rows (${local ? 'local database' : 'real database, owner present (AP-6)'}): ` +
       `brands ${counts.brands}, watches ${counts.watches}, photos ${counts.images}, estimates ${counts['market-notes']}; ` +
       `active records ${active}. Nothing was written to the database.`,
   )
   console.log(`Folder: ${path.relative(process.cwd(), folder)} (with sha256.txt)`)
 }
 
-if (calledByPayloadRun(process.argv)) {
-  // Refused at once, before anything is read: Payload has already dropped --out and the owner-only switch.
-  console.error('refused: run this with pnpm tsx scripts/extract-loaded-rows.ts (payload run drops its arguments)')
-  process.exit(1)
-} else if (runsDirectly(process.argv)) {
-  main().then(
-    () => process.exit(0),
+/** Runs a script to its end, and prints our own refusals only: a driver message can quote the host name. */
+export function runMain(run: () => Promise<void>): void {
+  run().then(
+    () => process.exit(process.exitCode ?? 0),
     (error: unknown) => {
-      // The code or our own message only: a driver message can quote the host name.
       const message = error instanceof Error && error.message.startsWith('refused:') ? error.message : `failed (${(error as { code?: string }).code ?? 'error'})`
       console.error(message)
       process.exit(1)
     },
   )
 }
+
+if (calledByPayloadRun(process.argv)) {
+  // Refused at once, before anything is read: Payload has already dropped --out and the owner-only switch.
+  console.error('refused: run this with pnpm tsx scripts/extract-loaded-rows.ts (payload run drops its arguments)')
+  process.exit(1)
+} else if (runsDirectly(process.argv)) runMain(main)
