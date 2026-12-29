@@ -10,8 +10,8 @@ import { join } from 'node:path'
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-// The same account as zx-link.spec.ts: only the first run on an empty database can register one.
-const owner = { email: 'owner-zx-e2e@example.test', password: 'Made-up-local-test-pass-27' }
+import { makeOwner } from './owner'
+
 const stamp = Date.now().toString(36)
 const slow = { timeout: 90_000 } // the development server builds a page the first time it is asked for
 const FORBIDDEN = /add[ -]to[ -](cart|bag)|buy now|\/cart\/add|href="[^"]*checkout/i
@@ -35,11 +35,7 @@ async function send(api: APIRequestContext, path: string, data: unknown) {
  * this computer's plain http.
  */
 async function signIn(api: APIRequestContext): Promise<string> {
-  let response = await api.post('/api/users/login', { data: owner })
-  if (!response.ok()) {
-    await api.post('/api/users/first-register', { data: { ...owner, role: 'owner' } })
-    response = await api.post('/api/users/login', { data: owner })
-  }
+  const response = await api.post('/api/users/login', { data: await makeOwner() })
   expect(response.ok(), `sign in: ${response.status()}`).toBeTruthy()
   return response.headers()['set-cookie']!.split(';')[0]!
 }
@@ -240,7 +236,9 @@ test('long, non-Latin and emoji names and missing specs do not push a phone scre
   expect(wide).toEqual([])
 })
 
-test('speed on a slow phone connection: main content within 2.5 s, under 100 KB before images', async ({ page }) => {
+// The owner's limits (AP-17, 26 December 2026): the first view stays under 100 KB without scripts and images, and the
+// scripts have a limit of their own, 180 KB.
+test('speed on a slow phone connection: main content within 2.5 s, under 100 KB without scripts and images, scripts under 180 KB', async ({ page }) => {
   test.skip(process.env.ZI_E2E_PRODUCTION !== '1', 'only a production build gives real numbers (ZI_E2E_PRODUCTION=1)')
   await page.setViewportSize({ width: 390, height: 844 })
   const session = await page.context().newCDPSession(page)
@@ -272,10 +270,12 @@ test('speed on a slow phone connection: main content within 2.5 s, under 100 KB 
       }),
   )
   const kb = (n = 0) => Math.round(n / 102.4) / 10
-  const before = Object.entries(bytes).filter(([type]) => type !== 'Image').reduce((sum, [, n]) => sum + n, 0)
-  console.log(`brand page: main content at ${Math.round(lcp)} ms; ${kb(before)} KB before images (` +
+  const firstView = Object.entries(bytes).filter(([type]) => type !== 'Image' && type !== 'Script').reduce((sum, [, n]) => sum + n, 0)
+  const script = bytes.Script ?? 0
+  console.log(`brand page: main content at ${Math.round(lcp)} ms; ${kb(firstView)} KB without scripts and images, scripts ${kb(script)} KB (` +
     Object.entries(bytes).map(([type, n]) => `${type} ${kb(n)}`).join(', ') + ')')
   console.log('largest scripts: ' + scripts.sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, n]) => `${name} ${kb(n)}`).join(', '))
   expect.soft(lcp, 'main content (ms)').toBeLessThan(2500)
-  expect.soft(before, 'bytes before images').toBeLessThan(100 * 1024)
+  expect.soft(firstView, 'bytes without scripts and images').toBeLessThan(100 * 1024)
+  expect.soft(script, 'bytes of scripts').toBeLessThan(180 * 1024)
 })

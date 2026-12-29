@@ -32,4 +32,4 @@ uv run --directory importers pytest -q
 - A bot check, a human check or a refusal stops the run. It is never worked round.
 - A brand's own text, claims and selling prices are never copied.
 - A run writes no watch until a person has approved it.
-- A photo is `not_cleared` until the owner clears it (old models from the Internet Archive with credit excepted).
+- A photo is `not_cleared` until the owner clears it. The importer's account cannot save anything else (issue 120).

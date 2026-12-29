@@ -1,6 +1,6 @@
 // A-2.5 (PRD PUB-12): the site-wide facts every search-engine builder shares.
 
-/** The name written at the end of every page title and used for the hub. */
+/** The name written at the end of the hub's and a brand's title, and used for the hub. */
 export const SITE_NAME = 'Zeus Independent'
 
 /** What every builder is told: the public address to build links on, and (optionally) the indexing switch. */

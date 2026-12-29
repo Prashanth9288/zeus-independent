@@ -86,6 +86,13 @@ describe('the dev store (the default)', () => {
     },
   )
 
+  // Issue 142, point A: without the live name nobody can say that the dev name is not the live store's.
+  it.each([undefined, '', '   '])('refuses a dev run, dry or not, when the live store is written as %j', (written) => {
+    for (const apply of [true, false]) {
+      expect(refusal(() => resolveWriteTarget({ ...request, apply }, { ...env, SHOPIFY_SHOP: written })).code).toBe('live-shop-missing')
+    }
+  })
+
   it('trims spaces around a token, and refuses a token that is only spaces', () => {
     expect(resolveWriteTarget(request, { ...env, SHOPIFY_DEV_WRITE_TOKEN: `  ${DEV_TOKEN}  ` }).token).toBe(DEV_TOKEN)
     expect(resolveWriteTarget({ brand: 'sample-atelier', live: true, apply: true }, { ...env, SHOPIFY_LIVE_WRITE_TOKEN: `  ${LIVE_TOKEN}\t` }, ['sample-atelier']).token).toBe(LIVE_TOKEN)

@@ -66,6 +66,7 @@ match = "/watches/"
 
 [fields]
 case_diameter_mm = ".size"
+water_resistance_m = "label: Water resistance"   # a fact marked with words only: see Labels below
 ```
 
 ### products_json
@@ -147,6 +148,9 @@ retail_currency = "CHF"
 `water_resistance_m`, `complications`, `limited_to`, `year_introduced`, `year_discontinued`, `year_text`,
 `edition_type`, `production_status`, `audience`, `retail_price_original`, `retail_price_as_of_text`.
 
+A measure is changed to the unit of its field: `10 bar` is stored as 100 (metres), `8 days` as 192 (hours) and `40,5 mm` as
+40.5. A value in any other unit is left out and listed in `exceptions.csv`.
+
 `[constants]` may set the same value on every watch: `retail_currency`, `collection`, `case_material`, `strap`,
 `movement`, `audience`, `production_status`, `edition_type`. A brand's own words (description, story and the like) are
 never copied.
@@ -156,6 +160,20 @@ never copied.
 Descendants separated by spaces. Each part is a tag, or any of `.class`, `#id`, `[attr]`, `[attr="value"]`, or a tag with
 them (`h1`, `.ref`, `a.product`). A trailing `@name` reads that attribute instead of the text. Nothing else (`>`,
 `:nth-child`) is supported.
+
+### Labels
+
+Many sites mark their facts with words only. In `[fields]` of an `html_pages`, `html_sitemap` or `wayback` source, name the label
+as the page prints it, with `|` between spellings: `case_diameter_mm = "label: Diameter | Case size"`.
+
+It reads a line `Water resistance: 50 m`, and an element that holds just the label with the value in the element after it
+(a table row, for example). Capitals, hyphens and a colon at the end do not matter.
+
+When a page gives **different** values for one label, usually because it describes several versions of a watch, the field is
+left out and listed in `exceptions.csv` (`the page gives different values for this`). Nothing is guessed.
+
+A sitemap often lists pages that are no watches, such as a whole collection. Give `title` a selector that only a watch page
+has (`body.watch-page h1`): the others are then listed as `unreadable_page` and make no record.
 
 ## 3. Try it on saved pages (20 minutes)
 
@@ -232,4 +250,5 @@ This only writes the list. Uploading is a separate command with its own approval
 | `failed` with a daily limit message | run again tomorrow |
 | `PAYLOAD_SYSTEM_API_KEY is not set` | the command has no `--env-file ../.env`, or the file has no key |
 | `saved pages are for a trial` | `ZI_SERVER_URL` points at an admin on another computer |
-| no watches found | the selectors do not match, or the page is built by JavaScript |
+| `failed` with `no usable watch was found` | the selectors do not match, the site has changed, or the page is built by JavaScript |
+| `not an https page of this brand's own site` in `exceptions.csv` | a link leads to another site and was not read, so the run calls nothing missing |

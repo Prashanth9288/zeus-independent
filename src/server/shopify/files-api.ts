@@ -26,10 +26,13 @@ export type FetchLike = (url: string, init: FetchInit) => Promise<FetchResponse>
 export class ShopifyFilesError extends Error {
   /** True only when it is certain that this request left no usable file in the store, so it may be made again. */
   readonly nothingMade: boolean
-  constructor(message: string, nothingMade = false) {
+  /** True when Shopify answered and the trouble is this one picture, so it says nothing about the next one. */
+  readonly onlyThisPicture: boolean
+  constructor(message: string, nothingMade = false, onlyThisPicture = false) {
     super(message)
     this.name = 'ShopifyFilesError'
     this.nothingMade = nothingMade
+    this.onlyThisPicture = onlyThisPicture
   }
 }
 
@@ -219,7 +222,7 @@ export function createFilesClient(options: {
       })
       const payload = isRecord(data.fileCreate) ? data.fileCreate : {}
       const refusal = said(payload.userErrors)
-      if (refusal) throw new ShopifyFilesError(`Shopify refused the file: ${refusal}`, true)
+      if (refusal) throw new ShopifyFilesError(`Shopify refused the file: ${refusal}`, true, true)
       const files = Array.isArray(payload.files) ? payload.files : []
       const file = isRecord(files[0]) ? files[0] : null
       if (!file || typeof file.id !== 'string' || !MEDIA_IMAGE_ID.test(file.id)) {
@@ -248,11 +251,14 @@ export function createFilesClient(options: {
         }
         if (node.fileStatus === 'FAILED') {
           const why = said(node.fileErrors)
-          throw new ShopifyFilesError(`Shopify could not process the file${why ? `: ${why}` : '.'}`, true)
+          throw new ShopifyFilesError(`Shopify could not process the file${why ? `: ${why}` : '.'}`, true, true)
         }
         if (attempt < attempts) await sleep(delayMs)
       }
-      throw new ShopifyFilesError(`The file was not ready after ${attempts} checks. It may still finish in Shopify; look in Files before trying again.`)
+      // Not onlyThisPicture: a store that is slow for everything looks exactly like this, one picture after another.
+      throw new ShopifyFilesError(
+        `The file was not ready after ${attempts} checks. It may still finish in Shopify; look in Files before trying again.`,
+      )
     },
   }
 }

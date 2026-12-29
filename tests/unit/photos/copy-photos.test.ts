@@ -6,7 +6,7 @@ import { runCopyPhotos, type CopyPhotosDeps } from '@/server/photos/copy-photos'
 
 import { CDN_URL, SHOP, TOKEN, fakeShopify, fakeSleep } from './fake-shopify'
 
-const ENV = { SHOPIFY_DEV_SHOP: SHOP, SHOPIFY_DEV_WRITE_TOKEN: TOKEN }
+const ENV = { SHOPIFY_DEV_SHOP: SHOP, SHOPIFY_DEV_WRITE_TOKEN: TOKEN, SHOPIFY_SHOP: 'made-up-live.myshopify.com' }
 const LIST = 'data/photos/sample-atelier.jsonl'
 const COPIED = 'data/photos/sample-atelier.copied.jsonl'
 const photo = (n: number, permission = 'cleared') => ({
@@ -95,10 +95,90 @@ describe('--apply', () => {
     expect(h.copied()).toEqual([])
   })
 
+  // Issue 142, point F1: a store that is slow for everything must not turn the whole list into "look up by hand".
+  it('stops after three pictures in a row that Shopify does not finish', async () => {
+    const h = harness({ [LIST]: jsonl(photo(0), photo(1), photo(2), photo(3), photo(4)) }, {}, fakeShopify({ polls: ['PROCESSING'] }))
+    expect(await run(h, '--apply')).toBe(1)
+    expect(h.uploads()).toBe(3)
+    expect(h.text()).toMatch(/Stopped after three failures in a row/)
+  })
+
   it('leaves out a line whose picture address is not a public https one', async () => {
     const h = harness({ [LIST]: jsonl({ ...photo(0), url: 'http://img.example.com/0.jpg' }, photo(1)) })
     expect(await run(h, '--apply')).toBe(1)
     expect(h.uploads()).toBe(1)
+  })
+})
+
+// Issue 95, point 16: two versions of a watch often show the same picture.
+describe('a photo that two watches share', () => {
+  const two = () => [photo(0), { ...photo(0), handle: 'sample-atelier-sa-2', alt: 'Sample Two', position: 3 }]
+
+  it('is uploaded once and recorded for both, in one run or in two', async () => {
+    const h = harness({ [LIST]: jsonl(...two()) })
+    expect(await run(h, '--apply')).toBe(0)
+    const later = harness({ [LIST]: jsonl(two()[0]) })
+    await run(later, '--apply')
+    later.files[LIST] = jsonl(...two())
+    expect(await run(later, '--apply')).toBe(0)
+    for (const done of [h, later]) {
+      expect(done.uploads()).toBe(1)
+      const [first, second] = done.copied()
+      expect(done.copied()).toHaveLength(2)
+      expect(second).toMatchObject({ handle: 'sample-atelier-sa-2', alt: 'Sample Two', position: 3, url: first.url, fileId: first.fileId, shop: SHOP })
+    }
+    expect(await run(h, '--apply')).toBe(0)
+    expect(h.copied()).toHaveLength(2)
+  })
+
+  it('is not taken from a copy in another store', async () => {
+    const h = harness({ [LIST]: jsonl(two()[1]), [COPIED]: jsonl({ ...photo(0), sourceUrl: photo(0).url, url: CDN_URL, shop: 'other.myshopify.com' }) })
+    await run(h, '--apply')
+    expect(h.uploads()).toBe(1)
+  })
+
+  it('is not uploaded for the second watch when the first got no clear answer', async () => {
+    const fake = fakeShopify()
+    const fetch: CopyPhotosDeps['fetch'] = async (url, init) => {
+      const answer = await fake.fetch(url, init)
+      if (fake.calls.at(-1)?.operation === 'create') throw new Error('the made-up answer never came')
+      return answer
+    }
+    const h = harness({ [LIST]: jsonl(...two()) }, { fetch }, fake)
+    expect(await run(h, '--apply')).toBe(1)
+    expect(h.uploads()).toBe(1)
+  })
+})
+
+// Issue 95, point 17: the broken photos come first on every run, so the later ones never had their turn.
+describe('photos that Shopify cannot take', () => {
+  it('are skipped, and every later photo is still copied', async () => {
+    for (const [refusal, broken] of [
+      ['cannot process', (n: number) => photo(n)],
+      ['refuses at once', (n: number) => photo(n)],
+      ['bad address', (n: number) => ({ ...photo(n), url: `http://img.example.com/${n}.jpg` })],
+    ] as const) {
+      const fake = fakeShopify({ polls: ['READY'] })
+      let current = ''
+      const isBroken = () => /\/[0-3]\.jpg$/.test(current)
+      const fetch: CopyPhotosDeps['fetch'] = async (url, init) => {
+        const answer = await fake.fetch(url, init)
+        const call = fake.calls.at(-1)
+        if (call?.operation === 'create') current = (call.variables?.files as { originalSource: string }[])[0].originalSource
+        const say = (data: unknown) => ({ status: 200, text: async () => JSON.stringify({ data }) })
+        if (refusal === 'refuses at once' && call?.operation === 'create' && isBroken()) {
+          return say({ fileCreate: { files: null, userErrors: [{ field: ['files'], message: 'made-up refusal' }] } })
+        }
+        if (refusal === 'cannot process' && call?.operation === 'node' && isBroken()) {
+          return say({ node: { id: 'gid://shopify/MediaImage/1001', fileStatus: 'FAILED', image: null, fileErrors: [] } })
+        }
+        return answer
+      }
+      const h = harness({ [LIST]: jsonl(...[0, 1, 2, 3].map(broken), photo(4), photo(5)) }, { fetch }, fake)
+      expect(await run(h, '--apply'), refusal).toBe(1)
+      expect(h.copied().map((line) => line.sourceUrl), refusal).toEqual([photo(4).url, photo(5).url])
+      expect(h.text()).toMatch(/failed 4/)
+    }
   })
 })
 

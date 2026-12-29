@@ -17,7 +17,12 @@ vi.mock('next/navigation', () => ({
 // Other people's blocks: Person B translates them in B-6.11.
 vi.mock('@/features/enquiry', () => ({ SellButton: () => null }))
 vi.mock('@/features/instagram-feed', () => ({ InstagramFeed: () => null }))
-vi.mock('@/features/legal', () => ({ LegalNotice: () => null, PhotoCredit: () => null, UnverifiedMarker: () => null }))
+vi.mock('@/features/legal', () => ({
+  LegalNotice: () => null,
+  PhotoCredit: () => null,
+  UnverifiedMarker: () => null,
+  MODEL_SCOPE_LABEL: '¤ for the model',
+}))
 
 import LocalHubRoute, { dynamicParams, generateMetadata as localHubMetadata, generateStaticParams } from '@/app/(frontend)/[lang]/page'
 import LocalBrandRoute, { generateMetadata as localBrandMetadata } from '@/app/(frontend)/[lang]/brands/[brand]/page'
@@ -137,7 +142,8 @@ describe('with a second language', () => {
     const data = [brand.name, brand.story, [brand.country, brand.tier].filter(Boolean).join(' · '), 'Made Up Piece', 'Heritage', 'USD', 'English', 'Testish']
     // The currency block is drawn by the browser from the page's own language; its own test is below.
     page.querySelector('[data-currency]')?.remove()
-    expect(words(page).filter((text) => !text.includes('¤') && !data.includes(text))).toEqual([])
+    const amount = /^USD\s[\d,]+$/ // an estimate on a card: a number, written the same in every language
+    expect(words(page).filter((text) => !text.includes('¤') && !data.includes(text) && !amount.test(text))).toEqual([])
     const hrefs = [...page.querySelectorAll('nav a')].map((a) => a.getAttribute('href')!)
     const labels = [...page.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')!)
     expect(labels.filter((label) => !label.startsWith('¤'))).toEqual([])

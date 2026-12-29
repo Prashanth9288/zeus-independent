@@ -9,10 +9,14 @@ The rules (guide A-1.10):
 - A dry run unless ``--apply`` is given.
 - A watch is found by its Shopify handle. ``importHash`` is the hash of what the last import left there, so a later edit
   by a person shows: a watch edited here, or one typed in by hand, is a conflict and is not written.
-- Only the owner can change a hold on a watch that exists, so a record that brings a new hold is a conflict.
+- Only the owner can change a hold on a watch that exists, so a record that carries a hold and another description than the
+  stored one is a conflict. A hold the owner cleared never comes back, and stops no other change.
+  A hold the stored watch does not have is listed for the owner on every run.
 - A watch missing from the file is reported and never deleted. Nothing is ever deleted.
-- Photos, market notes, value history and price points are added when missing, so a run that stopped half way is finished
-  by the next one. A row that is there and differs is listed and left as it is.
+- ``importedAt`` is filled in last, when the watch and all its rows are there. A watch with ``importHash`` and without it is
+  half loaded, and the next run finishes it.
+- Market notes, value history and price points are only added. Photos are added when a watch is created or a half-loaded
+  one is finished; on a loaded watch a new or different photo is listed and never written. A row that differs is left alone.
 - A collection is found by its name, then by its address (the brand's handle and the name as a slug), so two spellings
   of one name never ask for the same address twice. One that cannot be made fails its own watches only.
 - After writing, each watch is read back: a value the server did not keep is reported, a hold and the source fields too.
@@ -28,7 +32,7 @@ import json
 import re
 import sys
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -37,7 +41,7 @@ from typing import Any
 from zi_importers.common.payload_client import PayloadAuthError, PayloadClient, PayloadError
 
 __all__ = ["ApplyReport", "Existing", "Plan", "Write", "apply", "build_plan", "build_writes", "content_hash",
-           "load_existing", "main", "slug", "update_data"]
+           "id_of", "load_existing", "main", "slug", "update_data"]
 
 # records.jsonl key -> field of the watches table: the values a later import may update.
 _CONTENT = {
@@ -100,7 +104,7 @@ def _not_kept(data: Mapping[str, Any], doc: Mapping[str, Any]) -> list[str]:
 
 def _photo(item: Mapping[str, Any], position: int) -> dict:
     row = {"url": item["url"], "permission": item.get("permission", "not_cleared"), "position": position}
-    for key, name in (("alt", "alt"), ("credit", "credit"), ("source_url", "sourceUrl")):
+    for key, name in (("alt", "alt"), ("credit", "credit"), ("source_url", "sourceUrl"), ("fill_frame", "fillFrame")):
         if item.get(key):
             row[name] = item[key]
     return row
@@ -142,6 +146,7 @@ class Write:
     id: Any = None
     collection: tuple[Any, str] | None = None  # (brand id, address) of a collection still to be made
     changes: dict = field(default_factory=dict)  # field -> {"from", "to"} of an update
+    finish: str | None = None  # the day to write as importedAt once every row is there; None on a watch already loaded
 
 
 @dataclass
@@ -149,12 +154,14 @@ class Plan:
     collections: list[dict] = field(default_factory=list)
     create: list[Write] = field(default_factory=list)
     update: list[Write] = field(default_factory=list)
-    complete: list[Write] = field(default_factory=list)  # nothing to change, related rows still missing
+    complete: list[Write] = field(default_factory=list)  # nothing to change, but rows are missing or it was half loaded
     conflicts: list[dict] = field(default_factory=list)
     unchanged: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
     rows_differ: list[dict] = field(default_factory=list)
     rejected: list[dict] = field(default_factory=list)
+    # Watches whose record carries a hold that the stored watch does not have: cleared by the owner, or found only now.
+    holds: list[str] = field(default_factory=list)
     # Record handle -> the handle of the watch already here that it was matched with, where the two differ; None when it is
     # not certain which watch it is. Not part of the difference a person approves.
     belongs_to: dict[str, str | None] = field(default_factory=dict)
@@ -190,7 +197,7 @@ def load_existing(client: PayloadClient) -> Existing:
     )
 
 
-def _id(value: Any) -> Any:
+def id_of(value: Any) -> Any:
     return value["id"] if isinstance(value, Mapping) else value
 
 
@@ -207,9 +214,15 @@ def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")
 
 
+def _differs(row: Mapping[str, Any], old: Mapping[str, Any]) -> bool:
+    """Whether a stored row says something else. A photo's permission is the owner's: only a take-down is news."""
+    return any(_plain(name, value) != _plain(name, old.get(name)) for name, value in row.items()
+               if name != "permission" or value == "removed_on_request")
+
+
 def _new_rows(watch_id: Any, handle: str, children: Mapping[str, list[dict]], have: Mapping[tuple, list[dict]],
-              plan: Plan) -> dict[str, list[dict]]:
-    """The related rows still to add; a row that is there but differs is listed, never changed."""
+              plan: Plan, *, loaded: bool) -> dict[str, list[dict]]:
+    """The related rows still to add; a row that is there but differs, or a new photo of a loaded watch, is only listed."""
     wanted: dict[str, list[dict]] = {}
     for table, rows in children.items():
         there = {_key(table, row): row for row in have.get((table, watch_id), [])}
@@ -218,21 +231,24 @@ def _new_rows(watch_id: Any, handle: str, children: Mapping[str, list[dict]], ha
             old = there.get(_key(table, row))
             if old is None:
                 missing.append(row)
-            elif any(_plain(name, value) != _plain(name, old.get(name)) for name, value in row.items()):
+            elif _differs(row, old):
                 different += 1
-        if missing:
+        only_listed = loaded and table == "images"
+        if missing and not only_listed:
             wanted[table] = missing
-        if different:
+        if different or (missing and only_listed):
             plan.rows_differ.append({"handle": handle, "collection": table, "missing": len(missing), "different": different})
     return wanted
 
 
 def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_id: str, today: str,
-               match_reference: bool = False) -> Plan:
+               match_reference: bool = False, elsewhere: Collection[str] = ()) -> Plan:
     """What loading the records would change. Reads nothing and writes nothing.
 
     ``match_reference`` is for sources other than the Shopify copy: a record with no source handle that matches no watch
-    by handle is matched by brand and reference, so a watch already here is not made twice.
+    by handle is matched by brand and reference, so a watch already here is not made twice. Such a run does not
+    call a watch missing when it is already marked discontinued, or when its last import (``importRunId``) is one of
+    ``elsewhere``, the runs of other sources: it may never have been on this one.
     """
     plan = Plan()
     brands: dict[str, dict] = {}
@@ -241,17 +257,17 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
     brands.update({str(doc["sourceHandle"]): doc for doc in existing.brands if doc.get("sourceHandle")})
     by_source = {doc["sourceHandle"]: doc for doc in existing.watches if doc.get("sourceHandle")}
     by_handle = {doc.get("handle"): doc for doc in existing.watches}
-    by_name = {(_id(doc.get("brand")), str(doc.get("name")).casefold()): doc["id"] for doc in existing.collections}
-    by_address = {(_id(doc.get("brand")), doc.get("handle")): doc["id"] for doc in existing.collections}
+    by_name = {(id_of(doc.get("brand")), str(doc.get("name")).casefold()): doc["id"] for doc in existing.collections}
+    by_address = {(id_of(doc.get("brand")), doc.get("handle")): doc["id"] for doc in existing.collections}
     by_reference: dict[tuple, list[dict]] = {}
     for doc in existing.watches:
         if _reference(doc.get("reference")):
-            by_reference.setdefault((_id(doc.get("brand")), _reference(doc.get("reference"))), []).append(doc)
+            by_reference.setdefault((id_of(doc.get("brand")), _reference(doc.get("reference"))), []).append(doc)
     matched: set[Any] = set()
     rows: dict[tuple, list[dict]] = {}
     for table, docs in existing.rows.items():
         for doc in docs:
-            rows.setdefault((table, _id(doc.get("watch"))), []).append(doc)
+            rows.setdefault((table, id_of(doc.get("watch"))), []).append(doc)
 
     seen: set[str] = set()
     planned: dict[tuple, dict] = {}
@@ -297,12 +313,12 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
             doc = same[0] if same else None
         if doc is None:
             data["importHash"] = None  # filled in once the collection has its id
-            data["importRunId"], data["importedAt"] = run_id, today
+            data["importRunId"], write.finish = run_id, today
             plan.create.append(write)
             continue
         write.id = doc["id"]
         matched.add(doc["id"])
-        if _id(doc.get("brand")) != brand["id"] or (
+        if id_of(doc.get("brand")) != brand["id"] or (
                 record.get("source_handle") and doc.get("sourceHandle") and doc["sourceHandle"] != source):
             plan.conflicts.append({"handle": handle, "reason": "the handle belongs to another record", "fields": []})
             plan.belongs_to[handle] = None
@@ -312,9 +328,10 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
         changes = update_data(data, doc)
         if write.collection:
             changes["watchCollection"] = None
-        new_hold = set(data.get("holdReasons") or []) - set(doc.get("holdReasons") or [])
-        if new_hold or (data.get("holdReasons") and "description" in changes):
-            reason = "the record brings a hold that only the owner can set here"
+        if "description" not in changes and set(data.get("holdReasons") or []) - set(doc.get("holdReasons") or []):
+            plan.holds.append(handle)
+        if data.get("holdReasons") and "description" in changes:
+            reason = "the record carries a hold and another description; only the owner can set a hold here"
         elif changes and (not doc.get("importHash") or content_hash(doc) != doc["importHash"]):
             reason = "edited here since the last import" if doc.get("importHash") else "typed in by hand"
         else:
@@ -325,17 +342,20 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
                 conflict["existing"] = doc.get("handle")
             plan.conflicts.append(conflict)
             continue
-        write.children = _new_rows(doc["id"], handle, children, rows, plan)
+        loaded = bool(doc.get("importedAt")) or not doc.get("importHash")
+        write.finish = None if loaded else today
+        write.children = _new_rows(doc["id"], handle, children, rows, plan, loaded=loaded)
         if changes:
             write.changes = {name: {"from": _plain(name, doc.get(name)),
                                     "to": planned[key]["name"] if name == "watchCollection" and write.collection
                                     else _plain(name, value)} for name, value in changes.items()}
-            write.data = {**changes, "importRunId": run_id, "importedAt": today,
-                          "importHash": content_hash({**doc, **changes})}
+            write.data = {**changes, "importRunId": run_id, "importHash": content_hash({**doc, **changes})}
+            if loaded:
+                write.data["importedAt"] = today
             plan.update.append(write)
         else:
             plan.unchanged.append(handle)
-            if write.children:
+            if write.children or write.finish:
                 plan.complete.append(write)
 
     wanted = {write.collection for write in (*plan.create, *plan.update) if write.collection}
@@ -343,7 +363,9 @@ def build_plan(records: Iterable[Mapping[str, Any]], existing: Existing, *, run_
     plan.missing = sorted(doc.get("sourceHandle") or doc.get("handle") for doc in existing.watches
                           if doc.get("importHash") and (match_reference or doc.get("sourceHandle"))
                           and doc["id"] not in matched and doc.get("sourceHandle") not in seen
-                          and _id(doc.get("brand")) in covered)
+                          and id_of(doc.get("brand")) in covered
+                          and not (match_reference and (doc.get("productionStatus") == "discontinued"
+                                                        or doc.get("importRunId") in elsewhere)))
     return plan
 
 
@@ -396,6 +418,8 @@ def apply(client: PayloadClient, plan: Plan) -> ApplyReport:
                     extra = {"brand": write.brand} if table == "images" else {}
                     client.create(table, {**row, **extra, "watch": write.id})
                     report.rows_created += 1
+            if write.finish:
+                client.update("watches", write.id, {"importedAt": write.finish})
         except PayloadAuthError:
             raise
         except PayloadError as error:
@@ -416,7 +440,11 @@ def _lines(plan: Plan, report: ApplyReport | None) -> list[str]:
     lines.append(f"Watches: {len(plan.create)} to create, {len(plan.update)} to update, {len(plan.unchanged)} unchanged, "
                  f"{len(plan.conflicts)} conflicts, {len(plan.missing)} missing, {len(plan.rejected)} rejected")
     lines.append(f"Related rows to add: {extra}; rows that differ and are left alone: {len(plan.rows_differ)}")
+    if any(write.children.get("images") for write in (*plan.create, *plan.update, *plan.complete)):
+        lines.append("Each new photo is not_cleared until the owner clears it in the admin")
     lines.extend(f"  conflict {c['handle']}: {c['reason']} ({', '.join(c['fields'])})" for c in plan.conflicts)
+    lines.extend(f"  hold to look at: {handle}: its description quotes a price and it has no hold here. The owner cleared it, "
+                 "or it is found only now" for handle in plan.holds)
     lines.extend(f"  missing from the file: {handle}" for handle in plan.missing)
     lines.extend(f"  rejected {r['handle']}: {r['reason']}" for r in plan.rejected)
     if report:

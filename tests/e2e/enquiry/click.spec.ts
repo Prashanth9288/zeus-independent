@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test'
 import type { Payload } from 'payload'
 
 import type { Watch } from '../../../src/payload-types'
-import { E2E_PORT, e2eServerEnv } from '../../../scripts/e2e-guard'
+import { E2E_PORT } from '../../../scripts/e2e-guard'
+import { useTestDatabase } from '../page-blocks/test-database'
 
 // B-2.2 (PRD LEAD-1), written in the B-1.16 early pass: "Clicking Enquire stores one row". A real browser on the
 // server `pnpm test:e2e` starts against the guarded test database (playwright.config.ts, scripts/e2e-guard.ts). A
@@ -12,14 +13,6 @@ import { E2E_PORT, e2eServerEnv } from '../../../scripts/e2e-guard'
 const BRAND = 'e2e-clk-atelier'
 const WATCH = 'e2e-clk-one'
 const CODE = `ZI-${WATCH}`
-
-// The settings of the test database only, as the started server gets them: e2eServerEnv() throws unless they pass
-// the integration tests' checks, and leaves out PG* settings and every setting that could erase or rebuild a database.
-function useTestDatabase(): void {
-  const env = e2eServerEnv(process.env)
-  for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key]
-  Object.assign(process.env, env)
-}
 
 let payload: Payload
 let brandId: number

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -42,7 +44,7 @@ def site(tmp_path, **replace):
 
 def go(fake, tmp_path, saved=SITE, **options):
     return runner.run(config.load_config(SAMPLE), client=client(fake), saved=saved, runs_dir=tmp_path / "runs",
-                      now=NOW, **options)
+                      now=lambda: NOW, **options)
 
 
 def approve(fake, run_id):
@@ -50,7 +52,7 @@ def approve(fake, run_id):
 
 
 def apply(fake, tmp_path, run_id):
-    return runner.apply_run(run_id, client=client(fake), runs_dir=tmp_path / "runs", now=NOW)
+    return runner.apply_run(run_id, client=client(fake), runs_dir=tmp_path / "runs", now=lambda: NOW)
 
 
 def run_row(fake):
@@ -102,11 +104,32 @@ def test_a_second_run_on_the_same_pages_gives_identical_files(tmp_path):
     assert files(go(fake, tmp_path)) == files(go(fake, tmp_path))
 
 
-def test_a_page_on_another_site_is_never_asked_for(tmp_path):
+def problems(outcome):
+    with (outcome.folder / "exceptions.csv").open(encoding="utf-8", newline="") as handle:
+        return [(row["kind"], row["value"]) for row in csv.DictReader(handle)]
+
+
+def is_complete(outcome):
+    return json.loads((outcome.folder / "result.json").read_text(encoding="utf-8"))["complete"]
+
+
+GONE = {"handle": "gone", "brand": 7, "reference": "SA-9", "importHash": "x"}
+
+
+@pytest.mark.parametrize("link", ['<a class="product" href="https://elsewhere.example.net/watch">Another site</a>',
+                                  '<a class="next" href="https://elsewhere.example.net/watch">Next</a>'],
+                         ids=["a watch page", "the next page"])
+def test_a_page_on_another_site_is_never_asked_for(tmp_path, link):
+    # Issue 95, point 9: what is behind the link was not read, so it is listed and nothing is called missing.
     fake = server()
-    outcome = go(fake, tmp_path)
+    fake.seed("watches", [GONE])
+    listing = (SITE / "list.html").read_text(encoding="utf-8").replace("</body>", link + "</body>")
+    outcome = go(fake, tmp_path, saved=site(tmp_path, list=listing))
     assert all(url.startswith(BASE + "/") for url in outcome.requested)
     assert f"{BASE}/robots.txt" in outcome.requested
+    assert problems(outcome) == [("unreadable_page", "https://elsewhere.example.net/watch")]
+    assert outcome.diff["missing"] == [] and not is_complete(outcome)
+    assert len(outcome.diff["create"]) == 3  # the watches of this site are still read
 
 
 def test_a_bot_check_stops_the_run_with_exit_3(tmp_path):
@@ -136,6 +159,112 @@ def test_a_watch_no_longer_on_the_site_is_reported_missing(tmp_path):
     fake.seed("watches", [{"handle": "gone", "brand": 7, "reference": "SA-9", "importHash": "x"}])
     assert go(fake, tmp_path).diff["missing"] == ["gone"]
     assert len(fake.docs("watches")) == 1
+
+
+def test_a_page_with_no_usable_watch_leaves_the_run_incomplete(tmp_path):
+    # Issue 95, point 6: the page was asked for but the watch on it was not read, so it may still be there.
+    fake = server()
+    fake.seed("watches", [GONE])
+    outcome = go(fake, tmp_path, saved=site(tmp_path, two="<html><body><p>Coming soon</p></body></html>"))
+    assert outcome.diff["create"] == ["sample-atelier-sa-1", "sample-atelier-sa-3"]
+    assert outcome.diff["missing"] == [] and not is_complete(outcome)
+
+
+def test_a_watch_the_loader_rejects_leaves_the_run_incomplete(tmp_path):
+    fake = server()
+    fake.seed("watches", [GONE])
+    brand = config.load_config(SAMPLE)
+    brand = replace(brand, constants={"retail_currency": "CHF"}, fields={**brand.fields, "collection": ".line"})
+    two = (SITE / "two.html").read_text(encoding="utf-8").replace("</article>", '<p class="line">***</p></article>')
+    outcome = runner.run(brand, client=client(fake), saved=site(tmp_path, two=two), runs_dir=tmp_path / "runs",
+                         now=lambda: NOW)
+    assert outcome.diff["create"] == ["sample-atelier-sa-1", "sample-atelier-sa-3"]
+    assert outcome.diff["missing"] == [] and not is_complete(outcome)
+
+
+def test_a_run_that_finds_no_watch_fails(tmp_path):
+    # Issue 95, point 7: a site that was rebuilt gives nothing, and that must not look like "nothing changed".
+    fake = server()
+    outcome = go(fake, tmp_path, saved=site(tmp_path, list="<html><body>A new design</body></html>"))
+    assert (outcome.status, outcome.exit_code, outcome.diff) == ("failed", 1, None)
+    assert "no usable watch" in outcome.message
+    assert run_row(fake)["status"] == "failed" and (outcome.folder / "exceptions.csv").is_file()
+
+
+def test_a_run_whose_every_watch_the_loader_rejects_fails(tmp_path):
+    # Issue 142, point F3: with nothing left to write the difference is empty, and that looked like "nothing changed".
+    fake = server()
+    brand = config.load_config(SAMPLE)
+    brand = replace(brand, constants={"retail_currency": "CHF"}, fields={**brand.fields, "collection": ".line"})
+    pages = {name: (SITE / f"{name}.html").read_text(encoding="utf-8").replace("</article>", '<p class="line">***</p></article>')
+             for name in ("one", "two", "three")}
+    outcome = runner.run(brand, client=client(fake), saved=site(tmp_path, **pages), runs_dir=tmp_path / "runs", now=lambda: NOW)
+    assert (outcome.status, outcome.exit_code) == ("failed", 1) and "no usable watch" in outcome.message
+    assert run_row(fake)["status"] == "failed"
+    assert [kind for kind, _ in problems(outcome)].count("rejected_watch") == 3
+
+
+# Issue 142, point F2: a mistake in the code must not leave the row on "running" for ever.
+
+
+@pytest.mark.parametrize("error", [KeyError("reference"), TypeError("not a text"), ZeroDivisionError()])
+def test_an_unexpected_error_ends_the_run_as_failed(tmp_path, monkeypatch, error):
+    def broken(*args, **kwargs):
+        raise error
+
+    fake = server()
+    monkeypatch.setattr(runner, "build_records", broken)
+    outcome = go(fake, tmp_path)
+    assert (outcome.status, outcome.exit_code) == ("failed", 1) and type(error).__name__ in outcome.message
+    assert run_row(fake)["status"] == "failed" and run_row(fake)["finishedAt"] == NOW
+    result = json.loads((outcome.folder / "result.json").read_text(encoding="utf-8"))
+    assert result["status"] == "failed" and type(error).__name__ in result["error"]
+
+
+def test_a_run_whose_files_cannot_be_written_fails(tmp_path):
+    fake = server()
+    (tmp_path / "runs").write_text("a file where the folder should be", encoding="utf-8")
+    outcome = go(fake, tmp_path)
+    assert (outcome.status, outcome.exit_code) == ("failed", 1)
+    assert run_row(fake)["status"] == "failed"
+
+
+def test_the_times_of_a_run_are_read_when_it_starts_and_when_it_ends(tmp_path):
+    # Issue 95, point 12: the daily alert looks at the end time, so it may not be the time the command began.
+    fake, read = server(), []
+
+    def now():
+        read.append(f"2026-12-23T10:{len(read):02}:00.000Z")
+        return read[-1]
+
+    brand = config.load_config(SAMPLE)
+    outcome = runner.run(brand, client=client(fake), saved=SITE, runs_dir=tmp_path / "runs", now=now)
+    row = run_row(fake)
+    assert (row["startedAt"], row["finishedAt"]) == (read[0], read[-1]) and read[0] < read[-1]
+    assert json.loads((outcome.folder / "result.json").read_text(encoding="utf-8"))["finished_at"] == read[-1]
+
+    approve(fake, outcome.run_id)
+    collected_by = read[-1]
+    runner.apply_run(outcome.run_id, client=client(fake), runs_dir=tmp_path / "runs", now=now)
+    assert run_row(fake)["finishedAt"] == read[-1] > collected_by
+    assert len(fake.docs("watches")) == 3
+
+
+def test_a_watch_that_came_from_another_source_is_not_called_missing(tmp_path):
+    # Issue 95, point 14: an archived watch was never on the brand's site, so its absence there says nothing.
+    fake = server()
+    fake.seed("import-runs", [{"id": 1, "brand": 7, "source": 8, "status": "applied"},
+                              {"id": 2, "brand": 7, "source": 3, "status": "applied"}])
+    fake.seed("watches", [{**GONE, "handle": "from-the-archive", "importRunId": "run-1"},
+                          {**GONE, "handle": "from-this-site", "importRunId": "run-2"},
+                          {**GONE, "handle": "from-the-old-store", "importRunId": "load-2026-12-20"}])
+    assert go(fake, tmp_path).diff["missing"] == ["from-the-old-store", "from-this-site"]
+
+
+def test_a_watch_marked_discontinued_is_not_called_missing_again(tmp_path):
+    fake = server()
+    fake.seed("watches", [{**GONE, "productionStatus": "discontinued"}, {**GONE, "handle": "gone-too"}])
+    assert go(fake, tmp_path).diff["missing"] == ["gone-too"]
 
 
 def test_a_start_page_that_robots_forbid_fails_the_run(tmp_path):
@@ -191,8 +320,8 @@ def test_the_photos_of_a_matched_watch_name_that_watch(tmp_path):
     fake = server()
     fake.seed("watches", [{"id": 50, "handle": "old-shopify-name", "brand": 7, "reference": "sa 1", "title": "Sample One"}])
     photos = photo_lines(go(fake, tmp_path))
-    assert {p.get("watch") for p in photos if p["handle"] == "sample-atelier-sa-1"} == {"old-shopify-name"}
-    assert all("watch" not in p for p in photos if p["handle"] != "sample-atelier-sa-1")
+    assert [(p["handle"], p.get("record")) for p in photos] == [
+        ("old-shopify-name", "sample-atelier-sa-1"), ("sample-atelier-sa-2", None), ("sample-atelier-sa-3", None)]
 
 
 @pytest.mark.parametrize("already_here", [

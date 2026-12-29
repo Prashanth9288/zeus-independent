@@ -1,8 +1,8 @@
 """Archived copies of pages a brand has taken down (PIPE-1, discontinued models), from the Internet Archive.
 
 ``start_urls`` are the old pages' own addresses. For each, the archive's index gives the latest copy it has, and that copy
-is read with the same selectors as a live page. Every value's source is the archive copy, and a photo carries the brand's
-credit and the date of the copy.
+is read with the same selectors as a live page. A page that the brand's own robots.txt closes is not asked for. Every
+value's source is the archive copy, and a photo carries the brand's credit and the date of the copy.
 """
 
 from __future__ import annotations
@@ -48,16 +48,16 @@ def collect(brand, fetch) -> Collected:
             break
         query = urlencode({"url": original, "output": "json", "filter": "statuscode:200", "limit": "-1"})
         try:
-            stamp = _latest(fetch(f"https://{_ARCHIVE}/cdx/search/cdx?{query}").body)
+            stamp = _latest(fetch(f"https://{_ARCHIVE}/cdx/search/cdx?{query}", copy_of=original).body)
             if stamp is None:
                 result.problems.append((original, "the archive has no copy of this page"))
                 continue
             copy = f"https://{_ARCHIVE}/web/{stamp}id_/{original}"
-            tree = selectors.parse(fetch(copy).body.decode("utf-8", "replace"))
+            tree = selectors.parse(fetch(copy, copy_of=original).body.decode("utf-8", "replace"))
         except (FetchError, RobotsDisallowed, ValueError) as error:
             result.problems.append((original, str(error)))
             continue
-        data = html_pages.read_fields(brand, tree)
+        data, left_out = html_pages.read_fields(brand, tree)
         photos = []
         for href in selectors.values(tree, brand.photos["selector"]) if "selector" in brand.photos else []:
             link = urljoin(original, href)
@@ -68,5 +68,5 @@ def collect(brand, fetch) -> Collected:
         # Credited archive photos are approved for old models only (guide A-5.3); anything else waits for the owner.
         old = str(data.get("production_status", "")).lower() == "discontinued"
         result.items.append(Item(data=data, url=copy, photos=photos, credit=credit,
-                                 permission="public_credited" if old else "not_cleared"))
+                                 permission="public_credited" if old else "not_cleared", left_out=left_out))
     return result

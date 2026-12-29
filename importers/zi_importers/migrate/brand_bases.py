@@ -4,10 +4,15 @@
 
 prints what the normaliser will use. The normaliser calls ``for_export`` itself.
 
-The live file has not been seen, so no single layout is assumed: a brand's part of the file runs from its handle to the next
-handle, and the web address in it is its base. An address whose name says image, photo or file is for photos only. Two
-addresses for one thing are not guessed between. With saved pages, an address is used only when at least one link it makes
-is on that brand's page; photo links and page links are checked separately.
+The first choice is the script element that holds a brand's watch list, in its theme file or on its saved page: its
+``data-src``, ``data-img`` and ``data-credit`` are the start of the page links, the start of the photo links and the credit.
+
+A brand without them is looked up in the theme's bases file. No single layout is assumed there: a brand's part of the file
+runs from its handle to the next handle, and the web address in it is its base. An address whose name says image, photo or
+file is for photos only. With saved pages, such an address is used only when at least one link it makes is on that brand's
+page; photo links and page links are checked separately. Two addresses for one thing are never guessed between.
+
+``page_marks`` also reads what a saved page claims for its brand: the under-retail badge and the percentage.
 """
 
 from __future__ import annotations
@@ -18,10 +23,13 @@ import json
 import re
 import sys
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from html.parser import HTMLParser
 from pathlib import Path
 
-__all__ = ["Base", "for_export", "join", "main", "read_bases", "read_pages"]
+from zi_importers.migrate.export import BRAND_BASES_FILE, THEME_FILE
+
+__all__ = ["Base", "Marks", "for_export", "join", "main", "page_marks", "read_bases", "read_pages"]
 
 _COMMENT = re.compile(r"\{%-?\s*comment\s*-?%\}.*?\{%-?\s*endcomment\s*-?%\}|<!--.*?-->", re.DOTALL)
 _ADDRESS = r"https?://[^\s'\"|<>,;]+"
@@ -38,6 +46,40 @@ class Base:
     photos: str = ""
     links: str = ""
     credit: str = ""
+
+
+@dataclass
+class Marks:
+    """What a brand page, or a theme file, says about itself in the attributes of its elements."""
+
+    bases: list[Base] = field(default_factory=list)  # one, or more when they differ
+    badge: bool = False
+    percent: str = ""
+
+
+class _MarkReader(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.marks = Marks()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # A value still written in Liquid ({{ ... }}) is not a value.
+        said = {name: value.strip() for name, value in attrs if value and "{{" not in value and "{%" not in value}
+        # Only the element with the watch list: a page's other scripts may use data-src for themselves.
+        if tag == "script" and ({"data-img", "data-credit"} & set(said) or said.get("type") == "application/json"):
+            base = Base(photos=said.get("data-img", ""), links=said.get("data-src", ""), credit=said.get("data-credit", ""))
+            if base != Base() and base not in self.marks.bases:
+                self.marks.bases.append(base)
+        if said.get("id") == "zx-brand":
+            self.marks.badge = self.marks.badge or said.get("data-ur", "").lower() not in ("", "0", "false")
+            self.marks.percent = self.marks.percent or said.get("data-urp", "")
+
+
+def page_marks(text: str) -> Marks:
+    reader = _MarkReader()
+    reader.feed(text)
+    reader.close()
+    return reader.marks
 
 
 def join(base: str, link: str) -> str:
@@ -116,24 +158,46 @@ def _on_page(page: str, links: Iterable[str]) -> bool:
     return any(link.split("://", 1)[-1].split("?", 1)[0] in page for link in links)
 
 
-def for_export(root: str | Path, short: Mapping[str, tuple[list[str], list[str]]],
-               pages: str | Path | None = None) -> tuple[dict[str, Base], list[tuple[str, str, str | None]]]:
+def _bases_file(root: Path) -> Path:
+    """The file the manifest names. The name comes from the export itself, so it must stay inside its theme folder."""
+    name = json.loads((root / "manifest.json").read_text(encoding="utf-8")).get("brand_bases_file") or BRAND_BASES_FILE
+    theme = root / "theme"
+    # The name is judged before the path is touched: looking at //host/share would already ask another computer.
+    if (not isinstance(name, str) or THEME_FILE.fullmatch(name) is None or ".." in name
+            or not (theme / name).resolve().is_relative_to(theme.resolve())):
+        raise ValueError("manifest.json names a brand_bases_file outside the export's theme folder")
+    return theme / name
+
+
+def for_export(root: str | Path, short: Mapping[str, tuple[list[str], list[str]]], pages: Mapping[str, str] | None = None,
+               snippets: Mapping[str, str] | None = None) -> tuple[dict[str, Base], list[tuple[str, str, str | None]]]:
     """The bases to use, and ``(brand, reason, address)`` for whatever a person must look at.
 
     ``short`` holds, for each brand with a theme file, the short photo links and the short page links of its watches.
+    ``pages`` and ``snippets`` hold the text of each brand's saved page and of its theme file.
     """
-    root = Path(root)
-    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-    path = root / "theme" / str(manifest.get("brand_bases_file") or "sections/zi-brand.liquid")
+    path = _bases_file(Path(root))
     bases, unclear = read_bases(path.read_text(encoding="utf-8") if path.is_file() else "", short)
-    saved = read_pages(pages, short) if pages is not None else {}
+    saved = pages or {}
+    marked = set()
+    for handle in short:
+        own = next((marks.bases for text in ((snippets or {}).get(handle), saved.get(handle))
+                    if text and (marks := page_marks(text)).bases), [])
+        if len(own) == 1:
+            marked.add(handle)
+            bases[handle] = own[0]
+            unclear.pop(handle, None)
+        elif own:
+            bases.pop(handle, None)
+            unclear[handle] = [address for base in own for address in (base.photos, base.links) if address]
     rows: list[tuple[str, str, str | None]] = []
     for handle, (photos, links) in sorted(short.items()):
         base = bases.get(handle)
-        if not photos and not links:
+        if handle in marked or (not photos and not links):
             continue
         if handle in unclear:
-            rows.append((handle, "the theme names more than one address for this brand; none is used", ", ".join(unclear[handle])))
+            reason = "the theme names more than one address for this brand; none is used"
+            rows.append((handle, reason, ", ".join(dict.fromkeys(unclear[handle]))))
         elif base is None:
             rows.append((handle, "its links are short and the theme names no address to complete them", None))
         elif pages is not None and handle not in saved:
@@ -149,15 +213,17 @@ def for_export(root: str | Path, short: Mapping[str, tuple[list[str], list[str]]
 
 
 def main(argv: list[str] | None = None) -> int:
-    from zi_importers.migrate.normalize import short_links
+    from zi_importers.migrate.normalize import brand_handles, short_links, snippets
 
     parser = argparse.ArgumentParser(prog="python -m zi_importers.migrate.brand_bases", description=__doc__.split("\n")[0])
     parser.add_argument("--export", required=True, help="the export folder (data/export/<date>)")
     parser.add_argument("--pages", help="a folder of saved brand pages to check the bases against")
     args = parser.parse_args(argv)
     try:
-        short = short_links(Path(args.export))
-        bases, rows = for_export(args.export, short, args.pages)
+        root = Path(args.export)
+        short = short_links(root)
+        saved = read_pages(args.pages, brand_handles(root)) if args.pages else None
+        bases, rows = for_export(root, short, saved, snippets(root))
     except (OSError, ValueError) as error:
         print(f"stopped: {error}", file=sys.stderr)
         return 1

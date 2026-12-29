@@ -30,7 +30,7 @@ def client(fake, address):
 
 def try_out(fake, tmp_path, address):
     return runner.run(config.load_config(SAMPLE), client=client(fake, address), saved=SITE,
-                      runs_dir=tmp_path / "runs", now=NOW)
+                      runs_dir=tmp_path / "runs", now=lambda: NOW)
 
 
 @pytest.mark.parametrize("address", ["https://admin.example.com", "https://zeus-independent.example.net"])

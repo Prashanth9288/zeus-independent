@@ -63,6 +63,8 @@ __all__ = ["CHECKS", "BadInput", "Database", "Inputs", "Report", "checked_copy",
 EXPECTED = "expected about 123 brands and 4,769 watches, 11 badges and 1 percentage claim listed"
 EXPECTED_BADGES, EXPECTED_PERCENTAGES = 11, 1
 NORMALISED_FILES = ("brands.jsonl", "records.jsonl", "exceptions.csv")
+# How exceptions.csv names a description that quotes a price: the first name, and the one agreed in issue 96 (#144).
+PRICE_QUOTE_NAMES = (("price_quote", "description"), ("claim", "price_in_text"))
 # The values left out because they had no source (D6), as normalize.py lists them.
 D6_FIELDS = ("estimate", "estimate_sources", "retail_price", "value_history", "price_point")
 NO_REASON = "NO REASON"
@@ -504,7 +506,7 @@ def _holds(inputs: Inputs, db: Database) -> Check:
     excluded = {row.get("brand") for row in inputs.exceptions if row["kind"] == "excluded_brand"}
     not_copied = 0
     for row in inputs.exceptions:
-        if row["kind"] != "price_quote" or row["field"] != "description" or not row.get("handle"):
+        if (row["kind"], row["field"]) not in PRICE_QUOTE_NAMES or not row.get("handle"):
             continue
         key = (row.get("brand"), row.get("handle"))
         if key in with_hold:
