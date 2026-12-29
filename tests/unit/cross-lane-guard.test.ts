@@ -90,13 +90,13 @@ function exec(
   env: NodeJS.ProcessEnv,
 ): Promise<Result> {
   return new Promise((done, failed) => {
-    const child = spawn(program, args, { cwd, env })
+    // No stdin: nothing here reads it, and writing to a child that already exited raises EPIPE on Linux.
+    const child = spawn(program, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     child.stdout.on('data', (chunk) => (out += chunk))
     child.stderr.on('data', (chunk) => (out += chunk))
     child.on('error', failed)
     child.on('close', (status) => done({ status, out }))
-    child.stdin.end('')
   })
 }
 
