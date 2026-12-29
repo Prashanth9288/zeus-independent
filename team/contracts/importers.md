@@ -1,7 +1,8 @@
 # Importers contract (A-5.1)
 
-Writer: Person A. Reader: Person B (import preview, scheduler, market-note writer). **Proposed: built ahead on Person A's
-instruction and not yet agreed by the owner or Person B.** A change arrives only by a pull request from Person A.
+Writer: Person A. Reader: Person B (import preview, scheduler, market-note writer). **Agreed as a whole by the owner on
+29 Dec 2026 (issue 96); Person B agrees by approving the pull request that says so.** A change arrives only by a pull request
+from Person A.
 
 All commands run from `importers/` (`uv run --directory importers python -m ...`). Files under `data/` are git-ignored.
 
@@ -19,7 +20,7 @@ file) and asks no site anything. A run made from saved pages is written only to 
 Before a run: the brand is loaded, and the `sources` table holds a row whose `name` is the settings file's `source` and
 whose `url` is on the same host. Its `dailyLimit` caps the run.
 
-**A run never writes a watch.** It creates an `import-runs` row and ends it with one of the six statuses:
+**A run never writes a watch.** It creates an `import-runs` row and closes it with a status. There are seven:
 
 | Status | Meaning |
 |---|---|
@@ -27,6 +28,7 @@ whose `url` is on the same host. Its `dailyLimit` caps the run.
 | `applied` | nothing to change (closed at once), or an approved difference was written |
 | `pending_approval` | there is a difference; a person reads it and sets the row to `approved` |
 | `approved` | set by a person only; the importer never sets it |
+| `rejected` | set by a person only, who said no to the difference; nothing of the run is written |
 | `blocked` | the site showed a bot or human check: the brand needs owner-supplied data |
 | `failed` | the run or the write did not finish, for any reason, or no usable watch was found |
 
@@ -39,9 +41,9 @@ watch only by its handle, and the data is in `records.jsonl` on the computer tha
 can set `approved`, only on a run that is `pending_approval`, and only through the import preview, which checks that the
 difference on the screen is still the stored one. An approved run's `diff` cannot change while it stays approved.
 
-A seventh status `rejected`, for a run a person said no to, is accepted: Person B adds it with a migration. Only a person sets
-it. The importer never does and writes only `approved` runs; the alerts (A-5.7) speak of `failed`, `blocked` and `running` only,
-and the monthly check does not read earlier runs.
+Only the owner or an editor can set `rejected` (issue 151), and only on a run that is `pending_approval`. The run then stays
+rejected; the way on is a new run. The importer never sets it and writes only `approved` runs; the alerts (A-5.7) speak of
+`failed`, `blocked` and `running` only, and the monthly check does not read earlier runs.
 
 `startedAt` is read from the clock when a brand's run starts, and `finishedAt` when it ends. When an approved run is
 written, `finishedAt` is the end of that write.
@@ -141,8 +143,8 @@ importers see it. `max_bytes` counts for the packed and the unpacked size. An an
 end, and one with something else after a part is an error.
 
 A `wayback` run asks the archive for a page only when the robots.txt of the brand's own site allows that page. No answer from
-that site counts as no. The Internet Archive's terms allow use for scholarship and research only, so no settings file may name
-this kind until the owner or counsel has said that this site's use fits them.
+that site counts as no. **The Internet Archive is not used** (the owner's decision, 29 Dec 2026; its terms allow scholarship and
+research only). The code of this kind stays, and no settings file may name it: `test_guide_examples.py` checks `configs/`.
 
 Numbers are stored in the unit of their key. 1 bar or 1 ATM is 10 m, and 1 day is 24 h. An unknown unit is refused and
 listed, and so is a value that gives two different measures (`41 x 47.2 mm`). In a millimetre field, a point or comma is

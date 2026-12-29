@@ -1,8 +1,8 @@
-import { DUTIES_NOTICE, ESTIMATE_DISCLAIMER, TRUST_PROMISES, UNVERIFIED_MARKER, WRITTEN_QUOTE_LINE } from './wording'
+import { DEALER_NOTICE, DUTIES_NOTICE, ESTIMATE_DISCLAIMER, TRUST_PROMISES, UNVERIFIED_MARKER, WRITTEN_QUOTE_LINE } from './wording'
 
-// B-2.8 (PRD PUB-13, contract C7): the three lines every brand and watch page shows, as real HTML text: the estimate
-// disclaimer, the written-quote line and the duties notice. Person B's watch page renders LegalNotice; Person A's brand
-// pages and the site layout render it, or LegalFooter, which carries the same lines in the page footer.
+// B-2.8 (PRD PUB-13, contract C7): the four lines every brand and watch page shows, as real HTML text: the estimate
+// disclaimer, the written-quote line, the duties notice and the dealer line. Person B's watch page and Person A's brand
+// pages render LegalNotice. The site layout renders LegalFooter, which carries the first three lines on every page.
 
 export function LegalNotice() {
   return (
@@ -10,11 +10,12 @@ export function LegalNotice() {
       <p>{ESTIMATE_DISCLAIMER}</p>
       <p>{WRITTEN_QUOTE_LINE}</p>
       <p>{DUTIES_NOTICE}</p>
+      <p>{DEALER_NOTICE}</p>
     </section>
   )
 }
 
-/** The site footer: the same three lines, then the trust promises the owner has confirmed (AP-17). */
+/** The site footer: the first three lines, then the trust promises the owner has confirmed (AP-17). */
 export function LegalFooter() {
   return (
     <footer>

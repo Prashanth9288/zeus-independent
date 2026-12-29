@@ -5,7 +5,7 @@
 // Status (27 Dec 2026): the written-quote line, the retail-price label, the 'unverified' marker and the model label are
 // the guide's own words. The estimate disclaimer and the duties notice are drafts in plain words, waiting for the
 // owner's yes (AP-17) and counsel's review (AP-25). The two trust promises were approved word for word by the
-// owner on 26 Dec 2026 (AP-17).
+// owner on 26 Dec 2026 (AP-17). The dealer line was added on 29 Dec 2026; counsel reviews it too (AP-25).
 
 /** Under every estimate and in the footer: an estimate is a guide, never a price we offer. */
 export const ESTIMATE_DISCLAIMER =
@@ -13,6 +13,12 @@ export const ESTIMATE_DISCLAIMER =
 
 /** The only way a price is given. */
 export const WRITTEN_QUOTE_LINE = 'The final price is given in a written quote on WhatsApp.'
+
+/**
+ * On every brand and watch page (PUB-13): we do not speak for the brand. Not in the footer: that is on pages with many
+ * brands or none, where "this brand" names nothing.
+ */
+export const DEALER_NOTICE = 'We are not an authorised dealer of this brand unless we say so.'
 
 /** Who pays duties and taxes on a delivery abroad. */
 export const DUTIES_NOTICE = 'Buyers pay any import duties and taxes due in their country.'

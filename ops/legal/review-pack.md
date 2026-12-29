@@ -42,6 +42,7 @@ section and the code ever differ.
 | `ESTIMATE_DISCLAIMER` | Under every estimate, and in the footer | Draft in plain words; the owner has not yet approved it (AP-17) |
 | `WRITTEN_QUOTE_LINE` | Watch page and footer | The guide's own words |
 | `DUTIES_NOTICE` | Watch page and footer | Draft in plain words; the owner has not yet approved it (AP-17) |
+| `DEALER_NOTICE` | Every brand page and watch page, beside the price lines; not in the footer | Added on 29 December 2026 with the owner's yes (AP-17); counsel reviews it before Phase 3 (AP-25) |
 | `RETAIL_PRICE_LABEL` | Beside every brand list price | The guide's own words |
 | `UNDATED_PRICE` | Beside a list price whose date is not recorded | Person B's wording (B-2.8) |
 | `UNVERIFIED_MARKER` | After a brand story not checked against a source | The guide's own words |
@@ -56,6 +57,7 @@ The sentences:
 - `ESTIMATE_DISCLAIMER`: "Estimates are a guide based on public sales and listings. They are not an offer, a valuation or a selling price."
 - `WRITTEN_QUOTE_LINE`: "The final price is given in a written quote on WhatsApp."
 - `DUTIES_NOTICE`: "Buyers pay any import duties and taxes due in their country."
+- `DEALER_NOTICE`: "We are not an authorised dealer of this brand unless we say so."
 - `RETAIL_PRICE_LABEL`: "Official brand list price for a new piece"
 - `UNDATED_PRICE`: "date not recorded"
 - `UNVERIFIED_MARKER`: "unverified"
@@ -199,7 +201,7 @@ rest wait for the next run.
 |---|---|---|
 | L1 | Is the estimate disclaimer (`ESTIMATE_DISCLAIMER`) enough for a price range shown beside a watch we may later quote? What should it say instead? | Sections 2 and 3 |
 | L2 | Are the written-quote line and the duties notice correct and enough for buyers in India and abroad? | Section 2 |
-| L3 | May the brand's list price be shown, labelled "Official brand list price for a new piece", with its source and date, when we are not the brand's authorised dealer? Must the page say we are independent of the brand? | Sections 1 and 3 |
+| L3 | May the brand's list price be shown, labelled "Official brand list price for a new piece", with its source and date, when we are not the brand's authorised dealer? Every brand and watch page now says so (`DEALER_NOTICE`): is that sentence enough, or must the page also say we are independent of the brand? | Sections 1, 2 and 3 |
 | L4 | May we use the brands' names and model names (no logos) on the catalogue pages, and in page titles for search engines? Is any wording needed about trade marks? | Section 1 |
 | L5 | May we keep and show the 201 copied estimates that name EveryWatch as a source, now that the owner has stopped automatic reading without permission? If not, must they be removed before launch? | Section 3 |
 | L6 | May an estimate quote public auction results and dealer listings as its sources, with links? Is there a limit on what may be copied from them (facts, prices, dates)? | Section 3 |
