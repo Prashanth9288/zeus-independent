@@ -64,7 +64,7 @@ describe('loading brands', () => {
       underRetail: true,
       underRetailEvidence: { verified: true, retailerName: 'Made up', url: 'https://example.com/r' },
       percentClaim: { verified: true },
-      tier: 'first',
+      tier: 'Atelier',
       adsExcluded: false,
       excluded: false,
     } as BrandLine
@@ -83,7 +83,8 @@ describe('loading brands', () => {
       shopifyVisibility: 'live',
       shopifySource: 'metaobject',
     })
-    expect(made.tier ?? null).toBeNull()
+    // Issue 96: the store's tier comes over with a new brand; from then on it is the owner's.
+    expect(made.tier).toBe('Atelier')
     expect(made.underRetailEvidence?.verified ?? false).toBe(false)
     expect(made.underRetailEvidence?.retailerName ?? null).toBeNull()
 
@@ -131,6 +132,7 @@ describe('loading brands', () => {
       country: 'Japan',
       shopifyVisibility: 'hidden',
       shopifySource: 'theme_file',
+      tier: 'Atelier',
       facts: [{ statement: 'Not added to an existing brand', sourceUrl: 'https://example.com/f' }],
     }
     const report = await loadBrands(payload, [line], { user: system, apply: true })
@@ -138,7 +140,18 @@ describe('loading brands', () => {
     const after = (await payload.findByID({ collection: 'brands', id: hand.id, depth: 0 })) as Brand
     expect(after).toMatchObject({ sourceHandle: 'a112-hand', shopifyVisibility: 'hidden', shopifySource: 'theme_file', name: 'Typed by a person' })
     expect(after.country ?? null).toBeNull()
+    expect(after.tier ?? null).toBeNull()
     expect(await factsOf(hand.id)).toEqual([])
+  })
+
+  it('never sends the tier of a brand that is already there, changed or cleared', async () => {
+    const made = (await brandBy('handle', 'a112-north'))!
+    for (const tier of ['Collector maison', null]) {
+      await payload.update({ collection: 'brands', id: made.id, data: { tier }, user: owner, overrideAccess: false })
+      const report = await loadBrands(payload, [{ ...north, tier: 'Atelier' }], { user: system, apply: true })
+      expect(report).toMatchObject({ create: [], fill: [], forOwner: [], failed: [] })
+      expect((await brandBy('handle', 'a112-north'))!.tier ?? null).toBe(tier)
+    }
   })
 
   it('never overwrites a value an existing brand already has', async () => {
