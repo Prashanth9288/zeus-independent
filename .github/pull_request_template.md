@@ -37,3 +37,15 @@
 ## 7. What the other person must do next
 
 <!-- Reviews, merges of the phase branch, contract changes, [for A] / [for B] issues; "nothing" if nothing. -->
+
+## 8. Delegated work
+
+<!--
+Does this pull request change a file of the other person (team/OWNERSHIP.md decides, never the branch name)?
+Only as work that person delegated to you. Then replace "none" below with one line naming the files' owner and the
+package, for example "Delegated by: B (B-2.5)" (or A), and ask that person for review. The pr-target check fails until
+that person has approved the latest commit; every new push needs a new approval. A change to the other person's file
+without this line fails the checks. Leave "none" when you change only your own files.
+-->
+
+Delegated by: none
