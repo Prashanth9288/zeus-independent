@@ -133,9 +133,16 @@ or a block check. A brand's own prose (`description`, `subtitle`), claims and se
 
 A label (`"label: Water resistance | Water depth"`) reads a fact by the words printed beside it. When one page gives different
 values for a label, the field is left out and listed as a `dropped_value` row whose `value` holds what the page says.
+The same happens when a text beside the label is not a fact: over 80 characters, or a sentence. Of such a text only the length
+is listed, never its words. Any other field keeps two lines of a page as two words.
 
 An answer that arrives packed (gzip) is unpacked by the shared fetcher before the block check, the robots.txt reader and the
-importers see it. `max_bytes` counts for the packed and the unpacked size.
+importers see it. `max_bytes` counts for the packed and the unpacked size. An answer in several packed parts is read to its
+end, and one with something else after a part is an error.
+
+A `wayback` run asks the archive for a page only when the robots.txt of the brand's own site allows that page. No answer from
+that site counts as no. The Internet Archive's terms allow use for scholarship and research only, so no settings file may name
+this kind until the owner or counsel has said that this site's use fits them.
 
 Numbers are stored in the unit of their key. 1 bar or 1 ATM is 10 m, and 1 day is 24 h. An unknown unit is refused and
 listed, and so is a value that gives two different measures (`41 x 47.2 mm`). In a millimetre field, a point or comma is

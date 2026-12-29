@@ -76,8 +76,8 @@ def build_records(brand: config.BrandConfig, collected) -> tuple[list[dict], lis
         handle = f"{brand.brand}-{load.slug(name)}" if load.slug(name) else ""
         record, found = normalize.normalize_item(data, handle=handle, brand=brand.brand)
         rows.extend(found)
-        rows.extend(claims.exception_row("dropped_value", brand.brand, handle, name, "the page gives different values for this",
-                                         value=value) for name, value in item.differing.items())
+        rows.extend(claims.exception_row("dropped_value", brand.brand, handle, name, reason, value=value)
+                    for name, (value, reason) in item.left_out.items())
         if record is None:
             collected.complete = False
             continue

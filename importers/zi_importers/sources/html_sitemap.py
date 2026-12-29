@@ -117,9 +117,9 @@ def collect(brand, fetch) -> Collected:
             usable = text_value(name, value)
             if usable is not None:
                 data[name] = usable
-        mapped, differing = html_pages.read_fields(brand, tree)
+        mapped, left_out = html_pages.read_fields(brand, tree)
         data.update({name: value for name, value in mapped.items() if name in brand.fields})
-        for name in differing:
+        for name in left_out:
             data.pop(name, None)
         if "title" not in data and "reference" not in data:
             result.problems.append((url, "nothing readable on the page (it may need JavaScript)"))
@@ -127,5 +127,5 @@ def collect(brand, fetch) -> Collected:
             continue
         photos = [link for href in _listed_images(product.get("image")) if (link := public_link(page.url, href))]
         photos += [link for link in html_pages.read_photos(brand, tree, page.url) if link not in photos]
-        result.items.append(Item(data=data, url=url, photos=photos, differing=differing))
+        result.items.append(Item(data=data, url=url, photos=photos, left_out=left_out))
     return result
