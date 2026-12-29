@@ -92,7 +92,7 @@ describe('buildPreview', () => {
     expect(preview.canApprove).toBe(true)
   })
 
-  it.each(['running', 'blocked', 'failed', 'approved', 'applied'])('offers no approval for a run that is %s', (status) => {
+  it.each(['running', 'blocked', 'failed', 'approved', 'applied', 'rejected'])('offers no approval for a run that is %s', (status) => {
     expect(buildPreview(run({ status })).canApprove).toBe(false)
   })
 

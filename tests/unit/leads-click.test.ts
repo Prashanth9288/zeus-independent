@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { OFFERED_CURRENCIES } from '@/domain/currency'
 import { createRateLimiter } from '@/server/leads/rate-limit'
 import { originAllowed, parseClick, visitorKey } from '@/server/leads/record-click'
 
@@ -74,10 +75,16 @@ describe('parseClick', () => {
     ['a page that is not a path', { type: 'enquiry', watch: 'h', page: 'https://evil.example/x' }],
     ['a page that is too long', { type: 'enquiry', watch: 'h', page: `/${'a'.repeat(300)}` }],
     ['a currency that is not three capitals', { type: 'enquiry', watch: 'h', currency: 'usd' }],
+    ['a currency the site never offers', { type: 'enquiry', watch: 'h', currency: 'XXX' }],
+    ['a currency that is not text', { type: 'enquiry', watch: 'h', currency: ['USD'] }],
     ['a utm source that is not text', { type: 'enquiry', watch: 'h', utmSource: 7 }],
   ])('refuses %s', (_why, body) => {
     expect(parseClick(body).ok).toBe(false)
   })
+})
+
+it.each(OFFERED_CURRENCIES)('accepts %s, a currency the switcher can offer (issue 119)', (currency) => {
+  expect(parseClick({ type: 'enquiry', watch: 'h', currency })).toEqual({ ok: true, click: { type: 'enquiry', code: 'ZI-h', watch: 'h', currency } })
 })
 
 it.each(['<script>', '', 'Instagram Story', 'a'.repeat(101)])(

@@ -186,6 +186,61 @@ describe('only a person approves a run (AP-35), from its preview', () => {
   })
 })
 
+// Issue 151 (issue 105, contract importers.md section 1): a person can also say no. The status box of the run's own
+// screen saves it through these same rules.
+describe('only a person rejects a run, and it stays rejected', () => {
+  /** A waiting run that a person has rejected. */
+  async function rejectedRun(who: 'owner' | 'editor' = 'owner'): Promise<ImportRun> {
+    const run = await runOf('pending_approval')
+    return payload.update({ collection: 'import-runs', id: run.id, data: { status: 'rejected' }, user: people[who], overrideAccess: false })
+  }
+
+  it.each(['owner', 'editor'] as const)('%s rejects a waiting run, and the audit log names who did', async (who) => {
+    const run = await rejectedRun(who)
+    expect(await statusOf(run.id)).toBe('rejected')
+    const { docs } = await payload.find({ collection: 'audit-events', where: { and: [{ entity: { equals: 'import-runs' } }, { entityId: { equals: String(run.id) } }, { action: { equals: 'update' } }] } })
+    expect(docs.map((d) => d.userEmail)).toContain(`${who}-b56@example.test`)
+  })
+
+  it('sales, who may only look, cannot reject', async () => {
+    const run = await runOf('pending_approval')
+    expect(await tried(payload.update({ collection: 'import-runs', id: run.id, data: { status: 'rejected' }, user: people.sales, overrideAccess: false }))).toMatch(/not allowed/i)
+    expect(await statusOf(run.id)).toBe('pending_approval')
+  })
+
+  it('the importer cannot, though it may write the table; nor can a server script with no one signed in', async () => {
+    const run = await runOf('pending_approval')
+    expect(await tried(payload.update({ collection: 'import-runs', id: run.id, data: { status: 'rejected' }, user: people.system, overrideAccess: false }))).toMatch(/person/i)
+    expect(await tried(payload.update({ collection: 'import-runs', id: run.id, data: { status: 'rejected' } }))).toMatch(/person/i)
+    expect(await statusOf(run.id)).toBe('pending_approval')
+  })
+
+  it.each(['running', 'blocked', 'failed', 'applied'] as const)('a run that is %s cannot be rejected, even by the owner', async (status) => {
+    const run = await runOf(status)
+    expect(await tried(payload.update({ collection: 'import-runs', id: run.id, data: { status: 'rejected' }, user: people.owner, overrideAccess: false }))).toMatch(/waiting for approval/i)
+    expect(await statusOf(run.id)).toBe(status)
+  })
+
+  it('an approved run cannot be rejected, and no run is created rejected', async () => {
+    const run = await runOf('pending_approval')
+    expect(await approveAs('owner', run)).toBe(true)
+    expect(await tried(payload.update({ collection: 'import-runs', id: run.id, data: { status: 'rejected' }, user: people.owner, overrideAccess: false }))).toMatch(/waiting for approval/i)
+    expect(await statusOf(run.id)).toBe('approved')
+    expect(
+      await tried(payload.create({ collection: 'import-runs', data: { brand, startedAt: '2026-12-20T10:00:00.000Z', status: 'rejected' }, user: people.owner, overrideAccess: false })),
+    ).toMatch(/waiting for approval/i)
+  })
+
+  it('a rejected run cannot be approved, not even through the approve step, nor put back by the importer', async () => {
+    const run = await rejectedRun()
+    expect(await approveAs('owner', run)).toBe(false)
+    for (const status of ['pending_approval', 'applied'] as const) {
+      expect(await tried(payload.update({ collection: 'import-runs', id: run.id, data: { status }, user: people.system, overrideAccess: false }))).toMatch(/stays rejected/i)
+    }
+    expect(await statusOf(run.id)).toBe('rejected')
+  })
+})
+
 describe('the routes let in the owner and editors only', () => {
   it.each(['nobody', 'sales', 'system', 'owner from another site'] as const)('%s gets 403 from preview, approve and apply, and nothing changes', async (who) => {
     const run = await runOf('pending_approval')
@@ -249,6 +304,15 @@ describe('apply', () => {
     expect(code).toBe(409)
     expect(body.error).toMatch(/nobody approved/i)
     expect(await statusOf(run.id)).toBe(status)
+  })
+
+  it('refuses a rejected run: a person said no', async () => {
+    const run = await runOf('pending_approval')
+    await payload.update({ collection: 'import-runs', id: run.id, data: { status: 'rejected' }, user: people.owner, overrideAccess: false })
+    const { status: code, body } = await read(await handleImportApply(post('owner', run.id, 'apply'), String(run.id), deps))
+    expect(code).toBe(409)
+    expect(body.error).toMatch(/nobody approved/i)
+    expect(await statusOf(run.id)).toBe('rejected')
   })
 
   it('for an approved run writes nothing from the admin (switched off) and names the importer step', async () => {

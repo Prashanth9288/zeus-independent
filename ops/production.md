@@ -93,7 +93,7 @@ else gets 403 and nothing runs. It calls `runFxFetch()` (A-2.8) and answers, nev
 | 200 `{"status":"ok","currencies":n,"stale":0}` | the day's rates are stored |
 | 502 `{"status":"stale",...}` | at least one stored currency was not confirmed today: the source was down, or it no longer gives that currency (then this answer comes every day). The last dated rates are kept and shown as such |
 | 502 `{"status":"no-rates",...}` | the source was down and no rate was ever stored, so there is only the US dollar (this can happen on the first runs) |
-| 503 `{"status":"no-source"}` | no rate source is connected in the code yet. The owner approved the European Central Bank on 26 Dec 2026 (AP-21, issue 98); connecting it is Person A's step in A-2.8 |
+| 503 `{"status":"no-source"}` | no rate source is connected in the code. Since A-2.8 the European Central Bank is (AP-21, the owner's yes of 26 Dec 2026), so this answer means that `approvedSource()` in `src/server/fx/source.ts` was set back to none |
 | 500 `{"status":"failed"}` | anything else. The route's own log line has only the error code or name. When the database cannot be reached, Payload writes its own line with the driver's message, which can name the database's host or user (not the password): do not paste that line into a chat or an issue |
 | 403 `{"status":"refused"}` | wrong or missing credential, or `CRON_SECRET` not set or shorter than 16 characters |
 

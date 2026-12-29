@@ -7,7 +7,7 @@ through an issue (`[for A] ...` or `[for B] ...`) with the exact text wanted.
 
 | File | Only writer | Holds | Created by |
 |---|---|---|---|
-| `data-model.md` | B | C1 table and field names and the extract's field list, C3 brand-policy keys, C4 `ShopifyVisibility`, C5 the price-quote hold text, C10 the six ImportRuns status values, C11 redirect rows, C12 who may write and read each table | B-1.3 |
+| `data-model.md` | B | C1 table and field names and the extract's field list, C3 brand-policy keys, C4 `ShopifyVisibility`, C5 the price-quote hold text, C10 the seven ImportRuns status values, C11 redirect rows, C12 who may write and read each table | B-1.3 |
 | `widgets.md` | B | C7 B's blocks and functions that A calls, C8 the `ImportPreview` part, C13 cache tags and purge, C14 the five analytics event names | B-1.4 |
 | `pages-and-photos.md` | A | C8 the admin components registered by path and the activation endpoint, C15 A's blocks that B calls | A-1.3 |
 | `shopify-copy.md` | A | C2 the shapes of the Shopify-copy files and the loader function names | A-1.6 |
