@@ -118,10 +118,10 @@ describe('deleting', () => {
 })
 
 describe('import runs (contract C10)', () => {
-  it('take exactly the six status values', () => {
+  it('take exactly the seven status values', () => {
     const field = payload.collections['import-runs'].config.flattenedFields.find((f) => f.name === 'status')
     const values = field && 'options' in field ? field.options.map((o) => (typeof o === 'string' ? o : o.value)) : []
-    expect(values).toEqual(['running', 'blocked', 'failed', 'pending_approval', 'approved', 'applied'])
+    expect(values).toEqual(['running', 'blocked', 'failed', 'pending_approval', 'approved', 'applied', 'rejected'])
   })
   it('refuse any other status', async () => {
     await expect(

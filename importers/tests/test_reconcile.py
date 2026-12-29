@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from fake_payload import FakePayload
 
+from zi_importers import runner
 from zi_importers.common.payload_client import PayloadClient
 from zi_importers.migrate import claims, compare_exports, normalize, reconcile
 
@@ -606,3 +607,20 @@ def test_facts_of_a_renamed_brand_are_still_found(made):
     code, text = run(tmp_path, export, cleaned, fake)
     assert f"| {reconcile.CHECKS[6]} | PASS |" in text, text
     assert code == 0
+
+
+# --- issue 151: --apply-run and a run a person rejected -----------------------------------------------------------------
+# Here because this is Person B's only Python test file (team/OWNERSHIP.md); the status and its rule are Person B's.
+
+
+@pytest.mark.parametrize("status", ["rejected", "pending_approval"])
+def test_apply_run_refuses_a_run_that_a_person_did_not_approve(tmp_path, capsys, status):
+    fake = FakePayload()
+    run_row = {"id": 5, "brand": 7, "source": 3, "status": status, "diff": {"create": ["sa-new"]}}
+    fake.seed("import-runs", [dict(run_row)])
+    code = runner.main(["--apply-run", "5", "--runs", str(tmp_path / "runs")], client=client_for(fake))
+    assert code == 1
+    assert f"run 5 is {status}, not approved" in capsys.readouterr().out
+    [stored] = fake.docs("import-runs")
+    assert {key: stored[key] for key in run_row} == run_row
+    assert [request.method for request in fake.requests if request.method != "GET"] == []

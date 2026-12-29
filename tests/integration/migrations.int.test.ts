@@ -246,6 +246,37 @@ describe('the migrations build the same database as the code', () => {
     }
   })
 
+  it('undoing the rejected-status migration keeps every run, and a rejected one can still never be approved', async () => {
+    const REJECTED = migrationNames.find((name) => name.endsWith('_import_run_rejected'))
+    if (!REJECTED) throw new Error('the migration that adds the status rejected is missing')
+    const newer = migrationNames.slice(migrationNames.indexOf(REJECTED) + 1)
+    const labels = async () =>
+      (
+        await client.query<{ enumlabel: string }>(
+          `SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'enum_import_runs_status' ORDER BY e.enumsortorder`,
+        )
+      ).rows.map((row) => row.enumlabel)
+    const redo = async () => {
+      for (const name of [REJECTED, ...newer]) await client.query(sqlOf(name, 'up'))
+    }
+    expect(await labels()).toEqual(['running', 'blocked', 'failed', 'pending_approval', 'approved', 'applied', 'rejected'])
+    try {
+      await client.query(`INSERT INTO import_runs (started_at, status) VALUES ('2026-12-20', 'rejected'), ('2026-12-21', 'pending_approval')`)
+      for (const name of [...newer].reverse()) await client.query(sqlOf(name, 'down'))
+      await client.query(sqlOf(REJECTED, 'down'))
+      expect(await labels()).toEqual(['running', 'blocked', 'failed', 'pending_approval', 'approved', 'applied'])
+      // 'failed', not 'pending_approval': a run a person said no to must not wait for approval again.
+      const { rows } = await client.query<{ status: string }>('SELECT status FROM import_runs ORDER BY started_at')
+      expect(rows.map((row) => row.status)).toEqual(['failed', 'pending_approval'])
+      await redo()
+      expect(await readSchema()).toEqual(fromCode)
+    } finally {
+      // Leave the database as the next test expects it, even when an expectation above failed.
+      if (!(await labels()).includes('rejected')) await redo()
+      await client.query('DELETE FROM import_runs')
+    }
+  })
+
   it('the leads migration can be undone and done again on an empty leads table', async () => {
     await client.query('DELETE FROM leads')
     await undoQuote(client)
