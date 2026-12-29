@@ -103,6 +103,14 @@ describe('usableFetched: what a source answer must be before it is stored', () =
     expect(usableFetched(bad, NOW)).toEqual([])
   })
 
+  // Issue 142, point R1. The longest normal gap is five days: at Easter the bank's file of Thursday is the newest one until
+  // Tuesday afternoon.
+  it('accepts a file five days old, and refuses an older one: the source is stuck', () => {
+    const tuesday = new Date('2027-03-30T06:00:00.000Z')
+    expect(usableFetched([fetched('INR', 85, '2027-03-25')], tuesday)).toHaveLength(1)
+    expect(usableFetched([fetched('INR', 85, '2027-03-24')], tuesday)).toEqual([])
+  })
+
   it('accepts tomorrow, because a source ahead of UTC has already started the next day', () => {
     expect(usableFetched([fetched('INR', 85, '2026-12-23')], NOW)).toHaveLength(1)
   })
@@ -155,6 +163,18 @@ describe('runFxFetch', () => {
     const rates = await runFxFetch({ source: working(fetched('EUR', 0)), store, now: later(1) })
     expect(rows).toHaveLength(1)
     expect(rates.find((rate) => rate.currency === 'EUR')?.stale).toBe(true)
+  })
+
+  it('does not confirm the rates of a source stuck at an old day (issue 142, point R1)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    let now = NOW
+    const { rows, store } = memoryStore(() => now)
+    const stuck = working(fetched('EUR', 0.9))
+    await runFxFetch({ source: stuck, store, now })
+    now = later(6 * 24)
+    const rates = await runFxFetch({ source: stuck, store, now })
+    expect(rows).toMatchObject([{ date: '2026-12-22', confirmedAt: NOW }])
+    expect(rates.find((rate) => rate.currency === 'EUR')).toMatchObject({ date: '2026-12-22', stale: true })
   })
 
   it('refuses while no source is approved (AP-21), without reading or storing anything', async () => {

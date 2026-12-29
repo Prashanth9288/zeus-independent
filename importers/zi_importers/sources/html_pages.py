@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from zi_importers.common.http import FetchError, Page
@@ -10,6 +11,8 @@ from zi_importers.sources import selectors
 from zi_importers.sources.base import NUMERIC, Collected, Item, allowed_link, read_number
 
 NEEDS = "urls"
+_FACT_LENGTH = 80  # characters; the longest plain material on the brand pages read so far has 72
+_SENTENCE = re.compile(r"\b(?:we|our|you|your|it|its|is|are|was|were|has|have|this|that|which|who)\b", re.IGNORECASE)
 _LINKS = {"product", "next"}
 
 
@@ -38,25 +41,39 @@ def source_hosts(brand) -> tuple[str, ...]:
     return brand.hosts
 
 
-def read_fields(brand, tree) -> tuple[dict, dict[str, str]]:
-    """The mapped values of one product page, over the brand's constants, and the values that were left out.
+def _is_fact(name: str, text: str) -> bool:
+    """False for a text of the brand's own beside a label ("Case" is often a heading): no prose is ever stored (rule 8)."""
+    return len(text) <= _FACT_LENGTH and (name in NUMERIC or not _SENTENCE.search(text))
+
+
+def read_fields(brand, tree) -> tuple[dict, dict[str, tuple[str, str]]]:
+    """The mapped values of one product page, over the brand's constants, and what was left out: name -> (value, reason).
 
     A page may describe several versions of a watch. A label that then has different values is not guessed at: the field
-    is left out, and what the page says is handed back to be listed.
+    is left out, and what the page says is handed back to be listed. The same goes for a label with a text beside it that
+    is no fact, and of such a text only the length is handed back.
     """
-    data, differing = dict(brand.constants), {}
+    data, left_out = dict(brand.constants), {}
     for name, selector in brand.fields.items():
         labels = selectors.label_names(selector)
         found = selectors.values(tree, selector) if labels is None else selectors.labelled(tree, labels)
         if not found:
             continue
-        usable = [read_number(name, text) if name in NUMERIC else text for text in found]
-        if labels is not None and len({value.casefold() for value in usable}) > 1:
-            differing[name] = " / ".join(dict.fromkeys(found))
+        reason = None
+        if labels is not None:
+            facts = [_is_fact(name, text) for text in found]
+            usable = [read_number(name, text) if name in NUMERIC else text for text in found]
+            if not all(facts):
+                reason = "a text beside this label is not a fact"
+                found = [text if fact else f"{len(text)} characters" for text, fact in zip(found, facts, strict=True)]
+            elif len({value.casefold() for value in usable}) > 1:
+                reason = "the page gives different values for this"
+        if reason:
+            left_out[name] = (" / ".join(dict.fromkeys(found)), reason)
             data.pop(name, None)
         else:
-            data[name] = usable[0]
-    return data, differing
+            data[name] = read_number(name, found[0]) if name in NUMERIC else found[0]
+    return data, left_out
 
 
 def read_photos(brand, tree, at: str) -> list[str]:
@@ -124,6 +141,6 @@ def collect(brand, fetch: Callable[[str], Page]) -> Collected:
         if got is None:
             continue
         tree, at = got
-        data, differing = read_fields(brand, tree)
-        result.items.append(Item(data=data, url=url, photos=read_photos(brand, tree, at), differing=differing))
+        data, left_out = read_fields(brand, tree)
+        result.items.append(Item(data=data, url=url, photos=read_photos(brand, tree, at), left_out=left_out))
     return result

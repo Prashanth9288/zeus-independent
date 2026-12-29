@@ -14,7 +14,7 @@ const SOURCE = 'https://example.com/press'
 const LIVE_SHOP = 'zi-live-made-up.myshopify.com'
 const LIVE_TOKEN = 'shpat_made_up_live_0000000000000'
 
-const env = { SHOPIFY_DEV_SHOP: SHOP, SHOPIFY_DEV_WRITE_TOKEN: TOKEN }
+const env = { SHOPIFY_DEV_SHOP: SHOP, SHOPIFY_DEV_WRITE_TOKEN: TOKEN, SHOPIFY_SHOP: LIVE_SHOP }
 
 type Fields = Record<string, string | File | undefined>
 
@@ -237,7 +237,8 @@ describe('when the server or Shopify cannot do it', () => {
 
   it.each([
     ['no dev store is set', {}],
-    ['there is no write token', { SHOPIFY_DEV_SHOP: SHOP }],
+    ['there is no write token', { SHOPIFY_DEV_SHOP: SHOP, SHOPIFY_SHOP: LIVE_SHOP }],
+    ['the live store is not named', { SHOPIFY_DEV_SHOP: SHOP, SHOPIFY_DEV_WRITE_TOKEN: TOKEN }],
     ['the dev store is the live store', { ...env, SHOPIFY_SHOP: SHOP }],
     ['the shop folder setting is wrong', { ...env, ZI_SHOP_FILES_PREFIX: 'not-a-folder' }],
   ])('answers 503 when %s, without calling Shopify', async (_name, settings) => {

@@ -73,3 +73,21 @@ describe('the daily exchange-rate job', () => {
     ])
   })
 })
+
+// Issue 142, point R2. The bank publishes about 29 currencies on each of about 21 days a month. A rate the owner typed in
+// for a currency it does not publish has to survive those rows: an old rate is shown as stale, never lost without a word.
+it('still reads a rate that was saved before three months of daily rows', async () => {
+  const { pool } = payload.db as unknown as { pool: { query(sql: string): Promise<unknown> } }
+  await pool.query(
+    `insert into fx_rates (currency, date, per_usd, source)
+     select 'Q' || chr(65 + n / 26) || chr(65 + n % 26), now() - d * interval '1 day', 2, 'made-up test source'
+     from generate_series(0, 28) n, generate_series(0, 63) d`,
+  )
+  await pool.query(
+    `insert into fx_rates (currency, date, per_usd, source, updated_at)
+     values ('AED', now() - interval '90 days', 3.67, 'typed in by the owner', now() - interval '90 days')`,
+  )
+  const rates = await getRates()
+  expect(rates.find((rate) => rate.currency === 'AED')).toMatchObject({ perUsd: 3.67, stale: true })
+  expect(rates.filter((rate) => rate.currency.startsWith('Q'))).toHaveLength(29)
+})

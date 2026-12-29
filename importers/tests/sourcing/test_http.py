@@ -176,6 +176,26 @@ def test_a_packed_answer_is_unpacked(clock):
     assert fetcher(clock, web).fetch(f"{SITE}/watches").body == OK.body
 
 
+def test_an_answer_packed_in_several_parts_is_read_to_its_end(clock):
+    # gzip allows several packed parts one after another, and zeros after the last one.
+    body = gzip.compress(b"<p>one</p>") + gzip.compress(b"<p>two</p>") + bytes(16)
+    web = FakeWeb({f"{SITE}/watches": RawResponse(200, {}, body)})
+    assert fetcher(clock, web).fetch(f"{SITE}/watches").body == b"<p>one</p><p>two</p>"
+
+
+def test_the_size_cap_counts_every_part_of_a_packed_answer(clock):
+    web = FakeWeb({f"{SITE}/watches": RawResponse(200, {}, gzip.compress(b"x" * 600) * 2)})
+    with pytest.raises(ResponseTooLarge):
+        fetcher(clock, web, max_bytes=1000).fetch(f"{SITE}/watches")
+
+
+@pytest.mark.parametrize("rest", [b"more", gzip.compress(b"two")[:-9], gzip.compress(b"") * 200], ids=["not packed", "cut off", "too many"])
+def test_a_packed_answer_with_something_wrong_after_its_first_part_is_an_error(clock, rest):
+    web = FakeWeb({f"{SITE}/watches": RawResponse(200, {}, gzip.compress(b"one") + rest)})
+    with pytest.raises(FetchError, match="packed"):
+        fetcher(clock, web).fetch(f"{SITE}/watches")
+
+
 def test_a_packed_bot_check_stops_the_run(clock):
     web = FakeWeb({f"{SITE}/watches": packed(b"<title>Just a moment...</title><div id='cf-challenge'></div>")})
     with pytest.raises(Blocked):
@@ -204,6 +224,27 @@ def test_a_refusal_with_a_damaged_packed_body_still_stops_the_run(clock):
     web = FakeWeb({f"{SITE}/watches": RawResponse(429, {}, b"\x1f\x8bnot packed at all")})
     with pytest.raises(Blocked):
         fetcher(clock, web).fetch(f"{SITE}/watches")
+
+
+ARCHIVE = "https://web.archive.org"
+
+
+@pytest.mark.parametrize(("robots", "asked"), [
+    (RawResponse(200, {}, b"User-agent: *\nDisallow: /old/\n"), False),
+    (RawResponse(500, {}, b""), False),
+    (RawResponse(200, {}, b"User-agent: *\nDisallow: /admin/\n"), True),
+    (RawResponse(404, {}, b""), True),
+], ids=["closed", "no answer", "open", "no rules"])
+def test_a_copy_is_read_only_when_the_site_it_was_made_of_allows_the_page(clock, robots, asked):
+    web = FakeWeb({f"{SITE}/robots.txt": robots, f"{ARCHIVE}/copy": OK})
+    ask = fetcher(clock, web)
+    if asked:
+        assert ask.fetch(f"{ARCHIVE}/copy", copy_of=f"{SITE}/old/one").body == OK.body
+    else:
+        with pytest.raises(RobotsDisallowed) as refused:
+            ask.fetch(f"{ARCHIVE}/copy", copy_of=f"{SITE}/old/one")
+        assert refused.value.url == f"{SITE}/old/one"
+        assert f"{ARCHIVE}/copy" not in web.urls and f"{ARCHIVE}/robots.txt" not in web.urls
 
 
 def test_pages_are_cached_and_a_cached_page_needs_no_request(clock, tmp_path):

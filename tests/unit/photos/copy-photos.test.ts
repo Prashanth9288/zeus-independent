@@ -6,7 +6,7 @@ import { runCopyPhotos, type CopyPhotosDeps } from '@/server/photos/copy-photos'
 
 import { CDN_URL, SHOP, TOKEN, fakeShopify, fakeSleep } from './fake-shopify'
 
-const ENV = { SHOPIFY_DEV_SHOP: SHOP, SHOPIFY_DEV_WRITE_TOKEN: TOKEN }
+const ENV = { SHOPIFY_DEV_SHOP: SHOP, SHOPIFY_DEV_WRITE_TOKEN: TOKEN, SHOPIFY_SHOP: 'made-up-live.myshopify.com' }
 const LIST = 'data/photos/sample-atelier.jsonl'
 const COPIED = 'data/photos/sample-atelier.copied.jsonl'
 const photo = (n: number, permission = 'cleared') => ({
@@ -93,6 +93,14 @@ describe('--apply', () => {
     expect(await run(h, '--apply')).toBe(1)
     expect(h.text()).toMatch(/failed 3/)
     expect(h.copied()).toEqual([])
+  })
+
+  // Issue 142, point F1: a store that is slow for everything must not turn the whole list into "look up by hand".
+  it('stops after three pictures in a row that Shopify does not finish', async () => {
+    const h = harness({ [LIST]: jsonl(photo(0), photo(1), photo(2), photo(3), photo(4)) }, {}, fakeShopify({ polls: ['PROCESSING'] }))
+    expect(await run(h, '--apply')).toBe(1)
+    expect(h.uploads()).toBe(3)
+    expect(h.text()).toMatch(/Stopped after three failures in a row/)
   })
 
   it('leaves out a line whose picture address is not a public https one', async () => {
