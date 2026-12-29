@@ -10,20 +10,32 @@
  *    highest-numbered origin/phase-* branch that is an ancestor of <head>.
  * 2. The owner of a path is its longest matching row (a file row beats a folder row).
  * 3. A path that no row covers fails every branch.
- * 4. An a/ branch may not touch B's paths and a b/ branch may not touch A's. The branch name is ZI_GUARD_BRANCH
- *    (set by .githooks/pre-push to the remote branch being pushed), else GITHUB_HEAD_REF (the GitHub checks, which
- *    also compare the pull request's author with the CODEOWNERS name for the prefix), else the checked-out branch.
- *    When GITHUB_ACTIONS is 'true', ZI_GUARD_BRANCH and ZI_PR_AUTHOR are ignored.
+ * 4. A person changes only their own A or B paths, unless the change is delegated work that the files' owner approves
+ *    (owner's request of 29 Dec 2026). Five things are kept apart:
+ *    - the branch family, a/ or b/: only the name (and, in pr-target.yml, the target rule). It never moves ownership.
+ *      The branch name is ZI_GUARD_BRANCH (set by .githooks/pre-push to the remote branch being pushed), else
+ *      GITHUB_HEAD_REF, else the pull request's head in GITHUB_EVENT_PATH, else the checked-out branch;
+ *    - the person making the change: in a pull request (GitHub checks), its author, matched to Person A or B through
+ *      the .github/CODEOWNERS lines /src/app/(frontend)/ (A) and /src/server/queries/ (B); an author who is neither
+ *      fails. On a person's computer: ZI_PR_AUTHOR matched the same way, else the branch family stands in;
+ *    - the owner of each changed path: rules 2 and 3;
+ *    - delegated work: a line 'Delegated by: <A|B>' in the pull request (outside HTML comments) naming the files'
+ *      owner; on a person's computer ZI_DELEGATED_BY=<A|B>. A path of the other person without it fails;
+ *    - the owner's approval: with --reviews (the pr-target job, which reruns on every review) the files' owner, by
+ *      the CODEOWNERS name, must have approved the pull request's latest commit (of their reviews that approve, ask for
+ *      changes or were dismissed, the latest must approve the head commit). Without --reviews the guard notes it.
+ *    When GITHUB_ACTIONS is 'true', ZI_GUARD_BRANCH, ZI_PR_AUTHOR and ZI_DELEGATED_BY are ignored.
  *    owner/... branches are checked only against rule 3 (guide 7.1); so is a sync whose head is an earlier phase
  *    branch, but only when its name is exactly phase-<n>/<name> with n below the current phase, origin/<name> exists
  *    and the head commit is on it. Any other name fails.
  * 5. Generated files are exempt from rule 4; package.json and pnpm-lock.yaml change only on their own;
- *    pnpm-workspace.yaml changes only alone; .env.example takes names only, under the branch's own heading (the two
+ *    pnpm-workspace.yaml changes only alone; .env.example takes names only, under the person's own heading (the two
  *    versions are compared block by block, never through diff text); team/OWNERSHIP.md changes only in its own tiny
  *    pull request. The last two need the owner's yes.
  *
  * <head> is ZI_GUARD_HEAD (the commit the hook is pushing) or HEAD. Exit 0: pass, 1: fail, 2: could not check.
- * The guard never reads .env; it reads .env.example only through git, and never prints its values.
+ * The guard never reads .env; it reads .env.example only through git, and never prints its values. With --reviews it
+ * reads the pull request's reviews from GITHUB_API_URL with GITHUB_TOKEN and never prints the token.
  */
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -266,54 +278,140 @@ function envExampleProblems(base, head, kind) {
   return problems
 }
 
-function prAuthor(env) {
-  const named = env.GITHUB_ACTIONS === 'true' ? null : setting(env.ZI_PR_AUTHOR)
-  if (named) return named
+/** The pull request of GITHUB_EVENT_PATH (a pull_request or pull_request_review event), or null. */
+function pullRequest(env) {
   if (!setting(env.GITHUB_EVENT_PATH)) return null
   try {
-    return (
-      JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))?.pull_request?.user?.login ?? null
-    )
+    return JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'))?.pull_request ?? null
   } catch {
     return null
   }
 }
 
-function codeownersProblem(phaseRef, kind, env) {
-  const path = CODEOWNERS_LINE[kind]
+function prAuthor(env, pr) {
+  const named = env.GITHUB_ACTIONS === 'true' ? null : setting(env.ZI_PR_AUTHOR)
+  return named ?? setting(pr?.user?.login)
+}
+
+/** The GitHub names of Person A and Person B: the CODEOWNERS lines of CODEOWNERS_LINE, read from the phase branch. */
+function codeownersNames(phaseRef) {
   const text = tryGit(['show', `${phaseRef}:.github/CODEOWNERS`])
   if (text === null)
-    return `.github/CODEOWNERS is missing on ${phaseRef}, so the pull request's author cannot be checked`
-  const line = text
-    .split(/\r?\n/)
-    .map((l) => l.trim().split(/\s+/))
-    .find((parts) => parts[0] === path)
-  const name = line?.[1]?.replace(/^@/, '')
-  if (!name || name.includes('<'))
-    return `.github/CODEOWNERS has no GitHub name for ${path} yet (pending from the owner)`
-  const author = prAuthor(env)
-  if (!author)
-    return `the pull request's author is unknown, so it cannot be compared with .github/CODEOWNERS`
-  if (author.toLowerCase() !== name.toLowerCase()) {
-    return `the pull request's author ${author} is not the name on the .github/CODEOWNERS line for ${path} (${name}), which a ${kind.toLowerCase()}/ branch needs`
+    return {
+      problem: `.github/CODEOWNERS is missing on ${phaseRef}, so the pull request's author cannot be checked`,
+    }
+  const names = {}
+  for (const [person, path] of Object.entries(CODEOWNERS_LINE)) {
+    const line = text
+      .split(/\r?\n/)
+      .map((l) => l.trim().split(/\s+/))
+      .find((parts) => parts[0] === path)
+    const name = line?.[1]?.replace(/^@/, '')
+    if (!name || name.includes('<'))
+      return {
+        problem: `.github/CODEOWNERS has no GitHub name for ${path} yet (pending from the owner)`,
+      }
+    names[person] = name
   }
+  return { names }
+}
+
+/** Person A or B for a GitHub name, by .github/CODEOWNERS; null when it is neither. */
+function personOf(login, names) {
+  const match = Object.entries(names).find(([, name]) => name.toLowerCase() === login.toLowerCase())
+  return match ? match[0] : null
+}
+
+const DELEGATED = /^[ \t]*Delegated by:[ \t]*(?:Person[ \t]+)?([AB])\b/gim
+
+/** The owners that the pull request says delegated the work ('Delegated by: B'), outside HTML comments. */
+function delegatedBy(env, pr) {
+  const named = env.GITHUB_ACTIONS === 'true' ? null : setting(env.ZI_DELEGATED_BY)
+  const text = named ? `Delegated by: ${named}` : String(pr?.body ?? '')
+  const visible = text.replace(/<!--[\s\S]*?-->/g, '')
+  return new Set([...visible.matchAll(DELEGATED)].map((match) => match[1].toUpperCase()))
+}
+
+/** The reviews of the pull request, every page, from the GitHub API. Never prints the token. */
+async function reviewsOf(env, pr) {
+  const token = setting(env.GITHUB_TOKEN)
+  const repository = setting(env.GITHUB_REPOSITORY)
+  const number = pr?.number
+  if (!token || !repository || !Number.isInteger(number))
+    throw new CannotCheck(
+      '--reviews needs GITHUB_TOKEN, GITHUB_REPOSITORY and the pull request in GITHUB_EVENT_PATH (the pr-target job sets them)',
+    )
+  const apiUrl = (setting(env.GITHUB_API_URL) ?? 'https://api.github.com').replace(/\/+$/, '')
+  const reviews = []
+  for (let page = 1; ; page++) {
+    const url = `${apiUrl}/repos/${repository}/pulls/${number}/reviews?per_page=100&page=${page}`
+    let response
+    try {
+      response = await fetch(url, {
+        headers: {
+          accept: 'application/vnd.github+json',
+          authorization: `Bearer ${token}`,
+          'user-agent': 'zi-ownership-guard',
+          'x-github-api-version': '2022-11-28',
+        },
+      })
+    } catch {
+      throw new CannotCheck(`could not reach the GitHub API for the reviews of #${number}`)
+    }
+    if (!response.ok)
+      throw new CannotCheck(
+        `the GitHub API answered ${response.status} for the reviews of #${number}`,
+      )
+    const batch = await response.json()
+    if (!Array.isArray(batch))
+      throw new CannotCheck(`the GitHub API sent no list of reviews for #${number}`)
+    reviews.push(...batch)
+    if (batch.length < 100) return reviews
+  }
+}
+
+const DECISIVE = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'])
+
+/** Null when login's latest decisive review approves headSha, else the reason it does not. */
+function approvalProblem(reviews, login, headSha) {
+  const theirs = reviews.filter(
+    (review) =>
+      String(review?.user?.login ?? '').toLowerCase() === login.toLowerCase() &&
+      DECISIVE.has(review?.state),
+  )
+  const last = theirs.at(-1)
+  if (!last) return `no approving review from ${login}`
+  if (last.state !== 'APPROVED')
+    return `${login}'s latest review is ${last.state.toLowerCase().replace('_', ' ')}, not an approval`
+  if (last.commit_id !== headSha)
+    return `${login} approved an earlier commit (${String(last.commit_id).slice(0, 7)}), not the latest one (${String(headSha).slice(0, 7)}); ask for a new approval`
   return null
 }
 
-function check(argv, env) {
+async function check(argv, env) {
+  const withReviews = argv.includes('--reviews')
+  const unknown = argv.filter((arg) => arg.startsWith('--') && arg !== '--reviews')
+  if (unknown.length) throw new CannotCheck(`unknown option ${unknown.join(', ')}`)
+  const positional = argv.filter((arg) => !arg.startsWith('--'))
   const head = setting(env.ZI_GUARD_HEAD) ?? 'HEAD'
   if (tryGit(['rev-parse', '--verify', '--quiet', `${head}^{commit}`]) === null)
     throw new CannotCheck(`${head} is not a commit`)
   // In GitHub Actions only GitHub's own values count (GITHUB_HEAD_REF, GITHUB_EVENT_PATH), never the local overrides.
   const inActions = env.GITHUB_ACTIONS === 'true'
+  const pr = pullRequest(env)
   const fromHook = inActions ? null : setting(env.ZI_GUARD_BRANCH)
-  const fromGithub = fromHook ? null : setting(env.GITHUB_HEAD_REF)
+  // A review event has no GITHUB_HEAD_REF; its pull request still names the head.
+  const fromGithub = fromHook ? null : (setting(env.GITHUB_HEAD_REF) ?? setting(pr?.head?.ref))
   const branch =
     fromHook ?? fromGithub ?? setting(tryGit(['symbolic-ref', '--short', '-q', 'HEAD']))
   if (!branch)
     throw new CannotCheck('HEAD is not on a branch; check out your a/... or b/... branch')
 
-  const phase = resolvePhase(argv[0], env, head)
+  const phase = resolvePhase(
+    positional[0],
+    { ...env, GITHUB_BASE_REF: setting(env.GITHUB_BASE_REF) ?? setting(pr?.base?.ref) ?? '' },
+    head,
+  )
   const phaseRef = `refs/remotes/origin/${phase}`
   const tableText = tryGit(['show', `${phaseRef}:${TABLE}`])
   if (tableText === null)
@@ -336,6 +434,30 @@ function check(argv, env) {
       `branch ${branch}: name your branch a/... or b/... (the owner's branches are owner/...)`,
     )
 
+  // Who makes the change (never the branch family when it is known): the pull request's author, or ZI_PR_AUTHOR.
+  let person = kind
+  let names = null
+  const author = lane ? prAuthor(env, fromGithub ? pr : null) : null
+  if (lane && (fromGithub || author)) {
+    const found = codeownersNames(phaseRef)
+    if (found.problem) problems.push(found.problem)
+    else if (!author)
+      problems.push(
+        `the pull request's author is unknown, so it cannot be compared with .github/CODEOWNERS`,
+      )
+    else if (!personOf(author, found.names))
+      problems.push(
+        `the author ${author} is neither Person A (${found.names.A}) nor Person B (${found.names.B}) by .github/CODEOWNERS`,
+      )
+    else person = personOf(author, found.names)
+    names = found.names ?? null
+  }
+  const delegated = lane ? delegatedBy(env, fromGithub ? pr : null) : new Set()
+  const byWhom = author
+    ? `${author} (Person ${person} by .github/CODEOWNERS)`
+    : `a ${kind.toLowerCase()}/ branch`
+
+  const needApproval = new Set()
   for (const path of changed) {
     const match = ownerOf(path, rows)
     const owner = match?.owner ?? '?'
@@ -345,13 +467,43 @@ function check(argv, env) {
         `${path}: no row of ${TABLE} covers it; ask the owner ([for B] ownership row: ${path})`,
       )
       verdict = 'FAIL'
-    } else if (lane && owner !== 'shared' && owner !== kind && !GENERATED.has(path)) {
-      problems.push(
-        `${path}: Person ${owner}'s file; a ${kind.toLowerCase()}/ branch may not touch it (ask with an issue [for ${owner}] ...)`,
-      )
-      verdict = 'FAIL'
+    } else if (lane && owner !== 'shared' && owner !== person && !GENERATED.has(path)) {
+      if (delegated.has(owner)) {
+        needApproval.add(owner)
+        verdict = 'DELEG'
+      } else {
+        problems.push(
+          `${path}: Person ${owner}'s file; ${byWhom} may change it only as work Person ${owner} delegated: add the line 'Delegated by: ${owner} (<package id>)' to the pull request and get Person ${owner}'s approving review, or ask with an issue [for ${owner}] ...`,
+        )
+        verdict = 'FAIL'
+      }
     }
     lines.push(`  ${verdict.padEnd(5)} ${owner.padEnd(7)} ${path}`)
+  }
+
+  if (needApproval.size) {
+    if (!names) {
+      const found = codeownersNames(phaseRef)
+      if (found.problem) problems.push(found.problem)
+      names = found.names ?? null
+    }
+    const reviews = withReviews && names ? await reviewsOf(env, pr) : null
+    for (const owner of needApproval) {
+      const login = names?.[owner]
+      if (!login) continue
+      if (!reviews) {
+        notes.push(
+          `delegated by Person ${owner}: needs ${login}'s approving review of the latest commit (the pr-target check enforces it)`,
+        )
+        continue
+      }
+      const problem = approvalProblem(reviews, login, setting(pr?.head?.sha) ?? '')
+      if (problem)
+        problems.push(
+          `delegated by Person ${owner}: ${problem}; Person ${owner}'s files change only with their approval`,
+        )
+      else notes.push(`delegated by Person ${owner}: approved by ${login} on the latest commit`)
+    }
   }
 
   if (lane) {
@@ -371,14 +523,11 @@ function check(argv, env) {
           'pnpm-workspace.yaml changes only in a pull request that changes nothing else',
         )
     }
-    if (has('.env.example')) problems.push(...envExampleProblems(base, head, kind))
+    // The person's own block, never the branch family's (Person A's review of #154).
+    if (has('.env.example')) problems.push(...envExampleProblems(base, head, person))
     if (has(TABLE)) {
       notes.push(`${TABLE}: needs the owner's yes`)
       if (changed.length > 1) problems.push(`${TABLE} changes only in its own tiny pull request`)
-    }
-    if (fromGithub) {
-      const problem = codeownersProblem(phaseRef, kind, env)
-      if (problem) problems.push(problem)
     }
   } else if (changed.includes(TABLE) && kind === 'owner') {
     notes.push(`${TABLE}: needs the owner's yes`)
@@ -398,9 +547,9 @@ function check(argv, env) {
   return { ok: problems.length === 0, out }
 }
 
-function main() {
+async function main() {
   try {
-    const { ok, out } = check(process.argv.slice(2), process.env)
+    const { ok, out } = await check(process.argv.slice(2), process.env)
     const write = ok ? console.log : console.error
     for (const line of out) write(line)
     process.exitCode = ok ? 0 : 1
