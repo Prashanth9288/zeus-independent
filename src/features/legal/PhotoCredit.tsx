@@ -10,13 +10,13 @@ export function PhotoCredit({ credit, sourceUrl, watchHandle }: { credit: string
       Photo: {credit} ·{' '}
       {isWebLink(sourceUrl) ? (
         <>
-          <a href={sourceUrl} target="_blank" rel="noopener noreferrer nofollow">
+          <a className="zi-link" href={sourceUrl} target="_blank" rel="noopener noreferrer nofollow">
             source
           </a>{' '}
           ·{' '}
         </>
       ) : null}
-      <a href={takedownUrl(watchHandle, sourceUrl)} target="_blank" rel="noopener noreferrer">
+      <a className="zi-link" href={takedownUrl(watchHandle, sourceUrl)} target="_blank" rel="noopener noreferrer">
         Ask us to remove it
       </a>
     </p>

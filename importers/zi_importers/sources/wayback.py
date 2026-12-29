@@ -57,7 +57,7 @@ def collect(brand, fetch) -> Collected:
         except (FetchError, RobotsDisallowed, ValueError) as error:
             result.problems.append((original, str(error)))
             continue
-        data = html_pages.read_fields(brand, tree)
+        data, differing = html_pages.read_fields(brand, tree)
         photos = []
         for href in selectors.values(tree, brand.photos["selector"]) if "selector" in brand.photos else []:
             link = urljoin(original, href)
@@ -68,5 +68,5 @@ def collect(brand, fetch) -> Collected:
         # Credited archive photos are approved for old models only (guide A-5.3); anything else waits for the owner.
         old = str(data.get("production_status", "")).lower() == "discontinued"
         result.items.append(Item(data=data, url=copy, photos=photos, credit=credit,
-                                 permission="public_credited" if old else "not_cleared"))
+                                 permission="public_credited" if old else "not_cleared", differing=differing))
     return result

@@ -305,6 +305,10 @@ A conflict is left for a person: a watch edited since the last import, a watch t
 and whose description differs from the stored one, or a handle that belongs to another record. A hold the owner has cleared
 never comes back, and it does not stop later changes to other fields. `status` is never sent, so a new watch is a draft.
 
+When the record carries a hold, the description is the same and the stored watch has no hold, the owner cleared it or it is
+found only now. The loader cannot tell which, so every run prints the watch as `hold to look at` and changes nothing. These
+watches are in `Plan.holds`, not in `Plan.diff()`.
+
 Rows of market notes, value history and price points are only added. Photos are added when a watch is created, or when a
 half-loaded watch is finished. On a loaded watch, a new or different photo is listed in `rows_differ` and never written.
 `importedAt` is filled in last: a watch with an `importHash` and no `importedAt` is half loaded, and the next run finishes

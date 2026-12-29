@@ -200,6 +200,31 @@ def test_a_hold_the_owner_cleared_does_not_come_back_and_stops_no_other_change()
     assert the_watch(fake)["reference"] == "SA-1B" and the_watch(fake)["holdReasons"] == []
 
 
+def test_a_hold_that_is_missing_here_is_listed_for_the_owner_and_not_set():
+    """The owner cleared it, or it is found only now: the loader cannot tell, so the owner looks."""
+    fake = server()
+    run(fake, [record(description="CHF 900.")])
+    fake.requests.clear()
+    held = {"description": "CHF 900.", "hold_reasons": [HOLD_TEXT]}
+    plan, _ = run(fake, [record(**held)])
+    assert plan.holds == ["sa-1"] and plan.unchanged == ["sa-1"] and writes(fake) == []
+    assert any("hold to look at: sa-1" in line for line in load._lines(plan, None))
+    assert "holds" not in plan.diff()  # the shape the import preview reads (importers.md, section 2)
+    fake.collections["watches"][0]["title"] = "Edited by a person"
+    plan, _ = run(fake, [record(**held)])
+    assert plan.holds == ["sa-1"] and len(plan.conflicts) == 1
+
+
+def test_a_hold_that_is_set_here_or_already_a_conflict_is_not_listed_again():
+    fake = server()
+    held = {"description": "CHF 900.", "hold_reasons": [HOLD_TEXT]}
+    assert run(fake, [record(**held)])[0].holds == []
+    assert run(fake, [record(**held)])[0].holds == []
+    fake.collections["watches"][0]["holdReasons"] = []
+    plan, _ = run(fake, [record(description="Now CHF 950.", hold_reasons=[HOLD_TEXT])])
+    assert plan.holds == [] and "hold" in plan.conflicts[0]["reason"]
+
+
 def test_a_held_watch_is_created_with_its_hold():
     fake = server()
     run(fake, [record(description="CHF 900.", hold_reasons=[HOLD_TEXT])])
@@ -294,6 +319,18 @@ def test_a_staff_edit_on_a_half_loaded_watch_is_a_conflict():
     plan, _ = run(fake, [record()])
     assert [c["reason"] for c in plan.conflicts] == ["edited here since the last import"]
     assert writes(fake) == [] and fake.docs("images") == []
+
+
+@pytest.mark.parametrize("table, name", [("market-notes", "highUsd"), ("value-history", "usd")])
+def test_a_related_row_that_differs_is_listed_and_not_changed(table, name):
+    """A price point has no such case: all its columns together tell it from another."""
+    fake = server()
+    run(fake, [record()])
+    fake.collections[table][0][name] = 999
+    fake.requests.clear()
+    plan, _ = run(fake, [record()])
+    assert plan.rows_differ == [{"handle": "sa-1", "collection": table, "missing": 0, "different": 1}]
+    assert writes(fake) == [] and fake.docs(table)[0][name] == 999
 
 
 def test_a_new_photo_of_a_loaded_watch_is_listed_and_never_written():

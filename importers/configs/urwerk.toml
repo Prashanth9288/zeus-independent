@@ -1,0 +1,24 @@
+# Urwerk (A-5.6). No JSON-LD: a watch page is known by its body class, so the pages of whole collections, which the sitemap
+# also lists, are not taken for watches. The facts are a table of labels and values, one table per version of the watch.
+# A fact on which the versions differ is left out and listed in exceptions.csv.
+# Left out on purpose: the calibre, which on some pages is a sentence of the brand's own.
+brand = "urwerk"
+source = "Urwerk site"
+kind = "html_sitemap"
+start_urls = ["https://www.urwerk.com/sitemap.xml"]
+spacing_seconds = 10
+daily_limit = 100
+
+[links]
+match = "/collections/"
+
+[fields]
+title = "body.page-node-type-watch h1"
+case_material = "label: Case material | Case"
+case_diameter_text = "label: Case dimensions | Dimensions"   # width x length x height; these cases are not round
+water_resistance_m = "label: Water resistance"
+power_reserve_h = "label: Power reserve"
+
+[photos]
+selector = ".variation-img img@src"
+credit = "Urwerk"

@@ -9,7 +9,7 @@
 5. wait for the site's spacing and count the request against its daily limit (``Throttle``);
 6. send one GET that names us honestly in its User-Agent and carries no cookie, credential or referrer, through no
    proxy, to an address whose DNS answer was checked to be public (``SafeHTTPSConnection``), and read at most
-   ``max_bytes`` of the answer (``ResponseTooLarge``);
+   ``max_bytes`` of the answer, packed or not (``ResponseTooLarge``);
 7. stop the run on a 401, 403, 429, bot check or human check (``Blocked``); follow a redirect only to an address that
    passes 2 and 4 again; report any other non-200 answer as ``FetchError``. Nothing is ever retried.
 
@@ -24,6 +24,7 @@ import json
 import os
 import socket
 import ssl
+import zlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,6 +53,7 @@ DEFAULT_USER_AGENT = f"{BOT_TOKEN}/0.1 (+https://zeuskicks.com)"
 DEFAULT_ACCEPT = "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8"
 _REDIRECTS = (301, 302, 303, 307, 308)
 _CHUNK = 64 * 1024
+_GZIP = b"\x1f\x8b"
 
 
 class FetchError(Exception):
@@ -163,6 +165,9 @@ class PoliteFetcher:
             raise ResponseTooLarge(f"the answer from {url} is over {self._max_bytes} bytes")
         raw = RawResponse(raw.status, {name.lower(): value for name, value in raw.headers.items()}, raw.body)
         reason = detect_block(raw.status, raw.headers, raw.body)
+        if reason is None and raw.body.startswith(_GZIP):
+            raw = RawResponse(raw.status, raw.headers, _unpacked(raw.body, self._max_bytes, url))
+            reason = detect_block(raw.status, raw.headers, raw.body)
         if reason is not None:
             self.stopped = Blocked(url, reason)
             raise self.stopped
@@ -262,6 +267,20 @@ def read_capped(stream: Any, max_bytes: int) -> bytes:
         if total > max_bytes:
             raise ResponseTooLarge(f"the answer is over {max_bytes} bytes")
         chunks.append(chunk)
+
+
+def _unpacked(body: bytes, max_bytes: int, url: str) -> bytes:
+    """The text of a gzip answer. Some sites send one although the request asks for ``identity``, and ``.xml.gz`` is one."""
+    unpacker = zlib.decompressobj(wbits=31)
+    try:
+        text = unpacker.decompress(body, max_bytes + 1)
+    except zlib.error as error:
+        raise FetchError(f"the packed answer from {url} is damaged") from error
+    if len(text) > max_bytes:
+        raise ResponseTooLarge(f"the answer from {url} unpacks to over {max_bytes} bytes")
+    if not unpacker.eof:
+        raise FetchError(f"the packed answer from {url} is cut off")
+    return text
 
 
 def _write_atomically(path: Path, data: bytes) -> None:
