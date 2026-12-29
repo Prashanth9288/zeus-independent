@@ -15,7 +15,7 @@ const rateDay = (locale: string) =>
   new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 // The classes of the other form fields of the public pages, so the menu does not look like a different control.
-const FIELD = 'zi:border zi:border-border zi:rounded-md zi:bg-background zi:p-2'
+const FIELD = 'zi-field'
 const NOTE = 'zi:m-0 zi:text-sm zi:text-muted-foreground'
 
 export function CurrencySwitcher() {

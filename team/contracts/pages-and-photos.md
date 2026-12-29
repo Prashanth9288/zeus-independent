@@ -196,10 +196,13 @@ import { cn } from '@/components/ui/cn'
 cn('zi-text', on && 'zi:mt-4')                    // joins class names; the later of two clashing zi: utilities wins
 ```
 
-- **Classes.** The design system's own classes start `zi-` (`zi-heading`, `zi-button`, ...). Tailwind utilities are
+- **Classes.** The design system's own classes start `zi-` (`zi-heading`, `zi-button`, `zi-field`, `zi-card`, ...). Never put
+  `zi-text` on the same element as `zi-container`: it takes the centring away. Tailwind utilities are
   written with a colon, `zi:mt-4`, `zi:md:flex`, and are built only for class names found in `src/app/(frontend)/`,
   `src/components/ui/` and `src/features/`. A utility wins over a `zi-` class on the same element.
-- **Colours** are the tokens only: `ink`, `paper`, `brand`, and shadcn's `background`, `foreground`, `primary`,
+- **The dark block** is `zi-hero`, with a `zi-container` inside. In it, use the design system's own classes for text and
+  links (they turn light and gold there); `zi:text-muted-foreground` stays dark and cannot be read on it.
+- **Colours** are the tokens only: `ink`, `paper`, `brand`, and shadcn's `background`, `card`, `foreground`, `primary`,
   `secondary`, `muted`, `accent`, `border`, `ring` (with `-foreground` where shadcn has it). `zi:text-muted-foreground`
   is the muted text; `muted` and `accent` are soft backgrounds. Tailwind's own colours build nothing.
 - **No base styles.** A new element keeps the browser's own margins and borders: `zi:border` needs a colour

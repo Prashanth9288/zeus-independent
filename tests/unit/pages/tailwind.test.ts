@@ -52,6 +52,10 @@ describe('the utilities Tailwind builds from site.css', () => {
     ['zi:text-primary-foreground', 'color: var(--zi-color-paper)'],
     ['zi:text-muted-foreground', 'color: var(--zi-color-muted)'],
     ['zi:border-border', 'border-color: var(--zi-color-line)'],
+    ['zi:bg-card', 'background-color: var(--zi-color-card)'],
+    ['zi:bg-muted', 'background-color: var(--zi-color-soft)'],
+    ['zi:bg-accent', 'background-color: var(--zi-color-soft)'],
+    ['zi:bg-secondary', 'background-color: var(--zi-color-soft)'],
     ['zi:text-brand', 'color: var(--zi-color-accent)'],
     ['zi:outline-ring', 'outline-color: var(--zi-color-focus)'],
     ['zi:text-xl', 'font-size: var(--zi-text-xl)'],
@@ -92,8 +96,9 @@ describe('the shadcn colour names', () => {
   const tokens = (): Record<string, string> => colourTokens(readFileSync(SITE_CSS, 'utf8'))
 
   it('keep muted text readable on the muted background (WCAG AA)', () => {
-    expect(contrast(tokens().muted, tokens().line)).toBeGreaterThanOrEqual(4.5)
-    expect(contrast(tokens().ink, tokens().line)).toBeGreaterThanOrEqual(7)
+    // The rule for zi:bg-muted above says which token that background is.
+    expect(contrast(tokens().muted, tokens().soft)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(tokens().ink, tokens().soft)).toBeGreaterThanOrEqual(7)
   })
 })
 

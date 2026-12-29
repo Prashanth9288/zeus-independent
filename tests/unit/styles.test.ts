@@ -211,12 +211,23 @@ describe('the real stylesheet', () => {
 
   it('has a full set of colour, type and spacing tokens', () => {
     const css = site()
-    for (const name of ['ink', 'paper', 'muted', 'line', 'accent', 'focus']) {
+    for (const name of ['ink', 'paper', 'muted', 'line', 'accent', 'focus', 'card', 'soft', 'gold', 'gold-light', 'night', 'night-ink', 'night-muted']) {
       expect(css, `--zi-color-${name}`).toMatch(new RegExp(`--zi-color-${name}:\\s*#[0-9a-f]{6};`, 'i'))
     }
     for (const name of ['--zi-font-body', '--zi-font-display', '--zi-text-base', '--zi-text-xl', '--zi-space-1', '--zi-space-4', '--zi-radius', '--zi-container']) {
       expect(css, name).toContain(`${name}:`)
     }
+  })
+
+  it('has the look of the live brand page, measured there on 29 December 2026, and is no stand-in any more', () => {
+    const css = site()
+    expect(css).not.toMatch(/PROVISIONAL/)
+    expect(colourTokens(css)).toMatchObject({
+      ink: '#141414', muted: '#6b665e', paper: '#efecec', soft: '#f6f3ee', card: '#ffffff',
+      gold: '#c9a96e', 'gold-light': '#d8bb85', night: '#0e0e0f', 'night-ink': '#f4efe6',
+    })
+    expect(css).toMatch(/--zi-font-display: 'Cormorant Garamond', 'Times New Roman', Georgia, serif;/)
+    expect(css).toMatch(/--zi-font-body: Figtree, /)
   })
 
   it('is plain text: no byte that is not ASCII, no tab, no carriage return', () => {
@@ -226,6 +237,36 @@ describe('the real stylesheet', () => {
 
   it('loads nothing from another site', () => {
     expect(code()).not.toMatch(/https?:\/\/|@font-face|url\(/i)
+  })
+})
+
+describe('the classes work together', () => {
+  // .zi-text sets every margin to 0 and stands after .zi-container, so on one element it takes the centring away: the
+  // legal lines under every page then stood at the left edge of a wide screen.
+  it('no element wears .zi-container and .zi-text at once', () => {
+    const found: string[] = []
+    const walk = (folder: string): void => {
+      for (const name of readdirSync(folder)) {
+        const path = join(folder, name).replaceAll('\\', '/')
+        if (statSync(path).isDirectory()) walk(path)
+        else if (/\.tsx$/.test(name)) {
+          for (const [, names] of readFileSync(path, 'utf8').matchAll(/className="([^"]*)"/g)) {
+            const worn = names.split(/\s+/)
+            if (worn.includes('zi-container') && worn.includes('zi-text')) found.push(`${path}: ${names}`)
+          }
+        }
+      }
+    }
+    walk('src')
+    expect(found).toEqual([])
+  })
+
+  it('a link in the dark block is gold, and so is its focus ring: the blue one is too dark there', () => {
+    expect(contrast(colourTokens(site()).focus, colourTokens(site()).night)).toBeLessThan(3)
+    const [link] = site().match(/^\.zi-hero \.zi-link \{[^}]*\}/m) ?? ['']
+    expect(link).toContain('color: var(--zi-color-gold);')
+    const [ring] = site().match(/^\.zi-hero \.zi-link:focus-visible,\n\.zi-hero \.zi-button:focus-visible \{[^}]*\}/m) ?? ['']
+    expect(ring).toContain('outline-color: var(--zi-color-gold);')
   })
 })
 
@@ -260,6 +301,17 @@ describe('the colour tokens keep text readable (WCAG AA)', () => {
     ['accent', 'paper', 4.5],
     ['paper', 'ink', 7],
     ['focus', 'paper', 3],
+    ['muted', 'card', 4.5],
+    ['muted', 'soft', 4.5],
+    ['accent', 'card', 4.5],
+    ['accent', 'soft', 4.5],
+    ['focus', 'card', 3],
+    // The gold-on-dark part (guide 8.4): the block at the top of a brand page, and the gold button.
+    ['night-ink', 'night', 7],
+    ['night-muted', 'night', 4.5],
+    ['gold', 'night', 4.5],
+    ['ink', 'gold', 4.5],
+    ['ink', 'gold-light', 4.5],
   ])('%s on %s is at least %s to 1', (foreground, background, wanted) => {
     const found = tokens()
     expect(contrast(found[foreground], found[background])).toBeGreaterThanOrEqual(wanted)

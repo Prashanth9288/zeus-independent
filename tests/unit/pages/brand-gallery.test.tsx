@@ -116,6 +116,19 @@ describe('the brand page', () => {
     })
   })
 
+  it('opens with the dark block of the live brand page, and keeps out of it what is only readable on light', () => {
+    const page = gallery()
+    const top = page.querySelector('header')!
+    expect(top.classList).toContain('zi-hero')
+    expect(top.querySelector('h1')?.textContent).toBe('Sample Atelier')
+    expect(top.textContent).toContain('Switzerland')
+    // The utility's grey is for light ground; .zi-hero only changes the design system's own classes.
+    expect(top.querySelector('[class*="zi:text-muted-foreground"]')).toBeNull()
+    expect(page.querySelector('[data-currency]')).toBeTruthy()
+    // Also for a brand with no watch yet.
+    expect(gallery(brandPage({ items: [], total: 0 }, { referenceCount: 0 })).querySelector('header.zi-hero h1')).toBeTruthy()
+  })
+
   it('shows each card with its watch page, reference, photo, credit and removal link', () => {
     const first = cards(gallery())[0]
     expect(first.querySelector('h2 a')?.getAttribute('href')).toBe('/brands/sample-atelier/w-1')
