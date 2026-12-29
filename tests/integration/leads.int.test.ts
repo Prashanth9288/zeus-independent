@@ -8,7 +8,8 @@ import { recordClick } from '@/server/leads/record-click'
 
 // B-2.2 (LEAD-1): the public endpoint POST /api/enquiry-click stores one leads row per click with exactly the click
 // fields, the country from the server's request headers and the time; it refuses any other field, a body that is not
-// a small JSON object, a watch it does not know, and a flood from one visitor. Test values only.
+// a small JSON object, a watch it does not know, and a flood from one visitor. Test values only. The records are live
+// (active): since B-1.16 the route knows only live watches and brands (click-live-only.int.test.ts).
 const payload = await getPayload({ config })
 
 let watchId: number
@@ -17,18 +18,24 @@ beforeAll(async () => {
   brandId = (
     await payload.create({
       collection: 'brands',
-      data: { handle: 'halios', name: 'Halios' } as Brand,
+      data: { handle: 'halios', name: 'Halios', status: 'active' } as Brand,
     })
   ).id
   watchId = (
     await payload.create({
       collection: 'watches',
-      data: { handle: 'halios-1', brand: brandId, title: 'Seaforth' } as Watch,
+      data: {
+        handle: 'halios-1',
+        brand: brandId,
+        title: 'Seaforth',
+        status: 'active',
+        sourceUrl: 'https://example.com/halios-1',
+      } as Watch,
     })
   ).id
   await payload.create({
     collection: 'brands',
-    data: { handle: 'other-brand', name: 'Other' } as Brand,
+    data: { handle: 'other-brand', name: 'Other', status: 'active' } as Brand,
   })
 })
 

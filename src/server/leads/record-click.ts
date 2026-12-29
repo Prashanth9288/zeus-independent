@@ -160,7 +160,9 @@ export async function recordClick(
     ? (
         await payload.find({
           collection: 'watches',
-          where: { handle: { equals: click.watch } },
+          // Only a live watch or brand (B-1.16 finding 4): the handle of a draft or archived one answers exactly like
+          // a handle that does not exist, so this open route never confirms it to anyone. The quote form does the same.
+          where: { and: [{ handle: { equals: click.watch } }, { status: { equals: 'active' } }] },
           limit: 1,
           depth: 0,
           overrideAccess: true,
@@ -177,7 +179,7 @@ export async function recordClick(
     ? (
         await payload.find({
           collection: 'brands',
-          where: { handle: { equals: click.brand } },
+          where: { and: [{ handle: { equals: click.brand } }, { status: { equals: 'active' } }] },
           limit: 1,
           depth: 0,
           overrideAccess: true,
