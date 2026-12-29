@@ -21,7 +21,8 @@ import axe from 'axe-core'
 import type { Where } from 'payload'
 
 import type { Watch } from '../../../src/payload-types'
-import { E2E_PORT, e2eServerEnv } from '../../../scripts/e2e-guard'
+import { E2E_PORT } from '../../../scripts/e2e-guard'
+import { useTestDatabase } from './test-database'
 import { DUTIES_NOTICE, ESTIMATE_DISCLAIMER, WRITTEN_QUOTE_LINE } from '../../../src/features/legal/wording'
 
 const BASE = `http://127.0.0.1:${E2E_PORT}`
@@ -48,14 +49,6 @@ const GOOGLE = /googletagmanager\.com|google-analytics\.com/
 const SHOPIFY = /^https:\/\/cdn\.shopify\.com\//
 // A 1 x 1 grey PNG, answered for every made-up photo address.
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==', 'base64')
-
-// The settings of the test database only, as the started server gets them: e2eServerEnv() throws unless they pass the
-// integration tests' checks, and leaves out PG* settings and every setting that could erase or rebuild a database.
-function useTestDatabase(): void {
-  const env = e2eServerEnv(process.env)
-  for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key]
-  Object.assign(process.env, env)
-}
 
 // A made-up password for made-up accounts, built from parts.
 const PASSWORD = ['Made', 'up', 'local', 'e2e', 'quality', '41'].join('-')

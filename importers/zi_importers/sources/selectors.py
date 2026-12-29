@@ -2,6 +2,9 @@
 
 A selector is descendant parts separated by spaces; a part is a tag and any of ``.class``, ``#id``, ``[attr]`` or
 ``[attr="value"]``. A trailing ``@name`` reads that attribute instead of the text. Nothing else is supported.
+
+Many brands mark their facts with words only. ``label: Water resistance | Water depth`` finds a fact by the label printed on the
+page: a line ``Water resistance: 50 m``, or an element that holds just the label with the value in the element after it.
 """
 
 from __future__ import annotations
@@ -11,7 +14,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
-__all__ = ["Node", "compile_selector", "parse", "select", "values"]
+__all__ = ["Node", "compile_selector", "label_names", "labelled", "parse", "select", "values"]
 
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 _HIDDEN = {"script", "style", "template", "noscript"}
@@ -19,6 +22,10 @@ _HIDDEN = {"script", "style", "template", "noscript"}
 _IMPLIED = {"li": ({"li"}, {"ul", "ol"}), "dt": ({"dt", "dd"}, {"dl"}), "dd": ({"dt", "dd"}, {"dl"}),
             "tr": ({"tr"}, {"table"}), "td": ({"td", "th"}, {"tr", "table"}), "th": ({"td", "th"}, {"tr", "table"}),
             "p": ({"p"}, {"div", "article", "section", "body"}), "option": ({"option"}, {"select"})}
+_BLOCK = {"address", "article", "aside", "blockquote", "body", "br", "dd", "details", "div", "dl", "dt", "figcaption", "figure",
+          "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre",
+          "section", "summary", "table", "tbody", "td", "th", "thead", "tr", "ul"}
+_LABEL = "label:"
 _TOKEN = re.compile(r"(?:\[[^\]]*\]|[^\s\[])+")
 _PART = re.compile(r"""(?P<tag>[a-zA-Z][\w-]*|\*)?(?P<rest>(?:[#.][\w-]+|\[[\w:-]+(?:=(?:"[^"]*"|'[^']*'|[\w-]+))?\])*)""")
 _PIECE = re.compile(r"""([#.])([\w-]+)|\[([\w:-]+)(?:=(?:"([^"]*)"|'([^']*)'|([\w-]+)))?\]""")
@@ -37,16 +44,24 @@ class Node:
                 yield child
                 yield from child.walk()
 
-    def text(self) -> str:
-        parts: list[str] = []
+    def lines(self) -> list[str]:
+        """The text as a reader sees it: a line break or a block starts a new line. Empty lines are left out."""
+        lines: list[list[str]] = [[]]
         stack: list = [self]
         while stack:
             item = stack.pop()
-            if isinstance(item, str):
-                parts.append(item)
+            if item is None:
+                lines.append([])
+            elif isinstance(item, str):
+                lines[-1].append(item)
             elif item.tag not in _HIDDEN:
-                stack.extend(reversed(item.children))
-        return " ".join("".join(parts).split())
+                edge = [None] if item.tag in _BLOCK else []
+                stack.extend([*edge, *reversed(item.children), *edge])
+        texts = (" ".join("".join(line).split()) for line in lines)
+        return [text for text in texts if text]
+
+    def text(self) -> str:
+        return " ".join(self.lines())
 
 
 class _Builder(HTMLParser):
@@ -140,3 +155,38 @@ def values(root: Node, selector: str) -> list[str]:
     attribute = compile_selector(selector)[1]
     read = (node.attrs.get(attribute, "") if attribute else node.text() for node in select(root, selector))
     return [value.strip() for value in read if value and value.strip()]
+
+
+def label_names(setting: str) -> list[str] | None:
+    """The labels a ``label:`` setting names, or None when the setting is a selector."""
+    if not setting.startswith(_LABEL):
+        return None
+    names = [_plain(name) for name in setting[len(_LABEL):].split("|")]
+    if not all(names):
+        raise ValueError(f"a label is empty: {setting!r}")
+    return names
+
+
+def _plain(label: str) -> str:
+    """"Water-Resistance :" and "Water resistance" are one label; so are two that differ in a zero-width space."""
+    return " ".join(re.sub("[-\u200b\u2060\ufeff]", " ", label).casefold().split()).removesuffix(":").rstrip()
+
+
+def labelled(root: Node, names: list[str]) -> list[str]:
+    """Every value the page gives for one of these labels, lines first."""
+    found = []
+    for line in root.lines():
+        label, colon, value = line.partition(":")
+        if colon and value.strip() and _plain(label) in names:
+            found.append(value.strip())
+    for parent in (root, *root.walk()):
+        elements = [child for child in parent.children if isinstance(child, Node) and child.tag not in _HIDDEN]
+        for element, beside in zip(elements, elements[1:], strict=False):
+            label = element.text()
+            if _plain(label) not in names:
+                continue
+            if label.endswith(":") and element.tag not in _BLOCK and beside.tag not in _BLOCK:
+                continue  # "<b>Case:</b> <i>Steel</i>" is one line, read above
+            if beside.text():
+                found.append(beside.text())
+    return found

@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 import axe from 'axe-core'
 
 import type { Watch } from '../../../src/payload-types'
-import { E2E_PORT, e2eServerEnv } from '../../../scripts/e2e-guard'
+import { E2E_PORT } from '../../../scripts/e2e-guard'
+import { useTestDatabase } from './test-database'
 
 // B-6.9 (PRD PUB-14): the compare page in a real browser, on the server `pnpm test:e2e` starts against the guarded
 // test database (playwright.config.ts, scripts/e2e-guard.ts). Made-up watches only, created here through Payload as
@@ -20,14 +21,6 @@ const title = (handle: string) => `Model ${handle.replace('e2e-cmp-', '')}`
 const name = (handle: string) => `E2E Atelier ${title(handle)}`
 const href = (...handles: string[]) =>
   `/compare?w=${encodeURIComponent(handles.map((h) => `${BRAND}/${h}`).join(','))}`
-
-// The settings of the test database only, as the started server gets them: e2eServerEnv() throws unless they pass
-// the integration tests' checks, and leaves out PG* settings and every setting that could erase or rebuild a database.
-function useTestDatabase(): void {
-  const env = e2eServerEnv(process.env)
-  for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key]
-  Object.assign(process.env, env)
-}
 
 // The development server compiles each page on its first visit, which on this 8 GB computer can take longer than
 // one test's 30 seconds; every test gets more time, and the pages are visited once before the first test.
