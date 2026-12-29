@@ -205,3 +205,36 @@ it('9. a photo that was taken down stays down for everyone but the owner', async
   await setPermission(photoId, 'not_cleared', owner)
   expect((await stored()).permission).toBe('not_cleared')
 })
+
+// Issue 142, point C: the owner clears one picture of one watch. Another picture, or the same one on another watch, is
+// something nobody has cleared.
+const SWAPPED = link('a17-swapped.jpg')
+const change = (id: number, data: Partial<Image>, user: Actor) =>
+  payload.update({ collection: 'images', id, data, user, overrideAccess: false })
+
+it('10. another picture or another watch puts a cleared photo back to not cleared, unless the owner does it', async () => {
+  answers.set(SWAPPED, { status: 200, type: 'image/jpeg' })
+  const other = await payload.create({
+    collection: 'watches',
+    data: { handle: 'a17-other', brand: brandId, title: 'Other piece', reference: 'REF-2', sourceUrl: 'https://example.com/w2' } as Watch,
+  })
+  for (const permission of ['cleared', 'public_credited'] as const) {
+    for (const user of [editor, system]) {
+      for (const data of [{ url: SWAPPED }, { url: SWAPPED, permission }, { watch: other.id }]) {
+        const photo = await add(OTHER, owner, permission)
+        const name = `${user.role}, ${permission}, ${Object.keys(data).join(' and ')}`
+        expect((await change(photo.id, data, user)).permission, name).toBe('not_cleared')
+        expect((await page()).photos.map((shown) => shown.url), name).not.toContain(SWAPPED)
+      }
+    }
+    const kept = await add(OTHER, owner, permission)
+    expect((await change(kept.id, { url: SWAPPED, watch: other.id }, owner)).permission).toBe(permission)
+  }
+})
+
+it('11. saving a cleared photo with the same picture and watch keeps it cleared, and a take-down stays one', async () => {
+  const photo = await add(OTHER, owner, 'cleared')
+  expect((await change(photo.id, { url: OTHER, watch: watchId, credit: 'Example photographer, Geneva' }, editor)).permission).toBe('cleared')
+  expect((await change(photo.id, { url: SWAPPED, permission: 'removed_on_request' }, editor)).permission).toBe('removed_on_request')
+  expect((await change(photo.id, { url: OTHER }, editor)).permission).toBe('removed_on_request')
+})

@@ -191,6 +191,44 @@ def test_a_run_that_finds_no_watch_fails(tmp_path):
     assert run_row(fake)["status"] == "failed" and (outcome.folder / "exceptions.csv").is_file()
 
 
+def test_a_run_whose_every_watch_the_loader_rejects_fails(tmp_path):
+    # Issue 142, point F3: with nothing left to write the difference is empty, and that looked like "nothing changed".
+    fake = server()
+    brand = config.load_config(SAMPLE)
+    brand = replace(brand, constants={"retail_currency": "CHF"}, fields={**brand.fields, "collection": ".line"})
+    pages = {name: (SITE / f"{name}.html").read_text(encoding="utf-8").replace("</article>", '<p class="line">***</p></article>')
+             for name in ("one", "two", "three")}
+    outcome = runner.run(brand, client=client(fake), saved=site(tmp_path, **pages), runs_dir=tmp_path / "runs", now=lambda: NOW)
+    assert (outcome.status, outcome.exit_code) == ("failed", 1) and "no usable watch" in outcome.message
+    assert run_row(fake)["status"] == "failed"
+    assert [kind for kind, _ in problems(outcome)].count("rejected_watch") == 3
+
+
+# Issue 142, point F2: a mistake in the code must not leave the row on "running" for ever.
+
+
+@pytest.mark.parametrize("error", [KeyError("reference"), TypeError("not a text"), ZeroDivisionError()])
+def test_an_unexpected_error_ends_the_run_as_failed(tmp_path, monkeypatch, error):
+    def broken(*args, **kwargs):
+        raise error
+
+    fake = server()
+    monkeypatch.setattr(runner, "build_records", broken)
+    outcome = go(fake, tmp_path)
+    assert (outcome.status, outcome.exit_code) == ("failed", 1) and type(error).__name__ in outcome.message
+    assert run_row(fake)["status"] == "failed" and run_row(fake)["finishedAt"] == NOW
+    result = json.loads((outcome.folder / "result.json").read_text(encoding="utf-8"))
+    assert result["status"] == "failed" and type(error).__name__ in result["error"]
+
+
+def test_a_run_whose_files_cannot_be_written_fails(tmp_path):
+    fake = server()
+    (tmp_path / "runs").write_text("a file where the folder should be", encoding="utf-8")
+    outcome = go(fake, tmp_path)
+    assert (outcome.status, outcome.exit_code) == ("failed", 1)
+    assert run_row(fake)["status"] == "failed"
+
+
 def test_the_times_of_a_run_are_read_when_it_starts_and_when_it_ends(tmp_path):
     # Issue 95, point 12: the daily alert looks at the end time, so it may not be the time the command began.
     fake, read = server(), []
