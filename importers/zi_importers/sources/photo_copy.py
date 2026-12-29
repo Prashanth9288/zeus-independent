@@ -107,6 +107,8 @@ def main(argv: list[str] | None = None, *, client: PayloadClient | None = None) 
             return 1
         print(f"{'added' if args.apply else 'would add'} {added}, already there {there}, "
               f"left out {len(copies) - len(mine)} (copied to another store)")
+        if added:
+            print("each new photo is not_cleared until the owner clears it in the admin")
         for handle in unknown:
             print(f"no such watch: {handle}", file=sys.stderr)
         return 1 if unknown else 0

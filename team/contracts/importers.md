@@ -32,8 +32,16 @@ whose `url` is on the same host. Its `dailyLimit` caps the run.
 
 `--apply-run` writes only a row whose status is `approved`, only when the run's `records.jsonl` is unchanged, and only when
 the difference computed now equals the stored one; otherwise the row goes back to `pending_approval` with the new
-difference. The table itself does not stop another account from setting `approved`, so approval is a person's job in the
-admin.
+difference.
+
+**Who does what (issue 105):** a person approves and the importer writes. The admin cannot write a run: its `diff` names a new
+watch only by its handle, and the data is in `records.jsonl` on the computer that ran the importer. Only the owner or an editor
+can set `approved`, only on a run that is `pending_approval`, and only through the import preview, which checks that the
+difference on the screen is still the stored one. An approved run's `diff` cannot change while it stays approved.
+
+A seventh status `rejected`, for a run a person said no to, is accepted: Person B adds it with a migration. Only a person sets
+it. The importer never does and writes only `approved` runs; the alerts (A-5.7) speak of `failed`, `blocked` and `running` only,
+and the monthly check does not read earlier runs.
 
 `startedAt` is read from the clock when a brand's run starts, and `finishedAt` when it ends. When an approved run is
 written, `finishedAt` is the end of that write.
@@ -133,8 +141,12 @@ Numbers are stored in the unit of their key. 1 bar or 1 ATM is 10 m, and 1 day i
 listed, and so is a value that gives two different measures (`41 x 47.2 mm`). In a millimetre field, a point or comma is
 always the decimal mark. Examples: `10 bar` is 100, `8 days` is 192, `11.925 mm` is 11.925 and `40,5 mm` is 40.5.
 
-`products_json` refuses any price: a shop's price is an offer, not evidence. A `csv` or `wayback` run never reports anything `missing`. Archive photos of a watch marked discontinued are
-`public_credited`; every other imported photo is `not_cleared`.
+`products_json` refuses any price: a shop's price is an offer, not evidence. A `csv` or `wayback` run never reports anything
+`missing`.
+
+**Photo permission.** In `photos.jsonl`, archive photos of a watch marked discontinued are `public_credited` and every other
+photo is `not_cleared`; that decides what may be copied to Shopify Files (section 7). In the database every photo the importer
+adds is `not_cleared` until the owner clears it (issue 120).
 
 ## 6. Monthly change check (A-5.10)
 
@@ -161,7 +173,8 @@ Made-up brands (example.com hosts) are skipped on a live run. Exit `0`, `1` a br
    the same `url` and `fileId`. A picture that Shopify cannot take is listed and skipped; three failures in a row of any
    other kind (the token, the connection, the store) stop the command.
 3. `python -m zi_importers.sources.photo_copy --record data/photos/<brand>.copied.jsonl --shop <name>.myshopify.com [--apply]`
-   adds one `images` row per copy to its watch, skipping rows already there and every copy made in another store.
+   adds one `images` row per copy to its watch, skipping rows already there and every copy made in another store. Each new row
+   is `not_cleared` until the owner clears it in the admin, whatever `permission` the line has.
 
 ## Spot check of the loaded rows (A-1.15)
 
