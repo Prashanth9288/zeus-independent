@@ -28,7 +28,7 @@ export default async function WatchSheetRoute({ params }: Props) {
   // The sheet itself has no styling: here it is laid over the brand page, as a panel on the right.
   return (
     <div className="zi:fixed zi:inset-0 zi:z-50 zi:flex zi:justify-end zi:bg-ink/40">
-      <div className="zi-sheet zi:h-full zi:w-full zi:max-w-2xl zi:overflow-y-auto zi:bg-background">
+      <div className="zi-sheet zi:box-border zi:h-full zi:w-full zi:max-w-2xl zi:overflow-y-auto zi:bg-background">
         <WatchSheet href={watchPath(brand, watch)} title={page.watch.title}>
           <WatchDetail page={page} />
         </WatchSheet>

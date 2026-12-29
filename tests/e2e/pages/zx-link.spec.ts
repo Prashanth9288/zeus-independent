@@ -58,7 +58,8 @@ for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 800 })
     const left = async (box: ReturnType<typeof page.locator>) => (await box.boundingBox())!.x
     await page.goto(`/brands/${brand}/${first}`)
-    const own = await left(page.locator('article h1')) - await left(page.locator('article'))
+    // Measured at the breadcrumb: on a wide screen the title stands in the right-hand column of the watch's own page.
+    const own = await left(page.getByRole('navigation', { name: 'Breadcrumb' })) - await left(page.locator('article'))
     await page.goto(`/brands/${brand}#zx=${first}`)
     const sheet = page.getByRole('dialog')
     await expect(sheet.getByRole('heading', { level: 1 })).toBeVisible(slow)
