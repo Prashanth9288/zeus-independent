@@ -191,6 +191,7 @@ Made-up brands (example.com hosts) are skipped on a live run. Exit `0`, `1` a br
 python -m zi_importers.migrate.spot_check --records data/normalised/<date>/records.jsonl --extract <folder> [--live]
 ```
 
-**Proposed shape of the extract (asked of Person B, B-1.12).** One JSON object per line, field names of the data model:
-`watches.jsonl`, `brands.jsonl` (`handle`, `sourceHandle`, `status`), `images.jsonl` and `market-notes.jsonl`. A watch
-names its `brand` by handle and its `watchCollection` by name; an image or a note names its `watch` by handle.
+**Shape of the extract (built by Person B, B-1.12: `scripts/extract-loaded-rows.ts`).** One JSON object per line, field
+names of the data model: `watches.jsonl`, `brands.jsonl` (`handle`, `sourceHandle`, `status`), `images.jsonl` and
+`market-notes.jsonl`. A watch names its `brand` by handle and its `watchCollection` by name; an image or a note names its
+`watch` by handle.
