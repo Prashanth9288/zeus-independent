@@ -4,6 +4,7 @@ import * as migration_20261223_080932_leads_quote from './20261223_080932_leads_
 import * as migration_20261224_063810_link_checks from './20261224_063810_link_checks';
 import * as migration_20261224_120029_lookup_log from './20261224_120029_lookup_log';
 import * as migration_20261226_065340_alert_contacts from './20261226_065340_alert_contacts';
+import * as migration_20261229_100000_import_run_rejected from './20261229_100000_import_run_rejected';
 
 export const migrations = [
   {
@@ -34,6 +35,11 @@ export const migrations = [
   {
     up: migration_20261226_065340_alert_contacts.up,
     down: migration_20261226_065340_alert_contacts.down,
-    name: '20261226_065340_alert_contacts'
+    name: '20261226_065340_alert_contacts',
+  },
+  {
+    up: migration_20261229_100000_import_run_rejected.up,
+    down: migration_20261229_100000_import_run_rejected.down,
+    name: '20261229_100000_import_run_rejected'
   },
 ];
