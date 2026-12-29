@@ -23,7 +23,7 @@ import type { Where } from 'payload'
 import type { Watch } from '../../../src/payload-types'
 import { E2E_PORT } from '../../../scripts/e2e-guard'
 import { useTestDatabase } from './test-database'
-import { DUTIES_NOTICE, ESTIMATE_DISCLAIMER, WRITTEN_QUOTE_LINE } from '../../../src/features/legal/wording'
+import { DEALER_NOTICE, DUTIES_NOTICE, ESTIMATE_DISCLAIMER, WRITTEN_QUOTE_LINE } from '../../../src/features/legal/wording'
 
 const BASE = `http://127.0.0.1:${E2E_PORT}`
 const BRAND = 'e2e-qa-watch-atelier'
@@ -138,6 +138,8 @@ test('view-source: the watch page is real HTML, before any script runs', async (
     const escaped = line.replace(/&/g, '&amp;').replace(/'/g, '&#x27;').replace(/"/g, '&quot;')
     expect(html.split(escaped).length - 1, line).toBeGreaterThanOrEqual(2)
   }
+  // The dealer line is in the page only: the footer is on pages without one brand too.
+  expect(html).toContain(DEALER_NOTICE)
 })
 
 test('the detail sheet opens over the brand page, puts the watch address in the bar, and closes back', async ({ page }) => {

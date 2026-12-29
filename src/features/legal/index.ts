@@ -2,6 +2,7 @@
 export { LegalFooter, LegalNotice, UnverifiedMarker } from './LegalNotice'
 export { PhotoCredit } from './PhotoCredit'
 export {
+  DEALER_NOTICE,
   DUTIES_NOTICE,
   ESTIMATE_DISCLAIMER,
   MODEL_SCOPE_LABEL,

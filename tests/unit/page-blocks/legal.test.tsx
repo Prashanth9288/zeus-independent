@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // B-2.8 (PRD PUB-13, PUB-10): every approved sentence lives in ONE file (src/features/legal/wording.ts); the watch page
-// and the footer show the estimate disclaimer, the written-quote line and the duties notice; each retail price carries
-// its label and date; every photo has its credit, its source link and the removal link; a taken-down photo never
+// and the footer show the estimate disclaimer, the written-quote line and the duties notice; every brand and watch page
+// says that we are not the brand's authorised dealer unless we say so; each retail price carries its label and date; every photo has its credit, its source link and the removal link; a taken-down photo never
 // renders. Made-up sample data only.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { MODEL_SCOPE_LABEL as DOMAIN_MODEL_SCOPE_LABEL } from '@/domain/market-note/rules'
 import { takedownUrl } from '@/domain/whatsapp/links'
-import type { WatchPage } from '@/server/queries'
+import type { BrandPage, WatchPage } from '@/server/queries'
 import { visiblePhotos } from '@/server/queries/shape'
 
 vi.mock('@/lib/analytics', () => ({ track: vi.fn() }))
@@ -121,6 +121,7 @@ describe('wording.ts holds every approved sentence', () => {
     expect(wording.RETAIL_PRICE_LABEL).toBe('Official brand list price for a new piece')
     expect(wording.UNVERIFIED_MARKER).toBe('unverified')
     expect(wording.MODEL_SCOPE_LABEL).toBe('for this model in all versions')
+    expect(wording.DEALER_NOTICE).toBe('We are not an authorised dealer of this brand unless we say so.')
     expect(wording.DUTIES_NOTICE).toMatch(/import duties and taxes/)
     expect(wording.ESTIMATE_DISCLAIMER).toMatch(/not an offer/)
   })
@@ -153,6 +154,7 @@ describe('wording.ts holds every approved sentence', () => {
     const sentences = [
       wording.WRITTEN_QUOTE_LINE,
       wording.RETAIL_PRICE_LABEL,
+      wording.DEALER_NOTICE,
       wording.DUTIES_NOTICE,
       wording.ESTIMATE_DISCLAIMER,
       wording.MODEL_SCOPE_LABEL,
@@ -175,6 +177,17 @@ describe('LegalNotice and LegalFooter', () => {
       expect(screen.getByText(s)).toBeTruthy()
   })
 
+  it('LegalNotice also says that we are not an authorised dealer of the brand unless we say so', () => {
+    document.body.innerHTML = renderToStaticMarkup(<legal.LegalNotice />)
+    expect(screen.getByText(wording.DEALER_NOTICE)).toBeTruthy()
+  })
+
+  // The footer is on the hub and the other pages that show many brands or none, where "this brand" names nothing.
+  it('LegalFooter leaves the dealer line out', () => {
+    render(<legal.LegalFooter />)
+    expect(screen.getByRole('contentinfo').textContent).not.toMatch(/authorised dealer/)
+  })
+
   it('LegalFooter is the page footer and carries the same three lines, then the approved trust promises as one list', () => {
     render(<legal.LegalFooter />)
     const footer = screen.getByRole('contentinfo')
@@ -187,6 +200,30 @@ describe('LegalNotice and LegalFooter', () => {
   it('UnverifiedMarker marks a brand story that is not checked', () => {
     render(<legal.UnverifiedMarker />)
     expect(screen.getByText(`(${wording.UNVERIFIED_MARKER})`)).toBeTruthy()
+  })
+})
+
+describe('every brand and watch page says that we are not an authorised dealer unless we say so (PUB-13)', () => {
+  it('the watch page, once, in the server markup', () => {
+    document.body.innerHTML = renderToStaticMarkup(<WatchDetail page={page()} />)
+    expect(screen.getAllByText(wording.DEALER_NOTICE)).toHaveLength(1)
+  })
+
+  it('the brand page, once, in the server markup, also for a brand with no watch', async () => {
+    // The real brand page: this file replaces the module above, for the watch page only.
+    const { BrandGallery } = await vi.importActual<typeof import('@/features/brand-gallery')>('@/features/brand-gallery')
+    const withWatch: BrandPage = {
+      brand,
+      collections: [],
+      items: [card('sample-atelier-001', 'Heritage No. 1')],
+      total: 1,
+      page: 1,
+      pageSize: 24,
+    }
+    for (const data of [withWatch, { ...withWatch, items: [], total: 0 }]) {
+      document.body.innerHTML = renderToStaticMarkup(<BrandGallery page={data} />)
+      expect(screen.getAllByText(wording.DEALER_NOTICE), `${data.total} watches`).toHaveLength(1)
+    }
   })
 })
 
