@@ -29,7 +29,7 @@
  *    branch, but only when its name is exactly phase-<n>/<name> with n below the current phase, origin/<name> exists
  *    and the head commit is on it. Any other name fails.
  * 5. Generated files are exempt from rule 4; package.json and pnpm-lock.yaml change only on their own;
- *    pnpm-workspace.yaml changes only alone; .env.example takes names only, under the branch's own heading (the two
+ *    pnpm-workspace.yaml changes only alone; .env.example takes names only, under the person's own heading (the two
  *    versions are compared block by block, never through diff text); team/OWNERSHIP.md changes only in its own tiny
  *    pull request. The last two need the owner's yes.
  *
@@ -523,7 +523,8 @@ async function check(argv, env) {
           'pnpm-workspace.yaml changes only in a pull request that changes nothing else',
         )
     }
-    if (has('.env.example')) problems.push(...envExampleProblems(base, head, kind))
+    // The person's own block, never the branch family's (Person A's review of #154).
+    if (has('.env.example')) problems.push(...envExampleProblems(base, head, person))
     if (has(TABLE)) {
       notes.push(`${TABLE}: needs the owner's yes`)
       if (changed.length > 1) problems.push(`${TABLE} changes only in its own tiny pull request`)

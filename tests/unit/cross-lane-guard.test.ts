@@ -52,6 +52,18 @@ const CODEOWNERS = [
   '',
 ].join('\n')
 
+// .env.example (shared): each person adds names only under their own heading.
+const ENV_EXAMPLE = ['# Names only.', '', '# --- A ---', '', '# --- B ---', ''].join('\n')
+const ENV_WITH_B_NAME = [
+  '# Names only.',
+  '',
+  '# --- A ---',
+  '',
+  '# --- B ---',
+  'ZI_B_NEW=',
+  '',
+].join('\n')
+
 // One file of each person, by the real team/OWNERSHIP.md.
 const A_FILE = 'src/features/brand-gallery/Card.tsx'
 const B_FILE = 'src/server/queries/index.ts'
@@ -124,6 +136,8 @@ type Pr = {
   base?: string
   body?: string
   reviews?: (sha: string) => Review[]
+  /** Exact new content for some of the files (the others get a changed line). */
+  contents?: Record<string, string>
 }
 
 type Opened = { dir: string; sha: string; number: number; event: string }
@@ -133,7 +147,7 @@ async function open(pr: Pr): Promise<Opened> {
   const dir = tempDir()
   cpSync(template, dir, { recursive: true })
   await git(dir, 'checkout', '-q', '-b', pr.branch)
-  for (const path of pr.files) write(dir, path, `${path} changed\n`)
+  for (const path of pr.files) write(dir, path, pr.contents?.[path] ?? `${path} changed\n`)
   await git(dir, 'add', '-A')
   await git(dir, 'commit', '-q', '-m', 'change')
   const sha = await git(dir, 'rev-parse', 'HEAD')
@@ -280,6 +294,7 @@ beforeAll(async () => {
   write(template, '.github/CODEOWNERS', CODEOWNERS)
   write(template, A_FILE)
   write(template, B_FILE)
+  write(template, '.env.example', ENV_EXAMPLE)
   await git(template, 'add', '-A')
   await git(template, 'commit', '-q', '-m', 'baseline')
   await git(template, 'update-ref', `refs/remotes/origin/${PHASE}`, 'HEAD')
@@ -573,6 +588,40 @@ describe.concurrent('cross-lane pull requests', () => {
       },
       TIMEOUT,
     )
+  })
+
+  describe(".env.example: each person's own block, whatever the branch family", () => {
+    for (const branch of FAMILIES) {
+      it(
+        `Person A may not add a name to the B block from ${branch.slice(0, 2)}*`,
+        async () => {
+          const result = await checksJob({
+            author: ALICE,
+            branch,
+            files: ['.env.example'],
+            contents: { '.env.example': ENV_WITH_B_NAME },
+          })
+          fails(result)
+          expect(result.out).toContain('the B block')
+        },
+        TIMEOUT,
+      )
+
+      it(
+        `Person B may add a name to the B block from ${branch.slice(0, 2)}*`,
+        async () => {
+          passes(
+            await checksJob({
+              author: BOB,
+              branch,
+              files: ['.env.example'],
+              contents: { '.env.example': ENV_WITH_B_NAME },
+            }),
+          )
+        },
+        TIMEOUT,
+      )
+    }
   })
 
   it(
