@@ -110,6 +110,15 @@
   padding: var(--zi-space-6) var(--zi-space-4);
 }
 
+/* The panel of the watch pop-up. It gives the page's own indent once, so the Close button stands in line with the content. */
+.zi-sheet {
+  padding: var(--zi-space-4);
+}
+
+.zi-sheet .zi-container {
+  padding: var(--zi-space-4) 0;
+}
+
 .zi-stack {
   display: flex;
   flex-direction: column;
@@ -195,6 +204,10 @@
 @media (min-width: 48rem) {
   .zi-container {
     padding: var(--zi-space-8) var(--zi-space-6);
+  }
+
+  .zi-sheet {
+    padding: var(--zi-space-6);
   }
 
   .zi-heading {
