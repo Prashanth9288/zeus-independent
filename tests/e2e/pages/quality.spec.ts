@@ -10,8 +10,8 @@ import { join } from 'node:path'
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-// The same account as zx-link.spec.ts: only the first run on an empty database can register one.
-const owner = { email: 'owner-zx-e2e@example.test', password: 'Made-up-local-test-pass-27' }
+import { makeOwner } from './owner'
+
 const stamp = Date.now().toString(36)
 const slow = { timeout: 90_000 } // the development server builds a page the first time it is asked for
 const FORBIDDEN = /add[ -]to[ -](cart|bag)|buy now|\/cart\/add|href="[^"]*checkout/i
@@ -35,11 +35,7 @@ async function send(api: APIRequestContext, path: string, data: unknown) {
  * this computer's plain http.
  */
 async function signIn(api: APIRequestContext): Promise<string> {
-  let response = await api.post('/api/users/login', { data: owner })
-  if (!response.ok()) {
-    await api.post('/api/users/first-register', { data: { ...owner, role: 'owner' } })
-    response = await api.post('/api/users/login', { data: owner })
-  }
+  const response = await api.post('/api/users/login', { data: await makeOwner() })
   expect(response.ok(), `sign in: ${response.status()}`).toBeTruthy()
   return response.headers()['set-cookie']!.split(';')[0]!
 }

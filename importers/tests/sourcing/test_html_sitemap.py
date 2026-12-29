@@ -143,6 +143,55 @@ def test_a_page_with_several_versions_gives_only_what_they_share(tmp_path):
     assert "different values" in rows[0]["reason"]
 
 
+PROSE = "Our case is a bridge between two worlds, shaped by hand over many patient weeks by the same two people, " * 2
+
+
+def test_a_text_beside_a_label_that_is_no_fact_is_left_out_and_its_words_are_not_kept(tmp_path):
+    # "Case" is a label on one site and the heading of a sales text on another; a brand's own prose is never stored.
+    records, rows = read_specs(
+        tmp_path,
+        f"<h2>Case</h2><p>{PROSE}</p>",
+        "<h2>Case</h2><p>We forge every case by hand.</p>",
+        f"<h2>Water resistance</h2><p>{PROSE} 50 m</p>",
+    )
+    assert all("case_material" not in r and "water_resistance_m" not in r for r in records)
+    assert [(r["kind"], r["handle"], r["field"], r["value"]) for r in rows] == [
+        ("dropped_value", "sample-atelier-sample-0", "case_material", f"{len(PROSE.strip())} characters"),
+        ("dropped_value", "sample-atelier-sample-1", "case_material", "28 characters"),
+        ("dropped_value", "sample-atelier-sample-2", "water_resistance_m", f"{len(PROSE) + 4} characters"),
+    ]
+    assert "not a fact" in rows[0]["reason"] and "bridge" not in json.dumps(rows) + json.dumps(records)
+
+
+def test_a_short_material_of_one_version_is_not_taken_for_the_whole_page(tmp_path):
+    # Seen on a real page: two versions with a long list of materials, one with a short one. Which is this watch's?
+    long = "White ceramic and carbon, with a caseback of sandblasted titanium, a crown of steel and two sapphire crystals"
+    records, rows = read_specs(tmp_path, f"<dl><dt>Case</dt><dd>{long}</dd></dl><dl><dt>Case</dt><dd>Black titanium</dd></dl>")
+    assert "case_material" not in records[0]
+    assert [(r["field"], r["value"]) for r in rows] == [("case_material", f"{len(long)} characters / Black titanium")]
+
+
+@pytest.mark.parametrize("fact", ["Violet DLC on sanded shot-blasted titanium.", "Stainless steel, snow-set with 400 brilliant-cut diamonds",
+                                  "Titanium grade 5, black DLC coating"])
+def test_a_plain_material_is_a_fact_with_or_without_a_full_stop(tmp_path, fact):
+    records, rows = read_specs(tmp_path, f"<dl><dt>Case</dt><dd>{fact}</dd></dl>")
+    assert records[0]["case_material"] == fact and rows == []
+
+
+def test_a_sales_text_beside_a_label_also_takes_out_what_the_page_states_in_its_data(tmp_path):
+    body = page({**PRODUCT, "material": "Steel"}, f"<h2>Case</h2><p>{PROSE}</p>")
+    brand, found, _ = collect(tmp_path, {MAP: urlset("/watches/1"), f"{SHOP}/watches/1": body}, BODY + '[fields]\ncase_material = "label: Case"\n')
+    records, rows, _ = runner.build_records(brand, found)
+    assert "case_material" not in records[0] and [r["field"] for r in rows] == ["case_material"]
+
+
+def test_words_on_two_lines_are_read_as_two_words_by_a_selector_too(tmp_path):
+    records, _ = read_specs(tmp_path, "")
+    assert records[0]["title"] == "Sample 0"
+    brand, found, _ = collect(tmp_path, {MAP: urlset("/watches/1"), f"{SHOP}/watches/1": "<h1>Made<br>Up <b>O</b>ne</h1>"}, BODY + '[fields]\ntitle = "h1"\n')
+    assert found.items[0].data["title"] == "Made Up One"
+
+
 def test_a_page_that_is_not_a_watch_page_is_listed_and_makes_no_record(tmp_path):
     # A sitemap often names the page of a whole collection beside its watches; only the page's own class tells them apart.
     body = BODY + '[fields]\ntitle = "body.watch-page h1"\n'
