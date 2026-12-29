@@ -30,8 +30,9 @@ const EDITED = 1
 const PHOTO = 2
 const LOCKED = 3
 const PHOTO_URL = 'https://cdn.shopify.com/s/files/e2e/resilience-photo.jpg'
-// ISO 4217 keeps XTS for tests, so no real rate is ever confused with this one.
-const TEST_CURRENCY = 'XTS'
+// The switcher offers only the currencies of OFFERED_CURRENCIES (issue 119), so the made-up code XTS never shows there.
+// The Icelandic krona is a real one that no other browser test uses; its rate in this test is made up.
+const TEST_CURRENCY = 'ISK'
 const OLD_RATE_DAY = '2026-01-15'
 
 // A new made-up password for each run: never written down, never shown.
@@ -238,7 +239,7 @@ test('P2-39: with the rate source down, the last dated rate shows and says it is
   // Chosen again until the page has started (the development server can answer before the page reacts).
   await expect(async () => {
     await menu.selectOption(TEST_CURRENCY)
-    await expect(note).toContainText('Converted from US dollars at the rate of 15 January 2026.', { timeout: 2_000 })
+    await expect(note).toContainText('converted from US dollars at the rate of 15 January 2026,', { timeout: 2_000 })
   }).toPass({ timeout: 60_000 })
   await expect(note).toContainText('This is the last rate we could get.')
 })
