@@ -28,9 +28,9 @@ export function WatchCardView({ watch, underRetail, eager, lang = DEFAULT_LANGUA
   const { photo } = watch
   const size = sizeOf(watch, words.size)
   return (
-    <li data-watch-card className="zi:flex zi:flex-col zi:gap-2 zi:border zi:border-border zi:rounded-md zi:p-3">
+    <li data-watch-card className="zi-card">
       {photo ? (
-        <>
+        <div className="zi-card-photo">
           {/* A plain img: the sizes come from the Shopify address itself (photo.ts). */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -41,32 +41,35 @@ export function WatchCardView({ watch, underRetail, eager, lang = DEFAULT_LANGUA
             height={600}
             loading={eager ? 'eager' : 'lazy'}
             decoding="async"
-            className={`zi:w-full zi:h-auto zi:aspect-[4/5] ${photo.fillFrame ? 'zi:object-cover' : 'zi:object-contain'}`}
+            className={`zi:block zi:w-full zi:h-auto zi:aspect-[4/5] ${photo.fillFrame ? 'zi:object-cover' : 'zi:object-contain'}`}
           />
+        </div>
+      ) : null}
+      <div className="zi-card-body">
+        {photo ? null : <p className="zi-text zi-text-muted">{words.noPhoto}</p>}
+        <h2 className="zi-card-title">
+          <Link className="zi-link" href={href} scroll={false}>
+            {watch.title}
+          </Link>
+        </h2>
+        {watch.reference ? <p className="zi-text zi-text-muted">{words.reference(watch.reference)}</p> : null}
+        {size ? (
+          <p data-size className="zi-text zi-text-muted">
+            {size}
+          </p>
+        ) : null}
+        {/* PRD PUB-5: a flagged brand's card says "Under retail" in place of the estimate. */}
+        {underRetail ? (
+          <p className="zi-text">{words.underRetail}</p>
+        ) : watch.marketNote ? (
+          <MarketLines note={watch.marketNote} lang={lang} />
+        ) : null}
+        {photo ? (
           <div className="zi:text-sm zi:text-muted-foreground">
             <PhotoCredit credit={photo.credit} sourceUrl={photo.sourceUrl} watchHandle={watch.handle} />
           </div>
-        </>
-      ) : (
-        <p className="zi-text zi-text-muted">{words.noPhoto}</p>
-      )}
-      <h2 className="zi:m-0 zi:text-base">
-        <Link className="zi-link" href={href} scroll={false}>
-          {watch.title}
-        </Link>
-      </h2>
-      {watch.reference ? <p className="zi-text zi-text-muted">{words.reference(watch.reference)}</p> : null}
-      {size ? (
-        <p data-size className="zi-text zi-text-muted">
-          {size}
-        </p>
-      ) : null}
-      {/* PRD PUB-5: a flagged brand's card says "Under retail" in place of the estimate. */}
-      {underRetail ? (
-        <p className="zi-text">{words.underRetail}</p>
-      ) : watch.marketNote ? (
-        <MarketLines note={watch.marketNote} lang={lang} />
-      ) : null}
+        ) : null}
+      </div>
     </li>
   )
 }
