@@ -236,6 +236,23 @@ test('long, non-Latin and emoji names and missing specs do not push a phone scre
   expect(wide).toEqual([])
 })
 
+test('the two fonts come from our own server and are the ones on the page; nothing but photos is asked of another site', async ({ page, baseURL }) => {
+  const asked: string[] = []
+  // Photos do come from another site: the shop's own CDN.
+  page.on('request', (request) => request.resourceType() !== 'image' && asked.push(request.url()))
+  await page.goto(pages().brand, { ...slow, waitUntil: 'networkidle' })
+  const seen = await page.evaluate(async () => {
+    await document.fonts.ready
+    const first = (selector: string) => getComputedStyle(document.querySelector(selector)!).fontFamily.split(',')[0]
+    // Only ours: the development server's own overlay brings fonts too.
+    const ours = [...document.fonts].filter((font) => font.family.startsWith('zi-') && font.status === 'loaded')
+    return { loaded: ours.map((font) => font.family).sort(), heading: first('h1'), text: first('.zi-root') }
+  })
+  expect(seen).toEqual({ loaded: ['zi-cormorant', 'zi-figtree'], heading: 'zi-cormorant', text: 'zi-figtree' })
+  expect(asked.filter((url) => /\/_next\/static\/media\/[^/]+\.woff2$/.test(url))).toHaveLength(2)
+  expect(asked.filter((url) => /^https?:/.test(url) && !url.startsWith(baseURL!) && !GOOGLE.test(url))).toEqual([])
+})
+
 // The owner's limits (AP-17, 26 December 2026): the first view stays under 100 KB without scripts and images, and the
 // scripts have a limit of their own, 180 KB.
 test('speed on a slow phone connection: main content within 2.5 s, under 100 KB without scripts and images, scripts under 180 KB', async ({ page }) => {

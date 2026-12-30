@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { colourTokens, contrast, luminance, styleProblems } from './pages/style-rules'
 
 const SITE_CSS = 'src/styles/site.css'
+const FONT_FILES = ['cormorant-garamond.woff2', 'figtree.woff2']
 const site = (): string => readFileSync(SITE_CSS, 'utf8')
 const code = (): string => site().replace(/\/\*[\s\S]*?\*\//g, ' ')
 
@@ -211,7 +212,7 @@ describe('the real stylesheet', () => {
 
   it('has a full set of colour, type and spacing tokens', () => {
     const css = site()
-    for (const name of ['ink', 'paper', 'muted', 'line', 'accent', 'focus']) {
+    for (const name of ['ink', 'paper', 'muted', 'line', 'accent', 'focus', 'card', 'soft', 'gold', 'gold-light', 'night', 'night-ink', 'night-muted']) {
       expect(css, `--zi-color-${name}`).toMatch(new RegExp(`--zi-color-${name}:\\s*#[0-9a-f]{6};`, 'i'))
     }
     for (const name of ['--zi-font-body', '--zi-font-display', '--zi-text-base', '--zi-text-xl', '--zi-space-1', '--zi-space-4', '--zi-radius', '--zi-container']) {
@@ -219,13 +220,110 @@ describe('the real stylesheet', () => {
     }
   })
 
+  it('has the look of the live brand page, measured there on 29 December 2026, and is no stand-in any more', () => {
+    const css = site()
+    expect(css).not.toMatch(/PROVISIONAL/)
+    expect(colourTokens(css)).toMatchObject({
+      ink: '#141414', muted: '#6b665e', paper: '#efecec', soft: '#f6f3ee', card: '#ffffff',
+      gold: '#c9a96e', 'gold-light': '#d8bb85', night: '#0e0e0f', 'night-ink': '#f4efe6',
+    })
+    expect(css).toMatch(/--zi-font-display: zi-cormorant, 'Cormorant Garamond', 'Times New Roman', Georgia, serif;/)
+    expect(css).toMatch(/--zi-font-body: zi-figtree, Figtree, /)
+  })
+
   it('is plain text: no byte that is not ASCII, no tab, no carriage return', () => {
     const css = site()
     expect([...css].filter((char) => char.charCodeAt(0) > 126 || char === '\t' || char === '\r')).toEqual([])
   })
 
-  it('loads nothing from another site', () => {
-    expect(code()).not.toMatch(/https?:\/\/|@font-face|url\(/i)
+  it('loads nothing from another site, and no file but the two fonts beside it', () => {
+    expect(code()).not.toMatch(/https?:|url\(\s*['"]?\s*(\/|data:)/i)
+    expect([...code().matchAll(/url\(([^)]*)\)/gi)].map(([, address]) => address)).toEqual(FONT_FILES.map((file) => `'./fonts/${file}'`))
+  })
+})
+
+describe('the two fonts of the live brand page (free fonts, SIL Open Font License)', () => {
+  const faces = (): string[] => code().match(/@font-face\s*\{[^}]*\}/g) ?? []
+
+  it('there are two, named zi-, so that they never mix with a font of the same name in the store theme', () => {
+    expect(faces().map((face) => /font-family:\s*([^;]+);/.exec(face)?.[1])).toEqual(['zi-cormorant', 'zi-figtree'])
+  })
+
+  it('shows the text at once in a font the visitor has, and covers every weight the tokens ask for', () => {
+    for (const face of faces()) expect(face).toMatch(/font-display: swap;/)
+    const [display, body] = faces().map((face) => /font-weight:\s*([\d ]+);/.exec(face)![1].split(' ').map(Number))
+    const token = (name: string): number => Number(new RegExp(`--zi-weight-${name}: (\\d+);`).exec(code())![1])
+    expect(display).toEqual([token('display')])
+    for (const name of ['body', 'strong']) {
+      expect(token(name)).toBeGreaterThanOrEqual(body[0])
+      expect(token(name)).toBeLessThanOrEqual(body[1])
+    }
+  })
+
+  it.each(FONT_FILES)('%s is a real, small woff2 file with its licence beside it', (file) => {
+    const bytes = readFileSync(join('src/styles/fonts', file))
+    expect(bytes.subarray(0, 4).toString('latin1')).toBe('wOF2')
+    expect(bytes.length).toBeLessThan(30_000)
+    const licence = readFileSync(join('src/styles/fonts', file.replace('.woff2', '-OFL.txt')), 'utf8')
+    expect(licence).toMatch(/^Copyright \d{4} .*SIL Open Font License, Version 1\.1/s)
+  })
+
+  it('no other file lies in the fonts folder', () => {
+    expect(readdirSync('src/styles/fonts').sort()).toEqual(FONT_FILES.flatMap((file) => [file.replace('.woff2', '-OFL.txt'), file]).sort())
+  })
+})
+
+describe('the classes work together', () => {
+  // .zi-text sets every margin to 0 and stands after .zi-container, so on one element it takes the centring away: the
+  // legal lines under every page then stood at the left edge of a wide screen.
+  it('no element wears .zi-container and .zi-text at once', () => {
+    const found: string[] = []
+    const walk = (folder: string): void => {
+      for (const name of readdirSync(folder)) {
+        const path = join(folder, name).replaceAll('\\', '/')
+        if (statSync(path).isDirectory()) walk(path)
+        else if (/\.tsx$/.test(name)) {
+          for (const [, names] of readFileSync(path, 'utf8').matchAll(/className="([^"]*)"/g)) {
+            const worn = names.split(/\s+/)
+            if (worn.includes('zi-container') && worn.includes('zi-text')) found.push(`${path}: ${names}`)
+          }
+        }
+      }
+    }
+    walk('src')
+    expect(found).toEqual([])
+  })
+
+  // tests/e2e/pages/zx-link.spec.ts measures this in a browser, but GitHub does not run the browser tests.
+  it('the watch pop-up has the same side space as a page, on a phone and on a wide screen', () => {
+    const paddings = (name: string): string[] =>
+      [...code().matchAll(new RegExp(`^ *\\.${name} \\{[^}]*?padding: ([^;]+);`, 'gm'))].map(([, value]) => value.split(' ').at(-1)!)
+    expect(paddings('zi-container')).toHaveLength(2)
+    expect(paddings('zi-sheet')).toEqual(paddings('zi-container'))
+  })
+
+  // The contrast table below checks pairs of colours; this checks that the dark block really uses them.
+  it('the dark block turns its text light: the country line and the counts too', () => {
+    const [block] = site().match(/^\.zi-hero \{[^}]*\}/m) ?? ['']
+    expect(block).toContain('background: var(--zi-color-night);')
+    expect(block).toContain('color: var(--zi-color-night-ink);')
+    const [quiet] = site().match(/^\.zi-hero \.zi-eyebrow,\n\.zi-hero \.zi-text-muted \{[^}]*\}/m) ?? ['']
+    expect(quiet).toContain('color: var(--zi-color-night-muted);')
+  })
+
+  it('a form field has a border, a white ground, round corners and room inside', () => {
+    const [field] = site().match(/^\.zi-field \{[^}]*\}/m) ?? ['']
+    for (const rule of ['border: 1px solid var(--zi-color-line);', 'background: var(--zi-color-card);', 'border-radius: var(--zi-radius);', 'padding: var(--zi-space-2) var(--zi-space-4);']) {
+      expect(field, rule).toContain(rule)
+    }
+  })
+
+  it('a link in the dark block is gold, and so is its focus ring: the blue one is too dark there', () => {
+    expect(contrast(colourTokens(site()).focus, colourTokens(site()).night)).toBeLessThan(3)
+    const [link] = site().match(/^\.zi-hero \.zi-link \{[^}]*\}/m) ?? ['']
+    expect(link).toContain('color: var(--zi-color-gold);')
+    const [ring] = site().match(/^\.zi-hero \.zi-link:focus-visible,\n\.zi-hero \.zi-button:focus-visible \{[^}]*\}/m) ?? ['']
+    expect(ring).toContain('outline-color: var(--zi-color-gold);')
   })
 })
 
@@ -260,6 +358,17 @@ describe('the colour tokens keep text readable (WCAG AA)', () => {
     ['accent', 'paper', 4.5],
     ['paper', 'ink', 7],
     ['focus', 'paper', 3],
+    ['muted', 'card', 4.5],
+    ['muted', 'soft', 4.5],
+    ['accent', 'card', 4.5],
+    ['accent', 'soft', 4.5],
+    ['focus', 'card', 3],
+    // The gold-on-dark part (guide 8.4): the block at the top of a brand page, and the gold button.
+    ['night-ink', 'night', 7],
+    ['night-muted', 'night', 4.5],
+    ['gold', 'night', 4.5],
+    ['ink', 'gold', 4.5],
+    ['ink', 'gold-light', 4.5],
   ])('%s on %s is at least %s to 1', (foreground, background, wanted) => {
     const found = tokens()
     expect(contrast(found[foreground], found[background])).toBeGreaterThanOrEqual(wanted)
@@ -304,7 +413,8 @@ describe('the shadcn mapping (components.json)', () => {
   it('keeps the prefix in step with the stylesheet: its wrapper class and its own classes all start with the same prefix', () => {
     const prefix = config().tailwind.prefix
     expect(code()).toContain(`.${prefix}-root`)
-    for (const found of code().matchAll(/\.([a-z][\w-]*)/g)) {
+    // A file's address is no class: './fonts/figtree.woff2' would read as the class "woff2".
+    for (const found of code().replace(/url\([^)]*\)/g, '').matchAll(/\.([a-z][\w-]*)/g)) {
       expect(found[1], found[0]).toMatch(new RegExp(`^${prefix}-`))
     }
   })

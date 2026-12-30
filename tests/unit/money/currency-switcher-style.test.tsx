@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 // A-2.9: the currency menu is drawn like the other form fields of the public pages (the hub's filters, the brand
 // page's search), not as the browser's bare control.
+import { readFileSync } from 'node:fs'
+
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,7 +12,6 @@ import { CurrencyProvider } from '@/features/currency-switcher/CurrencyProvider'
 vi.mock('@/lib/analytics', () => ({ track: vi.fn() }))
 
 const RATES = [{ currency: 'EUR', date: '2026-12-22', perUsd: 0.9, stale: false }]
-const FIELD = ['zi:border', 'zi:border-border', 'zi:rounded-md', 'zi:bg-background', 'zi:p-2']
 
 afterEach(cleanup)
 
@@ -22,10 +23,12 @@ const draw = (rates = RATES) =>
   )
 
 describe('the look of the currency menu', () => {
-  it('gives the menu the same field classes as the other fields', () => {
+  it('gives the menu the one class of every form field, which the hub and the brand page use too', () => {
     draw()
-    const menu = screen.getByRole('combobox', { name: 'Currency' })
-    for (const name of FIELD) expect(menu.classList).toContain(name)
+    expect(screen.getByRole('combobox', { name: 'Currency' }).classList).toContain('zi-field')
+    for (const page of ['hub/Hub.tsx', 'brand-gallery/BrandGallery.tsx']) {
+      expect(readFileSync(`src/features/${page}`, 'utf8'), page).toMatch(/['"]zi-field['"]/)
+    }
   })
 
   it('lays the label and the menu in one line and puts the note on its own, in muted text', () => {
