@@ -122,7 +122,9 @@ example: the collector's tests must write it and `tests/integration/refresh-timi
 Every `configs/<brand>.toml` has `brand`, `source`, `kind`, `start_urls` (a `csv` source has `file` instead),
 `spacing_seconds` (at least 5, default 10), `daily_limit` (default 200), `max_pages` (default 100), `max_bytes`, and the
 tables `[fields]` (record key = where to read it), `[constants]`, `[links]`, `[photos]`. No setting switches off robots.txt
-or a block check. A brand's own prose (`description`, `subtitle`), claims and selling prices cannot be mapped.
+or a block check. A brand whose site blocks automatic reading, or whose terms do not allow it, takes a `csv` file only; any other
+kind is refused, by brand and by web address (`_FILE_ONLY` and `_FILE_ONLY_SITES` in `zi_importers/config.py`). A brand's own prose
+(`description`, `subtitle`), claims and selling prices cannot be mapped.
 
 | `kind` | `[fields]` values | `[links]` | The `sources` row's host |
 |---|---|---|---|

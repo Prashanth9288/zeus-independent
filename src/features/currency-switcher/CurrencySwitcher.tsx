@@ -9,13 +9,13 @@ import { localeOf } from '@/lib/seo/languages'
 import { useCurrency } from './CurrencyProvider'
 import { currencyStrings } from './strings'
 
-// Contract C15: the currency selector in the brand page header and on the watch page. It takes no props. It shows the
+// Contract C15: the currency selector on the brand page (under its dark block) and on the watch page. It takes no props. It shows the
 // day of the rate in use, and says when that is only the last rate that could be read. The wording is provisional.
 const rateDay = (locale: string) =>
   new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 // The classes of the other form fields of the public pages, so the menu does not look like a different control.
-const FIELD = 'zi:border zi:border-border zi:rounded-md zi:bg-background zi:p-2'
+const FIELD = 'zi-field'
 const NOTE = 'zi:m-0 zi:text-sm zi:text-muted-foreground'
 
 export function CurrencySwitcher() {

@@ -23,7 +23,7 @@ export default async function RootLayout(props: { children: React.ReactNode }) {
           <CurrencyRates>{children}</CurrencyRates>
         </main>
         {/* A div keeps it the site's footer for screen readers; inside main it would not be (B-2.8). */}
-        <div className="zi-container zi-text zi-text-muted">
+        <div className="zi-container zi-legal">
           <LegalFooter />
         </div>
       </body>
