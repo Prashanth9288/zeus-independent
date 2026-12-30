@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from zi_importers import config
+from zi_importers import config, sources
 from zi_importers.sources import selectors
 
 SAMPLE = Path(__file__).resolve().parents[2] / "configs" / "sample-atelier.toml"
@@ -19,6 +19,8 @@ start_urls = ["https://www.sample-atelier.example.com/watches"]
 [fields]
 title = "h1"
 """
+
+WEB_KINDS = [kind for kind, module in sources.KINDS.items() if module.NEEDS != "file"]
 
 
 def load(tmp_path, text):
@@ -64,6 +66,42 @@ def test_defaults_are_polite(tmp_path):
 def test_unsafe_settings_are_refused(tmp_path, change, message):
     with pytest.raises(config.ConfigError, match=message):
         load(tmp_path, BASE.replace(*change))
+
+
+@pytest.mark.parametrize(
+    ("handle", "why"),
+    [
+        ("girard-perregaux", "blocks automatic reading"),
+        ("ulysse-nardin", "blocks automatic reading"),
+        ("habring2", "blocks automatic reading"),
+        ("vianney-halter", "blocks automatic reading"),
+        ("j-n-shapiro", "blocks automatic reading"),
+        ("chopard", "terms forbid automatic reading"),
+        ("franck-muller", "terms allow private use only"),
+        ("anton-suhanov", "terms allow no commercial use"),
+    ],
+)
+def test_a_brand_whose_site_may_not_be_read_loads_from_a_file_only(tmp_path, handle, why):
+    """Checked where every run reads its settings, so no run can miss it."""
+    text = BASE.replace('"sample-atelier"', f'"{handle}"')
+    for kind in WEB_KINDS:
+        with pytest.raises(config.ConfigError, match=why):
+            load(tmp_path, text.replace('"html_pages"', f'"{kind}"'))
+    supplied = f'brand = "{handle}"\nsource = "A file"\nkind = "csv"\nfile = "supplied.csv"\n'
+    assert load(tmp_path, supplied).kind == "csv"
+
+
+@pytest.mark.parametrize("site", ["www.chopard.com", "chopard.com", "www.franckmuller.com", "anton-suhanov.com"])
+def test_a_site_whose_terms_say_no_is_refused_under_any_brand_name(tmp_path, site):
+    """The handle of a brand can be spelled in another way; the address of its site cannot."""
+    for kind in WEB_KINDS:
+        text = BASE.replace("www.sample-atelier.example.com", site).replace('"html_pages"', f'"{kind}"')
+        with pytest.raises(config.ConfigError, match="its terms"):
+            load(tmp_path, text)
+
+
+def test_a_site_whose_name_only_ends_alike_is_not_refused(tmp_path):
+    assert load(tmp_path, BASE.replace("www.sample-atelier.example.com", "www.notchopard.com")).hosts == ("www.notchopard.com",)
 
 
 def test_a_file_that_is_not_toml_is_refused(tmp_path):

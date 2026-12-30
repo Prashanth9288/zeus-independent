@@ -46,10 +46,12 @@ def test_one_brand_may_have_a_second_file_for_a_second_source_but_not_two_for_on
     assert wave_check.problems(tmp_path) == []
 
 
-def test_a_brand_that_blocks_automatic_reading_only_takes_a_file(tmp_path):
-    for brand in ("girard-perregaux", "ulysse-nardin", "habring2", "vianney-halter", "j-n-shapiro"):
+def test_a_brand_whose_site_may_not_be_read_only_takes_a_file(tmp_path):
+    for brand in ("girard-perregaux", "ulysse-nardin", "habring2", "vianney-halter", "j-n-shapiro",
+                  "chopard", "franck-muller", "anton-suhanov"):
         settings(tmp_path, f"{brand}.toml", brand)
-    assert len(wave_check.problems(tmp_path)) == 5
+    found = wave_check.problems(tmp_path)
+    assert len(found) == 8 and all("load a file" in line for line in found)
     for path in tmp_path.glob("*.toml"):
         settings(tmp_path, path.name, path.stem, kind="csv")
     assert wave_check.problems(tmp_path) == []
