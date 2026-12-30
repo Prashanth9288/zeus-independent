@@ -133,14 +133,23 @@ function EstimateLine({ note }: { note: MarketNoteView }) {
 // narrow panel on a wide screen. Wide: photos and details on the left, and a panel on the right that stays in view.
 // Narrow: one column. There the panel has no box of its own (zi:contents), so the enquiry button can stay at the bottom of
 // the screen for the whole page and not only for the height of the panel. It is one link in both.
+// The name of the watch comes first in the page, for a screen reader and a search engine, though a narrow page shows it
+// under the photos. It has nothing to tab to, so the Tab key still goes in the order seen. The row of the photos' rest is
+// the 1fr: only that row grows with them, and the panel stays close under the name.
 const COLUMNS =
-  'zi:flex zi:flex-col zi:gap-6 zi:@4xl:grid zi:@4xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] zi:@4xl:grid-rows-[auto_1fr] zi:@4xl:gap-x-16 zi:@4xl:gap-y-12'
+  'zi:flex zi:flex-col zi:gap-6 zi:@4xl:grid zi:@4xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] zi:@4xl:grid-rows-[auto_1fr_auto] zi:@4xl:gap-x-16'
+const NAME = 'zi:flex zi:flex-col zi:gap-2 zi:@4xl:col-start-2 zi:@4xl:row-start-1'
+const PHOTOS = 'zi:order-first zi:min-w-0 zi:@4xl:order-none zi:@4xl:col-start-1 zi:@4xl:row-span-2 zi:@4xl:row-start-1'
+// On a screen lower than the panel, the panel scrolls by itself, so its last lines can always be reached (WCAG 2.4.11).
+// The padding, taken back by the margins, leaves room for the focus ring, which a box that scrolls would cut off.
 const PANEL =
-  'zi:contents zi:@4xl:sticky zi:@4xl:top-6 zi:@4xl:col-start-2 zi:@4xl:row-span-2 zi:@4xl:row-start-1 zi:@4xl:flex zi:@4xl:flex-col zi:@4xl:gap-6 zi:@4xl:self-start'
-// In the pop-up, "bottom" is measured inside the padding of its panel (.zi-sheet: 1rem, then 2rem), and the page would show
-// again under the button; the two negative steps take that padding back.
+  'zi:contents zi:@4xl:sticky zi:@4xl:top-0 zi:@4xl:-mx-2 zi:@4xl:-my-6 zi:@4xl:box-border zi:@4xl:flex zi:@4xl:max-h-svh zi:@4xl:flex-col zi:@4xl:gap-6 zi:@4xl:self-start zi:@4xl:overflow-y-auto zi:@4xl:px-2 zi:@4xl:py-6 zi:@4xl:col-start-2 zi:@4xl:row-span-2 zi:@4xl:row-start-2'
+const BELOW_PHOTOS = 'zi:@4xl:row-start-3 zi:@4xl:mt-6'
+const NO_PHOTOS = 'zi:@4xl:row-span-3 zi:@4xl:row-start-1'
+// In the pop-up, "bottom" is measured inside the padding of its panel (.zi-sheet in site.css), and the page would show
+// again under the button; the two negative steps take that padding back. A test compares them with the stylesheet.
 const PINNED =
-  'zi:sticky zi:bottom-0 zi:[.zi-sheet_&]:-bottom-4 zi:md:[.zi-sheet_&]:-bottom-8 zi:z-10 zi:order-last zi:grid zi:border-t zi:border-border zi:bg-background zi:pt-3 zi:pb-[max(0.75rem,env(safe-area-inset-bottom))] zi:@4xl:static zi:@4xl:order-none zi:@4xl:border-t-0 zi:@4xl:p-0'
+  'zi:sticky zi:bottom-0 zi:[.zi-sheet_&]:-bottom-4 zi:md:[.zi-sheet_&]:-bottom-6 zi:z-10 zi:order-last zi:grid zi:border-t zi:border-border zi:bg-background zi:pt-3 zi:pb-[max(0.75rem,env(safe-area-inset-bottom))] zi:@4xl:static zi:@4xl:order-none zi:@4xl:border-t-0 zi:@4xl:p-0'
 // A control reached with the keyboard scrolls clear of the pinned button instead of under it.
 const CLEAR_OF_PINNED = 'zi:[&_:is(a,button,select)]:scroll-mb-28'
 const SECTION_TITLE = 'zi-heading zi:text-lg'
@@ -162,27 +171,31 @@ export function WatchDetail({ page }: { page: WatchPage }) {
       <Breadcrumb brand={brand} title={watch.title} />
 
       <div className={COLUMNS}>
-        {/* The key starts the strip again at the first photo when an open pop-up switches to another watch. */}
-        <PhotoGallery key={watch.handle} photos={photos} title={watch.title} watchHandle={watch.handle} />
+        <div className={NAME}>
+          <h1 className="zi-heading zi:text-xl">
+            {brand.name} {watch.title}
+          </h1>
+          {watch.subtitle ? <p className="zi-text">{watch.subtitle}</p> : null}
+          {status ? (
+            <p className="zi-text" data-testid="watch-status">
+              {status}
+            </p>
+          ) : null}
+          {checked ? (
+            <p className="zi-text-muted zi:m-0 zi:text-sm" data-testid="last-checked">
+              Details last checked {checked}
+            </p>
+          ) : null}
+        </div>
+
+        {photos.length > 0 ? (
+          <div className={PHOTOS}>
+            {/* The key starts the strip again at the first photo when an open pop-up switches to another watch. */}
+            <PhotoGallery key={watch.handle} photos={photos} title={watch.title} watchHandle={watch.handle} />
+          </div>
+        ) : null}
 
         <div className={PANEL}>
-          <div className="zi:flex zi:flex-col zi:gap-2">
-            <h1 className="zi-heading zi:text-xl">
-              {brand.name} {watch.title}
-            </h1>
-            {watch.subtitle ? <p className="zi-text">{watch.subtitle}</p> : null}
-            {status ? (
-              <p className="zi-text" data-testid="watch-status">
-                {status}
-              </p>
-            ) : null}
-            {checked ? (
-              <p className="zi-text-muted zi:m-0 zi:text-sm" data-testid="last-checked">
-                Details last checked {checked}
-              </p>
-            ) : null}
-          </div>
-
           <section aria-label="Price" className="zi:flex zi:flex-col zi:gap-2">
             {underRetail ? (
               <p className="zi-text" data-testid="under-retail">
@@ -232,7 +245,9 @@ export function WatchDetail({ page }: { page: WatchPage }) {
           </div>
         </div>
 
-        <div className="zi:flex zi:min-w-0 zi:flex-col zi:gap-12 zi:@4xl:col-start-1">
+        <div
+          className={`zi:flex zi:min-w-0 zi:flex-col zi:gap-12 zi:@4xl:col-start-1 ${photos.length > 0 ? BELOW_PHOTOS : NO_PHOTOS}`}
+        >
           {rows.length > 0 || watch.description ? (
             <section aria-label="Details" className="zi:flex zi:flex-col zi:gap-4">
               <h2 className={SECTION_TITLE}>Details</h2>

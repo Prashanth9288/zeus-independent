@@ -18,8 +18,8 @@ export function statusLine({ productionStatus, editionType }: StatusFields): str
   if (editionType === 'unique') return 'Unique piece'
   const made =
     PRODUCTION_WORDS[productionStatus] ?? (editionType === 'discontinued' ? 'discontinued' : null)
-  const words = [made, editionType === 'limited' ? 'limited edition' : null]
-    .filter(Boolean)
-    .join(', ')
+  // The same for "unique piece or commission, limited edition"; the row "Edition" in the details still gives the number.
+  const limited = editionType === 'limited' && productionStatus !== 'unique_or_commission'
+  const words = [made, limited ? 'limited edition' : null].filter(Boolean).join(', ')
   return words === '' ? null : words[0].toUpperCase() + words.slice(1)
 }

@@ -2,6 +2,8 @@
 // B-2.6 follow-up (PRD 4.1, PUB-6, PUB-10): the layout of the watch page. The photos are one strip with its own
 // controls, the enquiry button is there once and stays in view, the page says whether the watch is still made and when
 // its details were last checked, and links lead back to the brand and to all brands. Made-up sample data only.
+import { readFileSync } from 'node:fs'
+
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -49,6 +51,7 @@ const classesOf = (el: Element | null | undefined) => [...(el?.classList ?? [])]
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   cleanup()
 })
 
@@ -76,6 +79,8 @@ describe('what we know about the watch', () => {
     ['not_confirmed', 'limited', 'Limited edition'],
     ['unique_or_commission', 'regular', 'Unique piece or commission'],
     ['unique_or_commission', 'unique', 'Unique piece'],
+    // The two would contradict each other; the row "Edition" in the details still says how many were made.
+    ['unique_or_commission', 'limited', 'Unique piece or commission'],
     ['not_confirmed', 'unique', 'Unique piece'],
     ['in_production', 'unknown', 'In production'],
   ] as const)('%s and %s read as "%s"', (productionStatus, editionType, words) => {
@@ -185,6 +190,50 @@ describe('the photos are one strip', () => {
     expect(screen.getByText('3 of 3')).toBeTruthy()
   })
 
+  // A low, wide screen: photos of 300 in a strip of 900, so the last three are in view together at the end.
+  const lowScreen = (scrollWidth = 1500) => {
+    layOut()
+    Object.defineProperty(strip(), 'scrollWidth', { value: scrollWidth, configurable: true })
+    Object.defineProperty(strip(), 'clientWidth', { value: 900, configurable: true })
+  }
+
+  it('every press moves the strip, also when several photos are in view at its end', () => {
+    show({}, [1, 2, 3, 4, 5].map(photo))
+    lowScreen()
+    const at = () => [screen.getByText(/^\d of \d$/).textContent, strip().scrollLeft]
+    previous()
+    expect(at()).toEqual(['5 of 5', 600])
+    previous()
+    expect(at()).toEqual(['2 of 5', 300])
+    next()
+    expect(at()).toEqual(['5 of 5', 600])
+    next()
+    expect(at()).toEqual(['1 of 5', 0])
+  })
+
+  it('has no buttons while every photo is in view, and has them again when one is not', () => {
+    let measure = () => {}
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          measure = callback
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    show()
+    lowScreen(900)
+    act(() => measure())
+    expect(screen.queryByRole('button', { name: /photo/ })).toBeNull()
+    expect(strip().hasAttribute('tabindex')).toBe(false)
+    lowScreen(1500)
+    act(() => measure())
+    expect(screen.getByRole('button', { name: 'Next photo' })).toBeTruthy()
+    expect(strip().tabIndex).toBe(0)
+  })
+
   it('starts again at the first photo when an open pop-up switches to another watch', () => {
     const { rerender } = show()
     layOut()
@@ -215,6 +264,17 @@ describe('the photos are one strip', () => {
   })
 })
 
+describe('the name of the watch', () => {
+  it('comes before the photos in the page, with nothing to tab to, so the order of the Tab key is the order seen', () => {
+    show({ subtitle: 'Blue enamel dial' })
+    const title = screen.getByRole('heading', { level: 1 })
+    const photos = screen.getByRole('group', { name: 'Photos of Heritage No. 1' })
+    expect(title.compareDocumentPosition(photos)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(title.parentElement!.querySelector('a, button, select, input, [tabindex]')).toBeNull()
+    expect(title.parentElement!.textContent).toContain('Blue enamel dial')
+  })
+})
+
 describe('the enquiry button stays in view', () => {
   it('is on the page once, pinned to the bottom of a narrow page and in the panel of a wide one', () => {
     show()
@@ -228,6 +288,29 @@ describe('the enquiry button stays in view', () => {
     expect(classesOf(pinned!.parentElement)).toEqual(
       expect.arrayContaining(['zi:contents', 'zi:@4xl:sticky']),
     )
+  })
+
+  it('the panel of a wide page scrolls by itself on a screen lower than the panel', () => {
+    show()
+    const enquire = screen.getByRole('link', { name: 'Enquire on WhatsApp' })
+    expect(classesOf(enquire.parentElement!.parentElement)).toEqual(
+      // Without box-border the padding would come on top of the height of the screen.
+      expect.arrayContaining(['zi:@4xl:box-border', 'zi:@4xl:max-h-svh', 'zi:@4xl:overflow-y-auto']),
+    )
+  })
+
+  it('takes back exactly the padding of the pop-up, which is written in the stylesheet', () => {
+    show()
+    const css = readFileSync('src/styles/site.css', 'utf8')
+    const steps = [...css.matchAll(/\.zi-sheet \{\s*padding: var\((--zi-space-\d)\)/g)].map(
+      ([, name]) => Number(css.match(new RegExp(`${name}: ([\\d.]+)rem`))![1]) / 0.25,
+    )
+    expect(steps).toHaveLength(2) // a phone, and from 48rem (md)
+    const pinned = screen.getByRole('link', { name: 'Enquire on WhatsApp' }).parentElement
+    expect(classesOf(pinned).filter((name) => name.includes('.zi-sheet'))).toEqual([
+      `zi:[.zi-sheet_&]:-bottom-${steps[0]}`,
+      `zi:md:[.zi-sheet_&]:-bottom-${steps[1]}`,
+    ])
   })
 
   it('comes before the details for a keyboard and a screen reader', () => {

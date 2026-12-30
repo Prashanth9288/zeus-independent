@@ -41,19 +41,39 @@ export function PhotoStrip({
   const strip = useRef<HTMLDivElement>(null)
   const rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [at, setAt] = useState(0)
-  const several = count > 1
+  const [allInView, setAllInView] = useState(false)
+  const several = count > 1 && !allInView
 
   useEffect(() => () => clearTimeout(rest.current), [])
 
+  // A low, wide screen can show every photo at once. Then nothing can move, and the count and the buttons go.
+  useEffect(() => {
+    const box = strip.current
+    if (!box || count < 2 || typeof ResizeObserver === 'undefined') return
+    const watcher = new ResizeObserver(() => setAllInView(box.scrollWidth - box.clientWidth <= 1))
+    watcher.observe(box)
+    return () => watcher.disconnect()
+  }, [count])
+
   const slides = () => [...(strip.current?.children ?? [])] as HTMLElement[]
 
-  // The style of the strip makes this move smoothly, or at once for a visitor who asked for less motion.
+  // Where the strip stops for each photo. Several photos can be in view at its end: they share the last stop.
+  const stops = () => {
+    const end = strip.current ? strip.current.scrollWidth - strip.current.clientWidth : 0
+    return slides().map((slide) => (end > 0 ? Math.min(slide.offsetLeft, end) : slide.offsetLeft))
+  }
+
+  // One press goes to the next stop, so it always moves the strip; after the last stop comes the first. The style of the
+  // strip makes this move smoothly, or at once for a visitor who asked for less motion.
   const go = (step: 1 | -1) => {
-    const to = (at + step + count) % count
-    const slide = slides()[to]
-    if (!strip.current || !slide) return
-    strip.current.scrollLeft = slide.offsetLeft
-    setAt(to)
+    const all = stops()
+    if (!strip.current || all.length === 0) return
+    const here = all[at]
+    const wanted =
+      step === 1 ? all.find((stop) => stop > here + 1) : all.filter((stop) => stop < here - 1).pop()
+    const stop = wanted ?? (step === 1 ? all[0] : all[all.length - 1])
+    strip.current.scrollLeft = stop
+    setAt(stop >= all[all.length - 1] - 1 ? count - 1 : all.indexOf(stop))
   }
 
   // A swipe: the count follows once the strip is still. Read on the way, it would jump back while a button's own move is
