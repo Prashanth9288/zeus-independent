@@ -404,3 +404,14 @@ def test_the_command_reports_bad_settings(tmp_path, capsys):
     bad.write_text("brand = 1", encoding="utf-8")
     assert runner.main(["--config", str(bad)], client=client(server())) == 1
     assert "stopped" in capsys.readouterr().err
+
+
+def test_the_command_does_not_start_a_run_for_a_site_that_may_not_be_read(tmp_path, capsys):
+    settings = tmp_path / "chopard.toml"
+    settings.write_text(SAMPLE.read_text(encoding="utf-8").replace('"sample-atelier"', '"chopard"'), encoding="utf-8")
+    fake = server(brand=False)
+    fake.seed("brands", [{"id": 7, "handle": "chopard", "sourceHandle": "chopard"}])  # so only the rule can stop the run
+    assert runner.main(["--config", str(settings), "--saved", str(SITE), "--runs", str(tmp_path / "runs")],
+                       client=client(fake)) == 1
+    assert "load a file" in capsys.readouterr().err
+    assert fake.docs("import-runs") == []

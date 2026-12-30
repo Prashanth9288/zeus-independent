@@ -2,10 +2,23 @@
 
 You need: this repository, `uv` with Python 3.14, the admin running on your computer with the brand already in it, and a
 key for the importer's system user. The first `uv run` may download Python and the test tools into `importers/.venv`.
-Nothing here needs any change to the code.
+Only a site that may not be read needs a change to the code (two lines, next section).
 
 Type every command in the repository's top folder. The paths inside a command are read from `importers/`, so a folder at
 the top of the repository is written `../<folder>`.
+
+## Before you start: may the site be read? (5 minutes)
+
+Open the site in your own browser and read two things. The importer obeys `robots.txt` by itself, but it cannot read terms.
+
+1. `https://<site>/robots.txt`: does it refuse everyone, or the watch pages?
+2. The terms of use (often "Legal" at the foot of the page): do they forbid automatic reading (robots, scraping), allow the
+   content for private use only, or ask for permission before a commercial use? Do they ask for permission before a link?
+
+If either says no to the reading or the use, do not write a settings file for the site. Ask the brand for a list instead
+([supplied-files.md](supplied-files.md)). Write down the date, the address of the terms and what they say. Then add the brand to
+`_FILE_ONLY` and its address to `_FILE_ONLY_SITES` in `zi_importers/config.py`, so that nobody reads the site by mistake. The brands
+already found to say no are there. If only links need permission, ask the owner first.
 
 ## 1. Choose the kind of source (5 minutes)
 
@@ -248,6 +261,7 @@ This only writes the list. Uploading is a separate command with its own approval
 |---|---|
 | `... is not a listed source for this site` | the Sources row is missing, named differently or on another host |
 | `the brand ... is not loaded` | the brand's handle is wrong, or the brand is not in your database |
+| `load a file it sends` | the brand's site may not be read: read [when-a-site-blocks.md](when-a-site-blocks.md) |
 | `blocked` (exit code 3) | read [when-a-site-blocks.md](when-a-site-blocks.md) |
 | `failed` with a daily limit message | run again tomorrow |
 | `PAYLOAD_SYSTEM_API_KEY is not set` | the command has no `--env-file ../.env`, or the file has no key |

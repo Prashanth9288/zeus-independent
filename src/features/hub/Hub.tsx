@@ -14,7 +14,7 @@ import { filterBrands, hubOptions, type HubFilter } from './filter'
 import { EmptyState } from './states'
 import { hubStrings } from './strings'
 
-const FIELD = 'zi:border zi:border-border zi:rounded-md zi:bg-background zi:p-2'
+const FIELD = 'zi-field'
 const LABEL = 'zi:flex zi:flex-col zi:gap-1 zi:text-sm'
 
 function Choice({ name, label, all, options, value }: { name: string; label: string; all: string; options: string[]; value: string }) {
@@ -69,16 +69,18 @@ export function Hub({ brands, filter, lang = DEFAULT_LANGUAGE }: { brands: HubBr
           ) : (
             <ul className="zi:grid zi:gap-4 zi:p-0 zi:list-none zi:sm:grid-cols-2 zi:lg:grid-cols-3">
               {shown.map((brand) => (
-                <li key={brand.handle} data-brand-card className="zi:border zi:border-border zi:rounded-md zi:p-4">
-                  <h2 className="zi:m-0 zi:text-lg">
-                    <Link className="zi-link" href={brandPath(brand.handle, lang)}>
-                      {brand.name}
-                    </Link>
-                  </h2>
-                  <p className="zi-text zi-text-muted">{[brand.country, brand.tier].filter(Boolean).join(' · ')}</p>
-                  <p className="zi-text">
-                    {words.references(brand.referenceCount)}
-                  </p>
+                <li key={brand.handle} data-brand-card className="zi-card">
+                  <div className="zi-card-body">
+                    <h2 className="zi-card-title">
+                      <Link className="zi-link" href={brandPath(brand.handle, lang)}>
+                        {brand.name}
+                      </Link>
+                    </h2>
+                    <p className="zi-text zi-text-muted">{[brand.country, brand.tier].filter(Boolean).join(' · ')}</p>
+                    <p className="zi-text">
+                      {words.references(brand.referenceCount)}
+                    </p>
+                  </div>
                 </li>
               ))}
             </ul>

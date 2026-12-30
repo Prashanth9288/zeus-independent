@@ -13,3 +13,8 @@ trying again in a loop.
 4. If the brand gives permission for automatic reading in writing, keep that with the owner and ask before running again.
 
 A page that `robots.txt` disallows is not fetched at all. That is the same rule: ask for a file.
+
+Terms of use that forbid automatic reading, allow private use only, or ask for permission before a commercial use count as a
+block too, even when the site answers. The importer cannot see them, so a person reads them first. Such brands are listed in `_FILE_ONLY` in `zi_importers/config.py`, and
+a settings file that would read their site is refused. A brand leaves the list only when it has allowed the reading in writing
+and the owner has said yes.

@@ -3,10 +3,13 @@
  * Proxy, AP-29), so everything here lives under the .zi-root wrapper and every class starts with zi-. There is no element
  * selector, no !important and no colour outside the --zi-color-* tokens: tests/unit/styles.test.ts fails on any of them.
  *
- * PROVISIONAL: the guide says to copy the colours, type and spacing from the approved live brand page. That page was not
- * available when this was written, so the values below are a neutral stand-in. They are all in this one block: replace
- * them there and nothing else changes (the test keeps the text readable, WCAG AA, whatever the new colours are).
- * Nothing is loaded from another site and no font is downloaded: the font stacks below name fonts a visitor already has.
+ * The colours, type and spacing are those of the store's live brand pages, measured in the browser on 29 December 2026
+ * (/pages/zi-brand/urwerk and /ming, which look the same). Three colours differ on purpose. "accent", the colour of a link, is
+ * the live gold made darker until it is readable on the page (WCAG AA): the gold itself is only used as a surface and on
+ * black. "line" and "night-muted" are see-through on the live page and solid here, as the colour one sees there.
+ * Nothing is loaded from another site. The live page's two fonts are files of ours, in fonts/ beside this file with their
+ * licences (SIL Open Font License). They hold the letters of Western Europe; for any other letter, such as a Czech or
+ * Polish one, the browser takes the next font in the stack.
  *
  * Tailwind 4 is here with the prefix zi (a class is written zi:flex). Only its theme and its utilities are loaded, never
  * the whole package: its base styles would restyle the store theme. The utilities are at the END of this file and in no
@@ -14,6 +17,27 @@
  * (a layered rule loses to any rule of the theme). Class names are only looked for in the folders named there.
  */
 @import 'tailwindcss/theme' layer(theme) prefix(zi);
+
+/*
+ * Named zi-, so that they never mix with the store theme's own Figtree. The address counts from this file, not from the
+ * page. When the page and this file come from two sites (the App Proxy), the browser takes a font only if the answer
+ * allows it (Access-Control-Allow-Origin); without that, a visitor sees the next font in the stack.
+ */
+@font-face {
+  font-family: zi-cormorant;
+  src: url('./fonts/cormorant-garamond.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: zi-figtree;
+  src: url('./fonts/figtree.woff2') format('woff2');
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+}
 
 /*
  * The names Tailwind and shadcn/ui know, pointed at the tokens below. "inline reference" writes no variable of its own,
@@ -27,23 +51,24 @@
   --color-brand: var(--zi-color-accent);
   --color-background: var(--zi-color-paper);
   --color-foreground: var(--zi-color-ink);
-  --color-card: var(--zi-color-paper);
+  --color-card: var(--zi-color-card);
   --color-card-foreground: var(--zi-color-ink);
-  --color-popover: var(--zi-color-paper);
+  --color-popover: var(--zi-color-card);
   --color-popover-foreground: var(--zi-color-ink);
   --color-primary: var(--zi-color-ink);
   --color-primary-foreground: var(--zi-color-paper);
-  --color-secondary: var(--zi-color-line);
+  --color-secondary: var(--zi-color-soft);
   --color-secondary-foreground: var(--zi-color-ink);
-  --color-muted: var(--zi-color-line);
+  --color-muted: var(--zi-color-soft);
   --color-muted-foreground: var(--zi-color-muted);
-  --color-accent: var(--zi-color-line);
+  --color-accent: var(--zi-color-soft);
   --color-accent-foreground: var(--zi-color-ink);
   --color-border: var(--zi-color-line);
   --color-input: var(--zi-color-line);
   --color-ring: var(--zi-color-focus);
   --font-body: var(--zi-font-body);
   --font-display: var(--zi-font-display);
+  --text-xs: var(--zi-text-xs);
   --text-sm: var(--zi-text-sm);
   --text-base: var(--zi-text-base);
   --text-lg: var(--zi-text-lg);
@@ -57,23 +82,38 @@
 
 .zi-root {
   /* colour tokens (the only place a colour may be written) */
-  --zi-color-ink: #1a1714;
-  --zi-color-paper: #faf8f5;
-  --zi-color-muted: #645d54;
-  --zi-color-line: #ddd7ce;
-  --zi-color-accent: #7a5a1e;
+  --zi-color-ink: #141414;
+  --zi-color-paper: #efecec;
+  --zi-color-soft: #f6f3ee;
+  --zi-color-card: #ffffff;
+  --zi-color-muted: #6b665e;
+  --zi-color-line: #d5d2d2;
+  --zi-color-accent: #7d5f32;
   --zi-color-focus: #1d4ed8;
+  --zi-color-gold: #c9a96e;
+  --zi-color-gold-light: #d8bb85;
+  --zi-color-night: #0e0e0f;
+  --zi-color-night-ink: #f4efe6;
+  --zi-color-night-muted: #989590;
 
   /* type tokens */
-  --zi-font-body: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --zi-font-display: Georgia, 'Times New Roman', serif;
+  --zi-font-body: zi-figtree, Figtree, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --zi-font-display: zi-cormorant, 'Cormorant Garamond', 'Times New Roman', Georgia, serif;
+  --zi-text-xs: 0.75rem;
   --zi-text-sm: 0.875rem;
   --zi-text-base: 1rem;
-  --zi-text-lg: 1.25rem;
-  --zi-text-xl: 1.75rem;
-  --zi-text-2xl: 2.5rem;
-  --zi-leading-tight: 1.2;
-  --zi-leading-body: 1.6;
+  --zi-text-lg: 1.5rem;
+  --zi-text-xl: 2.125rem;
+  --zi-text-2xl: 3.375rem;
+  --zi-text-hero: clamp(2.875rem, 6.4vw, 5.75rem);
+  --zi-weight-body: 500;
+  --zi-weight-display: 500;
+  --zi-weight-strong: 600;
+  --zi-tracking-body: 0.0375rem;
+  --zi-tracking-display: -0.01em;
+  --zi-tracking-eyebrow: 0.18em;
+  --zi-leading-tight: 1.05;
+  --zi-leading-body: 1.55;
 
   /* spacing tokens (a 4px step on a 16px root) */
   --zi-space-1: 0.25rem;
@@ -84,10 +124,13 @@
   --zi-space-6: 2rem;
   --zi-space-7: 3rem;
   --zi-space-8: 4rem;
+  --zi-space-section: 3.5rem;
+  --zi-space-section-wide: 5.5rem;
 
-  /* shape tokens */
-  --zi-radius: 0.25rem;
-  --zi-container: 72rem;
+  /* shape tokens: one radius rounds a card and makes a pill of a field or a choice up to 44px high */
+  --zi-radius: 1.375rem;
+  --zi-radius-pill: 999px;
+  --zi-container: 82.5rem;
   --zi-focus-ring: 0.1875rem;
 
   margin: 0;
@@ -96,6 +139,8 @@
   color: var(--zi-color-ink);
   font-family: var(--zi-font-body);
   font-size: var(--zi-text-base);
+  font-weight: var(--zi-weight-body);
+  letter-spacing: var(--zi-tracking-body);
   line-height: var(--zi-leading-body);
   -webkit-font-smoothing: antialiased;
   /* A name with no space in it still wraps, also inside grid and flex boxes, so a phone never scrolls sideways (A-2.12). */
@@ -107,7 +152,7 @@
   width: 100%;
   max-width: var(--zi-container);
   margin: 0 auto;
-  padding: var(--zi-space-6) var(--zi-space-4);
+  padding: var(--zi-space-section) var(--zi-space-4);
 }
 
 /* The panel of the watch pop-up. It gives the page's own indent once, so the Close button stands in line with the content. */
@@ -129,8 +174,18 @@
   margin: 0;
   font-family: var(--zi-font-display);
   font-size: var(--zi-text-xl);
-  font-weight: 700;
+  font-weight: var(--zi-weight-display);
+  letter-spacing: var(--zi-tracking-display);
   line-height: var(--zi-leading-tight);
+}
+
+/* The small capitals above a heading. */
+.zi-eyebrow {
+  margin: 0;
+  color: var(--zi-color-muted);
+  font-size: var(--zi-text-xs);
+  letter-spacing: var(--zi-tracking-eyebrow);
+  text-transform: uppercase;
 }
 
 .zi-text {
@@ -157,25 +212,32 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.75rem;
-  padding: var(--zi-space-2) var(--zi-space-5);
+  min-height: 3.25rem;
+  padding: var(--zi-space-2) 1.75rem;
   border: 1px solid var(--zi-color-ink);
-  border-radius: var(--zi-radius);
-  background: var(--zi-color-paper);
+  border-radius: var(--zi-radius-pill);
+  background: transparent;
   color: var(--zi-color-ink);
   font: inherit;
-  font-weight: 600;
+  font-size: 0.9375rem;
+  font-weight: var(--zi-weight-strong);
+  letter-spacing: 0.02em;
   text-decoration: none;
   cursor: pointer;
 }
 
-.zi-button-primary {
-  background: var(--zi-color-ink);
-  color: var(--zi-color-paper);
-}
-
 .zi-button:hover {
   border-color: var(--zi-color-accent);
+}
+
+.zi-button-primary {
+  border-color: var(--zi-color-gold);
+  background: var(--zi-color-gold);
+}
+
+.zi-button-primary:hover {
+  border-color: var(--zi-color-gold-light);
+  background: var(--zi-color-gold-light);
 }
 
 .zi-button:disabled {
@@ -184,9 +246,98 @@
 }
 
 .zi-link:focus-visible,
-.zi-button:focus-visible {
+.zi-button:focus-visible,
+.zi-field:focus-visible {
   outline: var(--zi-focus-ring) solid var(--zi-color-focus);
   outline-offset: 2px;
+}
+
+/* A search box or a menu. 16px text also keeps a phone from zooming in when one taps it. */
+.zi-field {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: var(--zi-space-2) var(--zi-space-4);
+  border: 1px solid var(--zi-color-line);
+  border-radius: var(--zi-radius);
+  background: var(--zi-color-card);
+  color: var(--zi-color-ink);
+  font: inherit;
+  font-size: var(--zi-text-base);
+}
+
+/* The dark block a brand page opens with. It goes from edge to edge; the .zi-container inside it holds the text. */
+.zi-hero {
+  background: var(--zi-color-night);
+  color: var(--zi-color-night-ink);
+}
+
+.zi-hero .zi-heading {
+  font-size: var(--zi-text-hero);
+}
+
+.zi-hero .zi-text {
+  max-width: 38rem;
+}
+
+.zi-hero .zi-eyebrow,
+.zi-hero .zi-text-muted {
+  color: var(--zi-color-night-muted);
+}
+
+.zi-hero .zi-link {
+  color: var(--zi-color-gold);
+}
+
+.zi-hero .zi-link:focus-visible,
+.zi-hero .zi-button:focus-visible {
+  outline-color: var(--zi-color-gold);
+}
+
+/* A white card with the photo on a soft ground from edge to edge. */
+.zi-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--zi-color-line);
+  border-radius: var(--zi-radius);
+  background: var(--zi-color-card);
+}
+
+.zi-card-photo {
+  background: var(--zi-color-soft);
+}
+
+.zi-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zi-space-2);
+  padding: var(--zi-space-3) var(--zi-space-3) var(--zi-space-4);
+}
+
+.zi-card-title {
+  margin: 0;
+  font-family: var(--zi-font-display);
+  font-size: 1.125rem;
+  font-weight: var(--zi-weight-display);
+  line-height: 1.15;
+}
+
+/* The name of a card is its link: ink and no line, as on the live page, and a line when one points at it. */
+.zi-card-title .zi-link {
+  color: var(--zi-color-ink);
+  text-decoration: none;
+}
+
+.zi-card-title .zi-link:hover {
+  text-decoration: underline;
+}
+
+/* The legal lines under every page. */
+.zi-legal {
+  padding-top: 0;
+  color: var(--zi-color-muted);
+  font-size: var(--zi-text-sm);
 }
 
 .zi-sr-only {
@@ -203,11 +354,28 @@
 
 @media (min-width: 48rem) {
   .zi-container {
-    padding: var(--zi-space-8) var(--zi-space-6);
+    padding: var(--zi-space-section-wide) var(--zi-space-5);
+  }
+
+  .zi-legal {
+    padding-top: 0;
+  }
+
+  .zi-card-body {
+    padding: 1.125rem 1.25rem 1.375rem;
+  }
+
+  .zi-card-title {
+    font-size: var(--zi-text-lg);
+  }
+
+  /* On a phone a button on its own is as wide as the page; on a wider screen it is as wide as its words. */
+  .zi-stack > .zi-button {
+    align-self: flex-start;
   }
 
   .zi-sheet {
-    padding: var(--zi-space-6);
+    padding: var(--zi-space-5);
   }
 
   .zi-heading {

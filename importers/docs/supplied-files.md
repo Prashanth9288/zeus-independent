@@ -1,6 +1,6 @@
 # Files supplied by the owner or a brand
 
-For a brand that blocks automatic reading, or sends its own list. Send them `supplied-file-template.csv` (it opens in
+For a brand whose site may not be read (it blocks automatic reading, or its terms do not allow it), or that sends its own list. Send them `supplied-file-template.csv` (it opens in
 any spreadsheet program) and ask for one row for each watch.
 
 ## What to ask for
