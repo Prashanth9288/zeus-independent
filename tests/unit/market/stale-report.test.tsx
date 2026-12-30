@@ -3,11 +3,15 @@
 // source links the link check found broken or blocked (with their status and the day they were checked), and brands
 // with no anchor data: a brand none of whose watches has a dated retail price. Staff with 'catalogue:read' only.
 import { cleanup, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import type { ReactNode } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { requireScreen } from '@/access/require-screen'
 import { StaleReportView } from '@/components/admin/StaleReport'
 import { buildStaleReport, type StaleInput } from '@/server/monitoring/stale-report'
+
+// Payload's own page around the screen loads style files that only its bundler can read.
+vi.mock('@/components/admin/PayloadShell', () => ({ PayloadShell: ({ children }: { children: ReactNode }) => children }))
 
 afterEach(cleanup)
 
@@ -122,7 +126,7 @@ describe('who may see the screen', () => {
 
   it('the screen is registered and calls requireScreen with catalogue:read', async () => {
     const { adminScreensB } = await import('@/admin-screens-b')
-    expect(adminScreensB.staleData).toEqual({ Component: '/components/admin/StaleReport#StaleReport', path: '/stale-data' })
+    expect(adminScreensB.staleData).toEqual({ Component: '/components/admin/StaleReport#StaleReport', path: '/stale-data', meta: { title: 'Stale data' } })
     const { readFileSync } = await import('node:fs')
     expect(readFileSync('src/components/admin/StaleReport.tsx', 'utf8')).toMatch(/requireScreen\([^)]*'catalogue:read'\)/)
   })

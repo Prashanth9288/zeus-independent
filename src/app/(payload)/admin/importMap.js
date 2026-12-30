@@ -2,6 +2,7 @@ import { ActivateBrandButton as ActivateBrandButton_2c4ee151f7069517ab855229a556
 import { ImportPreview as ImportPreview_b9cc7e73606999e08a0e96c067c55675 } from '../../../components/admin/ImportPreview'
 import { PhotoUploader as PhotoUploader_dbfbfdc9270b18fa14853d855b5e4a8e } from '../../../components/admin/PhotoUploader'
 import { TakeDownButton as TakeDownButton_fc770c49d62f553bf1622f595b5563c6 } from '../../../components/admin/TakeDownButton'
+import { AdminMenu as AdminMenu_d0874db11cecf2a097983950c9fbc093 } from '../../../components/admin/AdminMenu'
 import { LeadLookup as LeadLookup_6488bda0de8fe050509b3c3a9007d658 } from '../../../components/admin/LeadLookup'
 import { TwoFactor as TwoFactor_ec5ad3e68a8d3607f431737845532f4c } from '../../../components/admin/TwoFactor'
 import { TwoFactorSignIn as TwoFactorSignIn_ec5ad3e68a8d3607f431737845532f4c } from '../../../components/admin/TwoFactor'
@@ -16,6 +17,7 @@ export const importMap = {
   "/components/admin/ImportPreview#ImportPreview": ImportPreview_b9cc7e73606999e08a0e96c067c55675,
   "/components/admin/PhotoUploader#PhotoUploader": PhotoUploader_dbfbfdc9270b18fa14853d855b5e4a8e,
   "/components/admin/TakeDownButton#TakeDownButton": TakeDownButton_fc770c49d62f553bf1622f595b5563c6,
+  "/components/admin/AdminMenu#AdminMenu": AdminMenu_d0874db11cecf2a097983950c9fbc093,
   "/components/admin/LeadLookup#LeadLookup": LeadLookup_6488bda0de8fe050509b3c3a9007d658,
   "/components/admin/TwoFactor#TwoFactor": TwoFactor_ec5ad3e68a8d3607f431737845532f4c,
   "/components/admin/TwoFactor#TwoFactorSignIn": TwoFactorSignIn_ec5ad3e68a8d3607f431737845532f4c,
