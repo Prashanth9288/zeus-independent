@@ -5,18 +5,22 @@ import { isWebLink } from '@/domain/rules/web-link'
 import { underRetailLine } from '@/features/brand-gallery'
 import { CurrencySwitcher, Money } from '@/features/currency-switcher'
 import { EnquiryButtons, SellButton } from '@/features/enquiry'
-import { LegalNotice, PhotoCredit, RETAIL_PRICE_LABEL, UNDATED_PRICE } from '@/features/legal'
+import { LegalNotice, LegalWords, PhotoCredit } from '@/features/legal'
 import { watchPath } from '@/lib/seo/paths'
 import type { BrandSummary, MarketNoteView, WatchDetailData, WatchPage } from '@/server/queries'
 
-import { BASIS_WORDS, formatDay, MODEL_SCOPE_LABEL, POSITION_WORDS } from './copy'
+import { formatDay } from './copy'
 import { OpenWatchTracker } from './OpenWatchTracker'
 import { PHOTO_BOX, PHOTO_SIZES, watchPhotoSources } from './photo'
+import { en, type WatchStrings, type WatchWordPath, type WordArg, watchWord } from './strings'
 import { ValueChart } from './ValueChart'
+import { EstimateBasis, WatchSection, WatchWords } from './WatchWords'
 
 // B-2.6 (PRD PUB-4, PUB-6, contract C7): the watch page. Person A's watch route calls getWatchPage() and renders this
 // with its result (the name and props never change); the detail sheet (WatchSheet) shows the same thing over the
 // brand page. A server component: the text is real HTML. zi_open_watch fires once per opening (OpenWatchTracker).
+// B-6.11 (PRD PUB-16): its words are in ./strings, one file per language, and are drawn by WatchWords and the legal
+// blocks, which read the page's language (A-6.8); English when the page has none.
 
 /** A page of our own store: https, no login details, on zeuskicks.com or one of its subdomains. */
 function isStoreLink(value: string): boolean {
@@ -46,39 +50,54 @@ export function stockLinkFor(brand: Pick<BrandSummary, 'handle' | 'stockUrl'>): 
 
 export type Spec = [label: string, value: string | null]
 
-/**
- * Every specification row in page order, with null for a fact we do not have. The watch page shows only the filled
- * rows (specs below); the compare table (B-6.9) uses all of them so the columns line up.
- */
-export function specRows(w: WatchDetailData): Spec[] {
-  const mm = (n: number | null) => (n === null ? null : `${n} mm`)
-  const years =
-    w.yearText ??
+type SpecName = keyof WatchStrings['specs']
+/** A row's value: a stored fact as it is, or one of our words with its figures ("72 hours"). */
+type SpecValue = { text: string } | { word: WatchWordPath; args: WordArg[] }
+
+/** Every specification row in page order, by name, with null for a fact we do not have. */
+function specFacts(w: WatchDetailData): [SpecName, SpecValue | null][] {
+  const text = (value: string | null): SpecValue | null => (value === null ? null : { text: value })
+  const mm = (n: number | null): SpecValue | null => (n === null ? null : { word: 'mm', args: [n] })
+  const years: SpecValue | null =
+    text(w.yearText) ??
     (w.yearIntroduced !== null
       ? w.yearDiscontinued !== null
-        ? `${w.yearIntroduced} to ${w.yearDiscontinued}`
-        : `Since ${w.yearIntroduced}`
+        ? { word: 'yearsFromTo', args: [w.yearIntroduced, w.yearDiscontinued] }
+        : { word: 'yearsSince', args: [w.yearIntroduced] }
       : null)
-  const rows: Spec[] = [
-    ['Reference', w.reference],
-    ['Case', w.caseText ?? w.caseMaterial],
-    ['Diameter', mm(w.caseDiameterMm) ?? w.caseDiameterText],
-    ['Thickness', mm(w.thicknessMm)],
-    ['Dial', w.dialColour],
-    ['Strap or bracelet', w.strap],
-    ['Movement', w.movement],
-    ['Calibre', w.calibre],
-    ['Power reserve', w.powerReserveH === null ? null : `${w.powerReserveH} hours`],
-    ['Water resistance', w.waterResistanceM === null ? null : `${w.waterResistanceM} m`],
-    ['Complications', w.complications],
-    ['Edition', w.limitedTo === null ? null : `Limited to ${w.limitedTo} ${w.limitedTo === 1 ? 'piece' : 'pieces'}`],
-    ['Years', years],
+  return [
+    ['reference', text(w.reference)],
+    ['case', text(w.caseText ?? w.caseMaterial)],
+    ['diameter', mm(w.caseDiameterMm) ?? text(w.caseDiameterText)],
+    ['thickness', mm(w.thicknessMm)],
+    ['dial', text(w.dialColour)],
+    ['strap', text(w.strap)],
+    ['movement', text(w.movement)],
+    ['calibre', text(w.calibre)],
+    ['powerReserve', w.powerReserveH === null ? null : { word: 'hours', args: [w.powerReserveH] }],
+    ['waterResistance', w.waterResistanceM === null ? null : { word: 'metres', args: [w.waterResistanceM] }],
+    ['complications', text(w.complications)],
+    ['edition', w.limitedTo === null ? null : { word: 'limitedTo', args: [w.limitedTo] }],
+    ['years', years],
   ]
-  return rows
 }
 
-function specs(w: WatchDetailData): Spec[] {
-  return specRows(w).filter(([, value]) => value !== null && value !== '')
+/**
+ * Every specification row in page order, in English, with null for a fact we do not have. The watch page shows only
+ * the filled rows (specs below, in the page's language); the compare table (B-6.9) uses all of them so the columns
+ * line up.
+ */
+export function specRows(w: WatchDetailData): Spec[] {
+  return specFacts(w).map(([name, value]) => [
+    en.specs[name],
+    value === null ? null : 'text' in value ? value.text : watchWord(en, value.word, value.args),
+  ])
+}
+
+function specs(w: WatchDetailData): [SpecName, SpecValue][] {
+  return specFacts(w).filter(
+    (row): row is [SpecName, SpecValue] => row[1] !== null && !('text' in row[1] && row[1].text === ''),
+  )
 }
 
 const usable = (n: number | null): n is number => n !== null && Number.isFinite(n) && n >= 0
@@ -95,31 +114,43 @@ function EstimateLine({ note }: { note: MarketNoteView }) {
   const low = usable(note.lowUsd)
   const high = usable(note.highUsd)
   if (!low && !high) return null
-  const day = formatDay(note.date)
   const sources = note.sources.filter(isWebLink)
   return (
     <p data-testid="estimate-line">
-      Estimate:{' '}
+      <WatchWords name="estimate" />{' '}
       {low && high ? (
         <>
-          <Money usd={note.lowUsd} /> to <Money usd={note.highUsd} />
+          <WatchWords name="estimateRange.lead" />
+          <Money usd={note.lowUsd} />
+          <WatchWords name="estimateRange.between" />
+          <Money usd={note.highUsd} />
+          <WatchWords name="estimateRange.tail" />
         </>
       ) : low ? (
         <>
-          from <Money usd={note.lowUsd} />
+          <WatchWords name="estimateFrom.lead" />
+          <Money usd={note.lowUsd} />
+          <WatchWords name="estimateFrom.tail" />
         </>
       ) : (
         <>
-          up to <Money usd={note.highUsd} />
+          <WatchWords name="estimateUpTo.lead" />
+          <Money usd={note.highUsd} />
+          <WatchWords name="estimateUpTo.tail" />
         </>
       )}
-      {note.scope === 'model' ? ` ${MODEL_SCOPE_LABEL}` : null} (based on {BASIS_WORDS[note.basis]}
-      {day ? `, ${day}` : null})
+      {note.scope === 'model' ? (
+        <>
+          {' '}
+          <LegalWords name="modelScopeLabel" />
+        </>
+      ) : null}{' '}
+      <EstimateBasis basis={note.basis} date={note.date} />
       {sources.map((url, n) => (
         <span key={`${n}-${url}`}>
           {' '}
           <a className="zi-link" href={url} target="_blank" rel="noopener noreferrer nofollow">
-            source {n + 1}
+            <WatchWords name="sourceNumber" args={[n + 1]} />
           </a>
         </span>
       ))}
@@ -164,20 +195,31 @@ export function WatchDetail({ page }: { page: WatchPage }) {
         </figure>
       ))}
 
-      {underRetail ? <p data-testid="under-retail">{underRetail}</p> : null}
+      {underRetail ? (
+        <p data-testid="under-retail">
+          <WatchWords name="underRetail" />
+        </p>
+      ) : null}
 
-      <section aria-label="Price">
+      <WatchSection name="priceSection">
         <CurrencySwitcher />
-        {market?.position ? <p data-testid="market-chip">{POSITION_WORDS[market.position]}</p> : null}
+        {market?.position ? (
+          <p data-testid="market-chip">
+            <WatchWords name={`position.${market.position}`} />
+          </p>
+        ) : null}
         {market ? <EstimateLine note={market} /> : null}
         {usable(watch.retailPriceUsd) ? (
           <p>
-            Retail price: <Money usd={watch.retailPriceUsd} /> ({RETAIL_PRICE_LABEL}, {retailDay ? `as of ${retailDay}` : UNDATED_PRICE})
+            <WatchWords name="retailPrice" /> <Money usd={watch.retailPriceUsd} /> (
+            <LegalWords name="retailPriceLabel" />
+            <WatchWords name="comma" />
+            {retailDay ? <WatchWords name="asOf" args={[retailDay]} /> : <LegalWords name="undatedPrice" />})
             {watch.retailSourceUrl && isWebLink(watch.retailSourceUrl) ? (
               <>
                 {' '}
                 <a className="zi-link" href={watch.retailSourceUrl} target="_blank" rel="noopener noreferrer nofollow">
-                  source
+                  <WatchWords name="source" />
                 </a>
               </>
             ) : null}
@@ -185,31 +227,39 @@ export function WatchDetail({ page }: { page: WatchPage }) {
         ) : null}
         <ValueChart points={page.valueHistory ?? []} />
         <LegalNotice />
-      </section>
+      </WatchSection>
 
       <EnquiryButtons watch={watch} />
       <SellButton watch={watch} />
       {stock ? (
         <p>
-          <a className="zi-link" href={stock}>See what {brand.name} has in store</a>
+          <a className="zi-link" href={stock}>
+            <WatchWords name="seeInStore" args={[brand.name]} />
+          </a>
         </p>
       ) : null}
 
-      <section aria-label="Details">
+      <WatchSection name="detailsSection">
         <dl className="zi:grid zi:gap-4 zi:sm:grid-cols-2">
-          {specs(watch).map(([label, value]) => (
-            <div key={label}>
-              <dt className="zi-text-muted">{label}</dt>
-              <dd className="zi:m-0">{value}</dd>
+          {specs(watch).map(([name, value]) => (
+            <div key={name}>
+              <dt className="zi-text-muted">
+                <WatchWords name={`specs.${name}`} />
+              </dt>
+              <dd className="zi:m-0">
+                {'text' in value ? value.text : <WatchWords name={value.word} args={value.args} />}
+              </dd>
             </div>
           ))}
         </dl>
         {watch.description ? <p>{watch.description}</p> : null}
-      </section>
+      </WatchSection>
 
       {otherVersions.length > 0 ? (
-        <section aria-label="Other versions of this model">
-          <h2>Other versions of this model</h2>
+        <WatchSection name="otherVersions">
+          <h2>
+            <WatchWords name="otherVersions" />
+          </h2>
           <ul>
             {otherVersions.map((v) => (
               <li key={v.handle}>
@@ -220,7 +270,7 @@ export function WatchDetail({ page }: { page: WatchPage }) {
               </li>
             ))}
           </ul>
-        </section>
+        </WatchSection>
       ) : null}
     </article>
   )

@@ -3,6 +3,9 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { useLanguage } from '@/components/ui/language'
+
+import { watchStrings } from './strings'
 
 // B-2.6 (PRD PUB-4): the detail sheet that opens over the brand page. It shows the watch page (WatchDetail, passed as
 // children and rendered on the server) and puts the watch's own address in the address bar, so the address can be
@@ -29,6 +32,7 @@ export function WatchSheet({
   onClose?: () => void
   children: ReactNode
 }) {
+  const t = watchStrings(useLanguage())
   const pushed = useRef(false)
   const closed = useRef(false)
   const dialog = useRef<HTMLDivElement>(null)
@@ -116,7 +120,7 @@ export function WatchSheet({
     <div ref={dialog} role="dialog" aria-modal="true" aria-label={title} onKeyDown={keepFocusInside}>
       {/* React 19 passes ref as a prop, and Button spreads its props onto the <button>, so the focus ref still lands. */}
       <Button ref={closeButton} variant="outline" onClick={() => close.current()}>
-        Close
+        {t.close}
       </Button>
       {children}
     </div>

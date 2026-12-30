@@ -1,6 +1,7 @@
 import type { ValuePoint } from '@/server/queries'
 
 import { ValueChartMarks } from './ValueChartMarks'
+import { WatchWords } from './WatchWords'
 
 // B-2.6 (PRD PUB-4): the value chart. It draws ONLY the stored yearly prices (value-history), one mark each: no line
 // between them, no area, no trend, nothing before the first year or after the last. A watch with none draws nothing.
@@ -33,7 +34,9 @@ export function ValueChart({ points }: { points: readonly ValuePoint[] }) {
   return (
     <figure>
       <ValueChartMarks marks={marks} box={BOX} />
-      <figcaption>Recorded yearly prices only; nothing is drawn between the years.</figcaption>
+      <figcaption>
+        <WatchWords name="chartCaption" />
+      </figcaption>
     </figure>
   )
 }
