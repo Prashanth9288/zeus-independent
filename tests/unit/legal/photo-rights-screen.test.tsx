@@ -5,10 +5,14 @@
 // shown as text, never as a link that opens it. The screen only reads: it has no button and no form.
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
-import { afterEach, describe, expect, it } from 'vitest'
+import type { ReactNode } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PhotoRightsView } from '@/components/admin/PhotoRights'
 import { NO_SOURCE, buildRightsReport, type RightsInput } from '@/server/legal/rights-report'
+
+// Payload's own page around the screen loads style files that only its bundler can read.
+vi.mock('@/components/admin/PayloadShell', () => ({ PayloadShell: ({ children }: { children: ReactNode }) => children }))
 
 afterEach(cleanup)
 
@@ -73,7 +77,7 @@ describe('PhotoRightsView', () => {
 describe('the screen', () => {
   it('is registered at /admin/photo-rights and calls requireScreen with catalogue:read', async () => {
     const { adminScreensB } = await import('@/admin-screens-b')
-    expect(adminScreensB.photoRights).toEqual({ Component: '/components/admin/PhotoRights#PhotoRights', path: '/photo-rights' })
+    expect(adminScreensB.photoRights).toEqual({ Component: '/components/admin/PhotoRights#PhotoRights', path: '/photo-rights', meta: { title: 'Photo rights' } })
     expect(readFileSync('src/components/admin/PhotoRights.tsx', 'utf8')).toMatch(/requireScreen\([^)]*'catalogue:read'\)/)
   })
 

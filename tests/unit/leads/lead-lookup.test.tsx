@@ -4,7 +4,7 @@
 // other signed-in role 403. The answer never carries a lead's name or contact.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { TypedUser } from 'payload'
-import type { ReactElement } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Role } from '@/access/roles'
@@ -13,6 +13,9 @@ import { LeadLookup } from '@/components/admin/LeadLookup'
 import { LeadLookupForm } from '@/components/admin/LeadLookupForm'
 import { enquiryUrl, sellUrl, takedownUrl } from '@/domain/whatsapp/links'
 import { leadCodeOf, listWatchPhotos, lookupLead, parseLeadCode } from '@/server/leads/lookup'
+
+// Payload's own page around the screen loads style files that only its bundler can read.
+vi.mock('@/components/admin/PayloadShell', () => ({ PayloadShell: ({ children }: { children: ReactNode }) => children }))
 
 // The route file imports the real config and getPayload; both are replaced by the fake below.
 let current: FakePayload
