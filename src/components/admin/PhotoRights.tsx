@@ -1,9 +1,10 @@
-import Link from 'next/link'
 import type { AdminViewServerProps } from 'payload'
 import type { ReactNode } from 'react'
 
 import { requireScreen } from '@/access/require-screen'
 import { loadRightsReport, type RightsReport } from '@/server/legal/rights-report'
+
+import { AdminFrame } from './AdminFrame'
 
 // B-3.5 (P3-03, rule R9): the photo-rights report at /admin/photo-rights, registered in src/admin-screens-b.ts. Staff
 // who may read the catalogue ('catalogue:read': owner, editor, sales) see it; the importer and a signed-out visitor do
@@ -97,12 +98,12 @@ export function PhotoRightsView({ report }: { report: RightsReport }) {
   )
 }
 
-export async function PhotoRights({ initPageResult }: AdminViewServerProps) {
+export async function PhotoRights(props: AdminViewServerProps) {
+  const { initPageResult } = props
   const user = initPageResult.req.user
   const access = requireScreen(user, 'catalogue:read')
   return (
-    <main style={{ padding: 'calc(var(--base) * 2) var(--gutter-h, calc(var(--base) * 2))', maxWidth: '96rem' }}>
-      <h1>Photo rights</h1>
+    <AdminFrame screen={props} access={access} title="Photo rights" maxWidth="96rem">
       {access === 'allowed' && user ? (
         <>
           <p>
@@ -113,17 +114,8 @@ export async function PhotoRights({ initPageResult }: AdminViewServerProps) {
           </p>
           <PhotoRightsView report={await loadRightsReport(initPageResult.req.payload, user)} />
         </>
-      ) : (
-        <>
-          <p>You do not have access to this screen.</p>
-          {access === 'signed-out' ? (
-            <p>
-              <Link href="/admin/login">Sign in</Link>
-            </p>
-          ) : null}
-        </>
-      )}
-    </main>
+      ) : null}
+    </AdminFrame>
   )
 }
 

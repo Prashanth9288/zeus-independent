@@ -4,7 +4,7 @@
 // `src` stays the photo's own address (the fallback, and what B-2.6's test pins); every current browser picks from srcSet.
 const WIDTHS = [480, 720, 960, 1440]
 
-/** How wide a photo is on screen: the whole width on a phone, at most the sheet's 42rem on a wider screen. */
+/** The widest a photo gets: the whole width on a phone, 42rem on a wider screen. A low screen shows it smaller (PhotoGallery). */
 export const PHOTO_SIZES = '(min-width: 42rem) 42rem, 100vw'
 /** The box kept for a photo before it arrives (the 4:5 shape of the brand cards); the photo fits inside it. */
 export const PHOTO_BOX = { width: 960, height: 1200 } as const
