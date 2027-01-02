@@ -58,7 +58,8 @@ export interface AlertStore {
   oldContacts(query: { createdBefore: string; unconfirmedBefore: string; limit: number }): Promise<AlertContact[]>
 }
 
-export type MailMessage = { to: string; subject: string; text: string; html: string }
+/** `headers`: extra mail headers (today only the one-click unsubscribe pair of the alert email, guide finding 71). */
+export type MailMessage = { to: string; subject: string; text: string; html: string; headers?: Record<string, string> }
 /** Sends one email; answers false when it was not sent. */
 export type Mailer = (message: MailMessage) => Promise<boolean>
 

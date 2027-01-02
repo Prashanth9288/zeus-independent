@@ -59,6 +59,13 @@ Left **empty or absent** on staging: `SHOPIFY_LIVE_WRITE_TOKEN`, `SHOPIFY_APP_PR
 `ZI_WHATSAPP_API` and the `WHATSAPP_*` names, `ZI_ALERTS`, `ZI_BACKUPS`, `ZI_DB_PUSH`, `PAYLOAD_DROP_DATABASE`,
 `PAYLOAD_FORCE_DRIZZLE_PUSH`, `DATABASE_URL_TEST`, `ZI_TEST_DB_NAME`, `ZI_PROXY_TRIAL`.
 
+The two consent forms (B-6.6 save-a-watch alerts, B-6.12 quote form; guide finding 72): `ZI_SAVE_ALERTS=on` and
+`ZI_QUOTE_FORM=on` open them on this password-protected staging site and on a computer, even while the consent wording
+is still the placeholder, so the owner and counsel can look at them. On the production build without the staging
+password the switch is ignored (the form and its route answer 404) until counsel's approved text replaces the
+placeholder in the feature's `consent.ts` with a new version name (AP-25, AP-40); the host's log says so once per start
+(`[consent] ZI_... is ignored`).
+
 ## Steps (all HELD until AP-23)
 
 Person B does them with the owner beside them; the owner enters every value. One operator at a time.

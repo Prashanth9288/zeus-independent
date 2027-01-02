@@ -197,7 +197,14 @@ export function payloadAlertStore(db: Db): AlertStore {
 export function payloadMailer(payload: Pick<Payload, 'sendEmail'>): Mailer {
   return async (message) => {
     try {
-      const result = (await payload.sendEmail({ to: message.to, subject: message.subject, text: message.text, html: message.html })) as unknown
+      // Headers go on only when the message has some (the alert email's one-click unsubscribe pair, finding 71).
+      const result = (await payload.sendEmail({
+        to: message.to,
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+        ...(message.headers ? { headers: message.headers } : {}),
+      })) as unknown
       // Only an id from the service counts: the console stand-in (no RESEND_API_KEY) answers nothing and sends nothing.
       const id = typeof result === 'object' && result !== null ? (result as { id?: unknown }).id : undefined
       return typeof id === 'string' && id !== ''

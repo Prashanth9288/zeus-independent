@@ -30,6 +30,25 @@ const one = (a: Address): string =>
 const list = (value: unknown): string[] =>
   value === undefined || value === null ? [] : (Array.isArray(value) ? value : [value]).map((a) => one(a as Address))
 
+// Extra mail headers (B-6.6, guide finding 71: the alert email's List-Unsubscribe pair). Resend takes them as an object in
+// the `headers` field of its send-email API. Only a plain object of text values gets through, with a name of letters,
+// digits and hyphens and a value without a line break, so a header can never be split or add a recipient; and the
+// headers that decide who gets the email or how it is built stay the adapter's own.
+const HEADER_NAME = /^[A-Za-z0-9-]+$/
+const OWN_HEADERS = new Set([
+  'from', 'to', 'cc', 'bcc', 'reply-to', 'sender', 'subject', 'date', 'message-id', 'mime-version', 'content-type', 'content-transfer-encoding',
+])
+function safeHeaders(value: unknown): Record<string, string> {
+  const kept: Record<string, string> = {}
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return kept
+  for (const [name, text] of Object.entries(value)) {
+    if (!HEADER_NAME.test(name) || OWN_HEADERS.has(name.toLowerCase())) continue
+    if (typeof text !== 'string' || /[\r\n]/.test(text)) continue
+    kept[name] = text
+  }
+  return kept
+}
+
 export const SEND_TIMEOUT_MS = 10_000
 
 // Resend's reason can name the recipient; the log keeps the reason and drops any address.
@@ -64,6 +83,8 @@ export function resendAdapter(settings: EmailSettings, send: typeof fetch = fetc
       if (cc.length) body.cc = cc
       if (bcc.length) body.bcc = bcc
       if (replyTo.length) body.reply_to = replyTo
+      const headers = safeHeaders(message.headers)
+      if (Object.keys(headers).length) body.headers = headers
 
       const fail = (msg: string) => {
         payload.logger.error({ msg })

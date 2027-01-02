@@ -8,6 +8,17 @@ const escape = (text: string): string =>
 const link = (url: string, label: string) => `<a href="${escape(url)}">${escape(label)}</a>`
 const SIGNATURE = 'Zeus Independent'
 
+// B-6.6 (guide finding 71), RFC 2369 and RFC 8058: a recurring email names its own unsubscribe address in a header, so a
+// mail program can show an Unsubscribe button and send the one-click POST (the unsubscribe route takes it: no login,
+// no cookie). Only a plain https address goes in: it sits between angle brackets in the header, so anything that
+// could end or split it (brackets, spaces, quotes, line breaks) keeps the headers out, and the link in the email body
+// still works.
+const HEADER_SAFE_URL = /^https:\/\/[^\s<>"']+$/
+const oneClickUnsubscribe = (unsubscribeUrl: string): Pick<MailMessage, 'headers'> =>
+  HEADER_SAFE_URL.test(unsubscribeUrl)
+    ? { headers: { 'List-Unsubscribe': `<${unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
+    : {}
+
 export function confirmationEmail({
   to,
   watchName,
@@ -39,6 +50,7 @@ export function confirmationEmail({
   }
 }
 
+/** The recurring email: it carries the one-click unsubscribe headers (the one-time confirmation email does not). */
 export function alertEmail({
   to,
   watchName,
@@ -69,5 +81,6 @@ export function alertEmail({
       `<p>You get this email because you asked to be told when this note changes. ${link(unsubscribeUrl, 'Unsubscribe')}.</p>`,
       `<p>${SIGNATURE}</p>`,
     ].join('\n'),
+    ...oneClickUnsubscribe(unsubscribeUrl),
   }
 }

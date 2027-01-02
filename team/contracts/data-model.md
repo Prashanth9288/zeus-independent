@@ -241,7 +241,9 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
   Written only by the save-and-alert code (`src/server/alerts/`); through the API nobody creates or edits a row; the
   owner and sales read it; only the owner deletes one by hand. The audit log records only that `email` or a link
   value changed, never the value.
-- **The form and its route** (`POST /api/save-alert`, closed with 404 until `ZI_SAVE_ALERTS=on`, AP-40): exactly
+- **The form and its route** (`POST /api/save-alert`, closed with 404 until `ZI_SAVE_ALERTS=on`, AP-40, and on the
+  production build also while the consent wording is still the placeholder, `src/lib/consent-guard.ts`; the staging
+  site, this computer and the tests can still open it): exactly
   `{ email, consent: true, watch }` (the watch's handle; a live watch only). It refuses a post without consent, any
   other field, a body over 1 KB, another website, and a flood (3 stored requests per visitor in 10 minutes, 60 for
   everybody in an hour, 20 posts of any kind per visitor in 10 minutes, and 3 confirmation emails a day per address
@@ -256,7 +258,9 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
   Confirming records the newest note's range, so the first alert is for the next change; a confirmation link older
   than 7 days answers 410. Unsubscribing deletes the row at once and works even while the feature is off; a link that
   matches no row says so. Link clicks are limited per link (10 in 10 minutes) and per connection (300). The daily
-  check stores a new `tokenHash` before sending when `PAYLOAD_SECRET` has changed, so new links always work.
+  check stores a new `tokenHash` before sending when `PAYLOAD_SECRET` has changed, so new links always work. The
+  unsubscribe route also takes a mail program's one-click POST (RFC 8058) and every alert email names it in the
+  `List-Unsubscribe` and `List-Unsubscribe-Post` headers (the confirmation email has none).
 - **The daily alert check** (`src/server/alerts/sweep.ts`, a dry run unless `--apply`, at most 200 emails a run by
   default, `ZI_ALERT_SWEEP_MAX` up to 1000): a confirmed contact whose watch is live gets one email when the watch's
   newest note (latest `date`, then latest made) has a range other than `lastLowUsd`/`lastHighUsd`; a first range
