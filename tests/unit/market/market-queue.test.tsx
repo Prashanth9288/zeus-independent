@@ -6,13 +6,17 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { cleanup, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import type { ReactNode } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { requireScreen } from '@/access/require-screen'
 import { adminScreensB } from '@/admin-screens-b'
 import { MarketQueueView } from '@/components/admin/MarketQueue'
 import { DAILY_QUOTA, type LookupRow } from '@/server/market/schedule'
 import { buildQueueView, type QueueViewInput } from '@/server/market/queue-view'
+
+// Payload's own page around the screen loads style files that only its bundler can read.
+vi.mock('@/components/admin/PayloadShell', () => ({ PayloadShell: ({ children }: { children: ReactNode }) => children }))
 
 afterEach(cleanup)
 
@@ -229,7 +233,7 @@ describe('MarketQueueView', () => {
 
 describe('who sees the market queue screen', () => {
   it('is registered at /admin/market-queue', () => {
-    expect(adminScreensB.marketQueue).toEqual({ Component: '/components/admin/MarketQueue#MarketQueue', path: '/market-queue' })
+    expect(adminScreensB.marketQueue).toEqual({ Component: '/components/admin/MarketQueue#MarketQueue', path: '/market-queue', meta: { title: 'Market-note queue' } })
   })
 
   it.each([

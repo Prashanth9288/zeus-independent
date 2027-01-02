@@ -6,6 +6,8 @@ import { can } from '@/access/roles'
 import { requireScreen } from '@/access/require-screen'
 import { loadQueueView, type QueueView } from '@/server/market/queue-view'
 
+import { AdminFrame } from './AdminFrame'
+
 // B-5.3 (PRD ADM-5): the market-note queue at /admin/market-queue, registered in src/admin-screens-b.ts. Staff who may
 // read the catalogue ('catalogue:read': owner, editor, sales) see it; the importer and a signed-out visitor do not.
 // A note is corrected in its own edit form (/admin/collections/market-notes/<id>), where the note's checks run
@@ -134,12 +136,12 @@ export function MarketQueueView({ view, canCorrect }: { view: QueueView; canCorr
   )
 }
 
-export async function MarketQueue({ initPageResult }: AdminViewServerProps) {
+export async function MarketQueue(props: AdminViewServerProps) {
+  const { initPageResult } = props
   const user = initPageResult.req.user
   const access = requireScreen(user, 'catalogue:read')
   return (
-    <main style={{ padding: 'calc(var(--base) * 2) var(--gutter-h, calc(var(--base) * 2))', maxWidth: '72rem' }}>
-      <h1>Market-note queue</h1>
+    <AdminFrame screen={props} access={access} title="Market-note queue">
       {access === 'allowed' && user ? (
         <>
           <p>
@@ -152,17 +154,8 @@ export async function MarketQueue({ initPageResult }: AdminViewServerProps) {
             canCorrect={can(user.role, 'catalogue:write')}
           />
         </>
-      ) : (
-        <>
-          <p>You do not have access to this screen.</p>
-          {access === 'signed-out' ? (
-            <p>
-              <Link href="/admin/login">Sign in</Link>
-            </p>
-          ) : null}
-        </>
-      )}
-    </main>
+      ) : null}
+    </AdminFrame>
   )
 }
 

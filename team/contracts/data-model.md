@@ -307,12 +307,26 @@ their own list:
 | `src/admin-screens-a.ts` | A | `adminScreensA: readonly AdminScreenA[]`, each `{ name, path, component }` (A-1.3, pages-and-photos.md) | Person A's custom admin screens (empty at first); `admin-screens.ts` keys them by `name` |
 | `src/admin-screens-b.ts` | B | `adminScreensB: Record<string, AdminViewConfig>` | Person B's custom admin screens |
 | `src/admin-screens.ts` | B | `adminScreens` | both joined; a name in both lists stops the app |
-| `src/plugins/index.ts` | B | `plugins: Plugin[]` | B-1.7 (audit log) and B-2.3 (cache purge) add to it |
+| `src/plugins/index.ts` | B | `plugins: Plugin[]` | B-1.7 (audit log), B-2.3 (cache purge) and the admin menu (B-1.3 follow-up) add to it |
 
 **Every custom admin screen checks who is signed in.** Payload does not send a signed-out visitor to the login page on
 a custom screen, so each screen's component calls `requireScreen(` (the helper arrives with the first screen, B-2.12)
 and refuses anyone without the screen's action. `tests/unit/admin-screens.test.ts` fails for a screen in either list
 whose component file does not.
+
+**Every custom admin screen has a menu link and stands inside Payload's page** (B-1.3 follow-up, 30 Dec 2026). Payload
+gives a custom screen neither. A new screen, in either list, needs three things:
+
+1. `meta: { title }` in its entry: the name in the browser's tab and in the menu. Person A's shape (`{ name, path, component }`)
+   has no place for it yet; without it the menu shows the entry's name. Agree the field with Person A's first screen.
+2. A line in `MENU` in `src/components/admin/AdminMenu.tsx` with the same action the screen passes to `requireScreen(`.
+   `tests/unit/admin-menu.test.tsx` fails if the line is missing or the actions differ. Only `twoFactorSignIn` has none.
+3. `<AdminFrame screen={props} access={access} title="...">` around what it draws (`src/components/admin/AdminFrame.tsx`).
+   It adds the sidebar, the title and the refusal. The children are drawn only for `allowed`, but the screen still
+   checks `access` itself before it reads data.
+
+The menu is added by `src/plugins/admin-menu.ts`, because `payload.config.ts` is frozen. It hides links; it protects
+nothing.
 
 The Activate brand button is wired on `brands` by its path only:
 `/components/admin/ActivateBrandButton#ActivateBrandButton` (Person A's file, a named export). Since issue #32 it is the first

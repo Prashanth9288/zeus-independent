@@ -1,9 +1,10 @@
-import Link from 'next/link'
 import type { AdminViewServerProps } from 'payload'
 import type { ReactNode } from 'react'
 
 import { requireScreen } from '@/access/require-screen'
 import { loadStaleReport, type StaleReport as Report } from '@/server/monitoring/stale-report'
+
+import { AdminFrame } from './AdminFrame'
 
 // B-5.4 (PRD ADM-8): the stale-data report at /admin/stale-data, registered in src/admin-screens-b.ts. Staff who may
 // read the catalogue ('catalogue:read': owner, editor, sales) see it; the importer and a signed-out visitor do not.
@@ -74,12 +75,12 @@ export function StaleReportView({ report }: { report: Report }) {
   )
 }
 
-export async function StaleReport({ initPageResult }: AdminViewServerProps) {
+export async function StaleReport(props: AdminViewServerProps) {
+  const { initPageResult } = props
   const user = initPageResult.req.user
   const access = requireScreen(user, 'catalogue:read')
   return (
-    <main style={{ padding: 'calc(var(--base) * 2) var(--gutter-h, calc(var(--base) * 2))', maxWidth: '72rem' }}>
-      <h1>Stale data</h1>
+    <AdminFrame screen={props} access={access} title="Stale data">
       {access === 'allowed' && user ? (
         <>
           <p>
@@ -89,17 +90,8 @@ export async function StaleReport({ initPageResult }: AdminViewServerProps) {
           </p>
           <StaleReportView report={await loadStaleReport(initPageResult.req.payload, user, new Date().toISOString().slice(0, 10))} />
         </>
-      ) : (
-        <>
-          <p>You do not have access to this screen.</p>
-          {access === 'signed-out' ? (
-            <p>
-              <Link href="/admin/login">Sign in</Link>
-            </p>
-          ) : null}
-        </>
-      )}
-    </main>
+      ) : null}
+    </AdminFrame>
   )
 }
 
