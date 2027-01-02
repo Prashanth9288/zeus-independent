@@ -69,8 +69,8 @@ FAQ question: Which countries do you deliver to?
 
 The owner adds the facts only the owner has before sending: the business entity and its GST registration, where the
 watches are held before a sale (in India or abroad), and which bank account and escrow service are in mind. These
-questions add to T1–T7 of the legal and tax review pack (`ops/legal/review-pack.md`, pull request #101, not yet
-merged); T2 there (FEMA: how payment from abroad must be received) is the closest.
+questions add to T1–T7 of the legal and tax review pack (`ops/legal/review-pack.md`, pull request #101, merged on
+28 Dec 2026); T2 there (FEMA: how payment from abroad must be received) is the closest.
 
 | # | Question | Draft sentence it affects |
 |---|---|---|

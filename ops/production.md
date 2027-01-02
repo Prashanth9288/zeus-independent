@@ -73,14 +73,16 @@ If the owner already moved to a paid database under AP-10, write that here with 
 move: one operator, the owner present (AP-6), dry run first. **The step-by-step for moving the data is not written
 yet:** it depends on the plan the owner chooses (upgrading the database that exists, or a new one), and it is written
 and tried on a test copy before the AP-6 session. Either way the production database gets every committed
-migration it has not had yet. Where the real (Render) database stood on 27 Dec 2026
-(`team/evidence/B/2026-12-27_AP-6_render-migrations.md`):
+migration it has not had yet. Where the real (Render) database stood after its last AP-6 session, on 29 Dec 2026
+(`team/evidence/B/2026-12-27_AP-6_render-migrations.md` and
+`team/evidence/B/2026-12-29_AP-6_alert-contacts-migration.md`):
 
 | Migration | Package | On the real database |
 |---|---|---|
 | `20261216_161516_initial`, `20261217_031824_two_factor` | B-1.9, B-2.5 | applied |
 | `20261223_080932_leads_quote`, `20261224_063810_link_checks`, `20261224_120029_lookup_log` | B-6.12, B-5.4, B-5.2 | applied 27 Dec 2026 |
-| `20261226_065340_alert_contacts` | B-6.6 | **not yet**: due before this code is deployed anywhere against that database (AP-6) |
+| `20261226_065340_alert_contacts` | B-6.6 | applied 29 Dec 2026 (pull request 149) |
+| `20261229_100000_import_run_rejected` | B-5.6 | **not yet**: the owner decided on 29 Dec 2026 that it goes with the next real load, after a backup, a dry run and a separate yes on that day (`team/evidence/B/2026-12-29_owner-answers.md`) |
 
 ## The exchange-rate job first
 

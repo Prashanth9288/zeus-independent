@@ -17,4 +17,4 @@ The shared example files of contract C6 live in `tests/vectors/` (one writer eac
 `image-link.json` by A (A-1.5); the TypeScript and Python tests both read them.
 
 This README belongs to Person B (it sits in B's `team/contracts/` folder, see `team/OWNERSHIP.md`); the five contract
-files above do not exist yet and are created by the packages named in the last column.
+files above all exist, each created by the package named in the last column.

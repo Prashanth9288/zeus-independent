@@ -25,7 +25,7 @@ First version: B-1.4 (stand-ins), 2026-12-13. Every signature here is pinned by 
 export const ZI_EVENTS = ['zi_view_brand', 'zi_open_watch', 'zi_enquiry', 'zi_sell', 'zi_currency_change'] as const
 export type ZiEvent = (typeof ZI_EVENTS)[number]
 export type TrackProps = { brand?: string; watch?: string; country?: string; currency?: string }
-export function track(event: ZiEvent, props?: TrackProps): void // stand-in: does nothing; B-2.1 sends GA4 events
+export function track(event: ZiEvent, props?: TrackProps): void // B-2.1: sends a GA4 event when NEXT_PUBLIC_GA4_MEASUREMENT_ID is a valid ID, else does nothing
 ```
 
 `track()` is called only from client components or event handlers, never during a server render.
@@ -83,7 +83,7 @@ every event, and B-2.2 stores the country and the page from the server request w
 | `@/features/compare` | `Compare`, `MAX_COMPARE` (3) | `{ watches: WatchPage[] }` | Person A's compare route (`src/app/(frontend)/compare/page.tsx`, asked of Person A by issue), with `getCompareWatches(parseComparePicks(searchParams.w))`. B-6.9: a server-rendered table of specs side by side (one column per watch, linked to its page; first photo with `PhotoCredit`; "Not stated" where a watch lacks a spec; a remove link per column). The first three only; more are left out with a note. No price, estimate, market chip or "under retail" line. On the page, the address decides what the browser's choice holds |
 | `@/features/compare` | `CompareToggle` (client) | `{ watch: { brandHandle: string; handle: string; title: string } }` (a `WatchCard` fits) | Person A's brand cards; the watch page. B-6.9: a native button with `aria-pressed`; the choice is kept in this browser only (localStorage `zi-compare`, never sent anywhere); a fourth watch is refused and a `role="status"` line says why |
 | `@/features/compare` | `CompareTray` (client) | none | Person A's brand page, once. B-6.9: "n of 3 watches chosen", a link to the compare page and a clear button; draws nothing while nothing is chosen |
-| `@/features/compare` | `parseComparePicks(value)`, `compareHref(picks)`, `COMPARE_PATH`, type `ComparePick` | `ComparePick = { brandHandle: string; handle: string }` | The compare route. B-6.9 (`src/domain/rules/compare.ts`): the address value is `?w=brand/handle,brand/handle`; parsing keeps valid handles only, each once, reads at most 400 characters and 5 candidates; `COMPARE_PATH` is `/compare` until `comparePath()` exists in `src/lib/seo/paths.ts` |
+| `@/features/compare` | `parseComparePicks(value)`, `compareHref(picks)`, `COMPARE_PATH`, type `ComparePick` | `ComparePick = { brandHandle: string; handle: string }` | The compare route. B-6.9 (`src/domain/rules/compare.ts`): the address value is `?w=brand/handle,brand/handle`; parsing keeps valid handles only, each once, reads at most 400 characters and 5 candidates; `COMPARE_PATH` is `/compare`, the value `comparePath()` in `src/lib/seo/paths.ts` returns |
 | `@/features/instagram-feed` | `InstagramFeed` | none | Person A's hub and brand pages, below the first view. B-2.7: the server HTML is a heading, the @zeuskickshyd link and reserved space; Instagram's profile embed (`https://www.instagram.com/zeuskickshyd/embed`, sandboxed iframe) loads only when the block comes within 200px of the screen. B-2.4's policy names no `frame-src`, so the embed needs no exception |
 
 ### Security headers (`src/lib/security-headers.ts`)
@@ -108,8 +108,10 @@ In production a page answers only a request that carries a valid Shopify App Pro
 (`verifyAppProxySignature(rawQuery, { current, previous }, nowS)` in `src/server/security/app-proxy-signature.ts`,
 Shopify's published steps, a 90-second timestamp window); anything else gets 403 with noindex and no caching, and a
 missing secret gets 500. `/admin` and `/api` keep their own rules, except that a request that came through the App
-Proxy (it carries `path_prefix` or `signature`) to `/admin` or a private `/api` route gets 403; `/api/enquiry-click`
-and `/api/health` are public. `ZI_PAGE_GUARD=password` (staging) asks for the shared password instead (the browser's
+Proxy (it carries `path_prefix` or `signature`) to `/admin` or a private `/api` route gets 403; six `/api` routes are public (`PUBLIC_API` in `src/server/security/page-guard.ts`): `/api/enquiry-click`,
+`/api/health`, `/api/quote-lead`, `/api/save-alert`, `/api/save-alert/confirm` and `/api/save-alert/unsubscribe`. The
+three form routes answer 404 while their switch (`ZI_QUOTE_FORM`, `ZI_SAVE_ALERTS`) is off; the unsubscribe route
+always answers, so an address can always be removed. `ZI_PAGE_GUARD=password` (staging) asks for the shared password instead (the browser's
 own password box; ten wrong tries a minute from one address or a hundred from all, then a wait); since B-2.9 it
 covers `/admin` and the private `/api` routes too, so only the public routes and the built files answer without it. On this computer
 it is off only with `ZI_PAGE_GUARD=off`; anything else means the signature. `SHOPIFY_APP_PROXY_SHOP`, when set, pins
@@ -172,8 +174,8 @@ export function getSitemapEntries(): Promise<SitemapEntries>
 ```
 
 `Photo = { url, alt, credit, sourceUrl, position, fillFrame }`; a photo taken down (`removed_on_request`) is never
-returned. `Photo.credit` and `Photo.sourceUrl` are provisional until A-1.3 and A-1.7 publish the Images fields; if
-their names differ, this shape follows them before Person A relies on it. `PhotoCredit` links the source only when it
+returned. `Photo.credit` and `Photo.sourceUrl` are the `credit` and `sourceUrl` fields of the `images` table
+(`src/collections/Images.ts`, Person A's); if those names ever change, this shape follows them first. `PhotoCredit` links the source only when it
 passes `isWebLink` (`src/domain/rules/web-link.ts`); otherwise it shows the credit without a link. `Audience = 'men' | 'ladies' | 'unisex' | 'unspecified'`; `ProductionStatus = 'in_production' |
 'discontinued' | 'unique_or_commission' | 'not_confirmed'`; `EditionType = 'regular' | 'limited' | 'unique' |
 'discontinued' | 'unknown'`.

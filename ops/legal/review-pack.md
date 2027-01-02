@@ -90,7 +90,7 @@ wording (AP-25, AP-40). Today each box shows a clearly marked placeholder, quote
 record keeps the version name of the wording the visitor saw.
 
 - Quote form (B-6.12, `src/features/quote-form/consent.ts`, version `placeholder-v0`): "PLACEHOLDER, awaiting counsel (AP-25, AP-40): I agree that Zeus Independent may keep my name, country, WhatsApp number and email to answer this quote request and contact me about it."
-- Save-and-alert form (B-6.6, pull request #93, not yet merged; `src/features/save-alerts/consent.ts`, version `placeholder-v0`): "PLACEHOLDER, awaiting counsel (AP-25, AP-40): I agree that Zeus Independent may keep my email to tell me when the market note for this watch changes. Every email has a link to stop and delete my address."
+- Save-and-alert form (B-6.6, pull request #93, merged on 28 Dec 2026; `src/features/save-alerts/consent.ts`, version `placeholder-v0`): "PLACEHOLDER, awaiting counsel (AP-25, AP-40): I agree that Zeus Independent may keep my email to tell me when the market note for this watch changes. Every email has a link to stop and delete my address."
 
 The two emails of the alert form (the confirmation and the alert) are in `src/server/alerts/emails.ts` (PR #93). They
 contain no price and carry an unsubscribe link.

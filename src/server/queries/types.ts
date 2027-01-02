@@ -7,7 +7,7 @@ export type ProductionStatus = 'in_production' | 'discontinued' | 'unique_or_com
 export type Audience = 'men' | 'ladies' | 'unisex' | 'unspecified'
 
 // A photo the page may show. A photo taken down (permission removed_on_request) is never returned.
-// credit and sourceUrl are provisional until A-1.3 and A-1.7 publish the Images fields.
+// credit and sourceUrl are the Images fields of the same names (src/collections/Images.ts).
 export type Photo = {
   url: string
   alt: string

@@ -78,7 +78,7 @@ export const formatComparePicks = (list: readonly ComparePick[]): string =>
     .map((p) => `${p.brandHandle}/${p.handle}`)
     .join(',')
 
-/** Where the compare page lives until Person A's paths.ts has comparePath() (issue "[for A] route: /compare"). */
+/** Where the compare page lives: the same value as comparePath() in src/lib/seo/paths.ts. */
 export const COMPARE_PATH = '/compare'
 
 /**

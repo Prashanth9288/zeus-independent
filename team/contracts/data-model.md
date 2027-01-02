@@ -102,6 +102,49 @@ Nobody signed in reads any of them through the API; the public pages read throug
 
 Brands and watches cannot be duplicated (`disableDuplicate: true`): a copy would carry the owner's evidence groups.
 
+## Users and roles (ADM-7, B-2.5)
+
+One table for people, `users` (`src/collections/Users.ts`). Its fields beyond Payload's own:
+
+| Field | What it holds | Who may set it |
+|---|---|---|
+| `role` | `owner`, `editor`, `sales` or `system`; required | the owner only |
+| `apiKey` | only the `system` account (the importer) may have one; at least 32 characters; never shown back | the owner only |
+| `twoFactorEnabled` | whether the person finished two-factor set-up | nobody through the API or the admin form; only the two-factor screens change it |
+| `twoFactorSecret`, `twoFactorPendingSecret`, `twoFactorLastStep`, `twoFactorRecoveryCodes` | hidden: the encrypted key, the key still being set up, the step of the last accepted code (so a code cannot be used twice), the recovery-code hashes | nobody through the API; only `src/auth/two-factor/` writes them |
+
+What each role may do is the one table in `src/access/roles.ts`. Anything not listed there is refused, including a
+missing or misspelled role.
+
+| Role | Actions |
+|---|---|
+| `owner` | all eight: `catalogue:read`, `catalogue:write`, `brand-flags:write`, `users:manage`, `lead:lookup`, `admin:login`, `rates:write`, `sources:write` |
+| `editor` | `catalogue:read`, `catalogue:write`, `admin:login`, `sources:write` |
+| `sales` | `catalogue:read`, `lead:lookup`, `admin:login` |
+| `system` (the importer) | `catalogue:read`, `catalogue:write`, `rates:write`; never signs in as a person and never changes flags |
+
+There must always be at least one owner. Only the owner creates, deletes or unlocks a person, or changes a role or an
+API key. Everyone else edits only their own account, never their role. Whether two-factor is required at sign-in is the
+owner's switch `ZI_TWO_FACTOR=on`.
+
+## Brand policy lists (contract C3)
+
+`src/domain/rules/brand-policy.json` is the one file that holds the owner's brand lists. The TypeScript rules
+(`src/domain/rules/brand-policy.ts`) and the Python importers both read it, so they cannot disagree. Every list holds
+brand handles.
+
+| Key | Rule | Effect |
+|---|---|---|
+| `excluded`, `notZiBrand` | R5, R3 | never imported and never shown (`isBlockedBrand`) |
+| `neverUnderRetail` | model guard, AP-7 | the brand can never carry the "under retail" flag (`canBeUnderRetail`) |
+| `neverAdvertised` | R2, R3 | `adsExcluded` is always true (`resolveAdsExcluded`) |
+| `noStockLink` | R3 | `inStoreCollectionId` is refused: no link to a stock collection (`mayHaveStockLink`) |
+
+A brand that is in any list, or in the wording-pending list in `brand-policy.ts` (`chopard`, `franck-muller`: AP-7,
+sold in India outside Ethos, no "under retail" wording until the owner words it), is a policy handle
+(`isPolicyHandle`): it is never renamed, because a rename would slip past the rule. The wording-pending list stays in
+the `.ts` file, not in the JSON file, because contract C3 lets B-1.2 add only `noStockLink` to the JSON file.
+
 ## Save-time rules for brands and watches (B-1.6)
 
 The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/enforce-brand-rules.ts`,
@@ -176,8 +219,8 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
 - **`blocked`** means the site said no (its robots.txt, 401, 403, 429 or a human check), or its robots.txt could not
   be read; after a refusal the run asks nothing more of that site. A blocked address is not asked again the same day. **`broken`** means it answered with another error, did
   not answer, or is not an address the check may ask (a photo off this shop's Shopify Files, words, a private host).
-- Its own migration (`20261224_063810_link_checks`) reaches the real database only in the AP-6 session at the start of
-  B-5.7.
+- Its own migration (`20261224_063810_link_checks`) was applied to the real database on 27 Dec 2026
+  (`team/evidence/B/2026-12-27_AP-6_render-migrations.md`).
 
 ## Market lookups (B-5.2, PRD PIPE-4)
 
@@ -228,8 +271,8 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
   (no document gives a number; a ruling), `RETAIL_REFRESH_DAYS` 60 (R7), `EXHAUSTED_AFTER_EMPTY_RUNS` 2,
   `EXHAUSTED_SKIP_DAYS` 7, all in `src/server/market/schedule.ts`. The day is the UTC calendar day.
 - **Not yet:** the daily workflow `.github/workflows/market-daily.yml` (AP-34, AP-14), its row in `ops/schedules.md`
-  (B-3.3). The migration `20261224_120029_lookup_log` reaches the real database only in the AP-6 session at the
-  start of B-5.7.
+  (B-3.3). The migration `20261224_120029_lookup_log` was applied to the real database on 27 Dec 2026 (same evidence
+  as above).
 
 ## Saved watches and alerts (B-6.6, PRD PUB-15)
 
@@ -267,8 +310,9 @@ The rules are the pure functions in `src/domain/rules/`; the hooks (`src/hooks/e
   deleted, and a request never confirmed after 7 days; a dry run unless `--apply`, at most 50 a run by default
   (`ZI_ALERT_RETENTION_MAX` up to 200), counts only in the log, off until `ZI_ALERT_RETENTION=on`.
 - **Not yet:** the approved consent wording (AP-25, AP-40; the text is a marked placeholder, version `placeholder-v0`),
-  the retention period and both schedule rows in `ops/schedules.md` (B-3.3), and the migration on the real database
-  (AP-6).
+  the retention period and both schedule rows in `ops/schedules.md` (B-3.3). The migration
+  `20261226_065340_alert_contacts` was applied to the real database on 29 Dec 2026
+  (`team/evidence/B/2026-12-29_AP-6_alert-contacts-migration.md`).
 
 ## Migrations and the schema freeze (B-1.9)
 
@@ -278,6 +322,10 @@ branch (guide 4.5): a field or table change in either registry goes in with its 
 and Person A asks for one with an issue `[for B] ...`. A migration is never edited or deleted. A development database
 gets its tables with `pnpm payload migrate` (never `migrate:fresh` or `migrate:reset`); the app never creates them
 itself.
+
+Seven migrations exist. Six are on the real (Render) database (27 and 29 Dec 2026; `ops/production.md` lists them).
+`20261229_100000_import_run_rejected` (B-5.6, the value `rejected` of an import run's status) is not: the owner decided on
+29 Dec 2026 that it goes with the next real load, after a backup, a dry run and a separate yes on that day.
 
 ## Document locking (settles the go-live question about lock records)
 
