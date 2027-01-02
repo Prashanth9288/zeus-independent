@@ -4,6 +4,7 @@ import type { AdminViewServerProps } from 'payload'
 import { requireScreen } from '@/access/require-screen'
 import { can } from '@/access/roles'
 
+import { AdminFrame } from './AdminFrame'
 import { OwnerResetForm, SignInForm, TwoFactorSetup } from './TwoFactorForms'
 
 // B-2.5 (decision D4): the two-factor screens, registered in src/admin-screens-b.ts.
@@ -14,33 +15,21 @@ import { OwnerResetForm, SignInForm, TwoFactorSetup } from './TwoFactorForms'
 
 const page = { padding: 'calc(var(--base) * 2) var(--gutter-h, calc(var(--base) * 2))', maxWidth: '48rem' } as const
 
-export async function TwoFactor({ initPageResult }: AdminViewServerProps) {
+export async function TwoFactor(props: AdminViewServerProps) {
+  const { initPageResult } = props
   const user = initPageResult.req.user
   const access = requireScreen(user, 'admin:login')
-  if (access !== 'allowed' || !user) {
-    return (
-      <main style={page}>
-        <h1>Two-factor login</h1>
-        <p>You do not have access to this screen.</p>
-        {access === 'signed-out' ? (
-          <p>
-            <Link href="/admin/sign-in">Sign in</Link>
-          </p>
-        ) : null}
-      </main>
-    )
-  }
-  const record = await initPageResult.req.payload.findByID({ collection: 'users', id: user.id, depth: 0 })
+  const allowed = access === 'allowed' && user
+  const record = allowed ? await initPageResult.req.payload.findByID({ collection: 'users', id: user.id, depth: 0 }) : null
   return (
-    <main style={page}>
-      <h1>Two-factor login</h1>
+    <AdminFrame screen={props} access={access} title="Two-factor login" maxWidth="48rem" signInPath="/admin/sign-in">
       <p>
         With two-factor login, signing in needs the 6-digit code from an authenticator app on your phone as well as your
         password.
       </p>
-      <TwoFactorSetup enabled={record.twoFactorEnabled === true} />
-      {can(user.role, 'users:manage') ? <OwnerResetForm /> : null}
-    </main>
+      <TwoFactorSetup enabled={record?.twoFactorEnabled === true} />
+      {can(user?.role, 'users:manage') ? <OwnerResetForm /> : null}
+    </AdminFrame>
   )
 }
 
