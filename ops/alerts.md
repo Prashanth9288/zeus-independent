@@ -1,6 +1,35 @@
 # Logs and alerts (B-3.4)
 
-Owner of this file: Person B. Code: `src/server/monitoring/`. Tests: `tests/unit/monitoring.test.ts`.
+Owner of this file: Person B. Code: `src/server/monitoring/` (the daily run: `daily.ts`, `readers.ts`) and
+`src/app/api/cron/monitoring/` (the route). Tests: `tests/unit/monitoring.test.ts`, `monitoring-readers.test.ts`,
+`monitoring-daily.test.ts`, `cron-monitoring-route.test.ts`; database test `tests/integration/monitoring-readers.int.test.ts`.
+
+## The daily run (built 2 January 2027, not scheduled)
+
+`GET /api/cron/monitoring` is the address the host's scheduler calls once a day. It follows `GET /api/cron/fx` (B-3.3):
+
+- **Who may call it:** only a request with `Authorization: Bearer <CRON_SECRET>` (Vercel's cron sends it). Anyone else
+  gets `403 {"status":"refused"}` and nothing runs; the database is not even opened. While `CRON_SECRET` is empty or
+  shorter than 16 characters, everyone is refused (one line in the host's log says so, once).
+- **What it does:** `runDailyMonitoring(process.env, { payload })` builds the checks of the table below from the real
+  readers and runs them (`runChecks`), sending every alert through the channel of the next section.
+- **What it answers:** counts only, never an alert text, a setting or an error text, and never cached (`Cache-Control:
+  no-store`). `200 {"status":"ok","checks":N,"alerts":N,"failedChecks":0}`; `502 {"status":"checks-failed",...}` when a
+  check could not run (its own critical alert was sent); `500 {"status":"failed"}` when the run could not start at all
+  (for example the database was unreachable). The host's log gets only the error's code.
+- **Readers** (`src/server/monitoring/readers.ts`): `listShownPhotos` reads the photos table 500 rows at a time and keeps a
+  photo only when the pages may show it: permission `public_credited` or `cleared`, a credit line and a source link
+  (rule R9), and its watch and the watch's brand are active. `countEnquiryClicks` counts the leads of the kind
+  `enquiry` from yesterday 00:00 UTC up to, not including, today 00:00 UTC; a sell click or a quote request never counts.
+- **A setting that cannot be read never stops the run:** a `ZI_CLICK_BASELINE_PER_DAY` that is not a positive number gives
+  ONE critical alert `monitoring-settings` naming it (never its value), the click check is left out for that run and the
+  photo check still runs; a bad `ZI_SHOP_FILES_PREFIX` gives the same kind of alert and the photo check runs without the
+  folder limit.
+- **Known limit:** the photo check asks the addresses in the same order every day and stops asking new ones after 120
+  seconds. On a very long catalogue the same first addresses would be asked every day; rotate the start when the
+  catalogue grows (open, not needed yet).
+- **Not switched on:** there is no entry in `vercel.json`. The route does nothing until the owner's yes (AP-28) and the
+  entry; see "Held" below.
 
 ## What is checked
 
@@ -73,8 +102,8 @@ alert email. No line holds a password or key.
 
 | Item | Approval |
 |---|---|
-| The daily schedule: one row in `ops/schedules.md` (B-3.3), a cron entry calling a route that accepts only the standing credential the owner enters in the host's settings, and that route itself | AP-28 |
-| Wiring the checks to production: `listPhotos` (every photo the pages may show, not one page of a find), `countClicks` from the leads table, `shopPrefix` from `readShopFilesPrefix()`, and `readClickBaseline()` read so that a bad value becomes an alert, not a stopped run | B-3.3, AP-28 |
+| The cron entry in `vercel.json` (its own pull request) and the standing credential `CRON_SECRET`, entered by the owner in the host's settings. The route and the wiring of the checks exist since 2 January 2027 (see "The daily run"); the schedule row is in `ops/schedules.md` | AP-28 |
+| A first run on the production host against the real database (so far the route is proven with stand-ins and the two readers on the test database in the GitHub checks; never on the host) | AP-28, AP-6 |
 | The baseline value | B-3.1 (AP-3, AP-21) |
 | `ZI_ALERTS=email` and `ZI_ALERT_EMAIL_TO` in the host's settings, and the email key | AP-20, AP-28 |
 | Done-when: a broken photo link and a simulated drop in clicks each produce one alert to the chosen channel, on the production host | AP-28 |
